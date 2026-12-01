@@ -2,9 +2,9 @@
 import { ENV } from '../config.js';
 import { setCurrentUser, siteScope } from '../auth.js';
 
-export const TABLES = ['settings', 'sites', 'secteurs', 'filieres', 'sessions', 'profiles', 'students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity', 'jours_feries', 'formateurs', 'cours', 'emargements', 'pointages', 'rapports'];
+export const TABLES = ['settings', 'sites', 'secteurs', 'filieres', 'sessions', 'profiles', 'students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity', 'jours_feries', 'formateurs', 'cours', 'emargements', 'pointages', 'rapports', 'fonds_dg_transferts'];
 // Tables cloisonnées par site
-const SCOPED = new Set(['students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity', 'emargements', 'pointages', 'rapports']);
+const SCOPED = new Set(['students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity', 'emargements', 'pointages', 'rapports', 'fonds_dg_transferts']);
 const listeners = new Set();
 const cache = new Map();
 
@@ -91,6 +91,16 @@ class SupabaseBackend {
     if (error) return dataUrl; // repli : on garde l'image encodée
     return this.sb.storage.from('photos').getPublicUrl(path).data.publicUrl + '?v=' + Date.now();
   }
+  async auditRange(from, to) {
+    const out = []; const size = 1000;
+    for (let off = 0; off < 20000; off += size) {
+      const { data, error } = await this.sb.from('audit_log').select('*').gte('created_at', from).lt('created_at', to).order('created_at', { ascending: false }).range(off, off + size - 1);
+      if (error) throw new Error(error.message);
+      out.push(...data); if (data.length < size) break;
+    }
+    return out;
+  }
+  async auditLogin() { try { await this.sb.rpc('audit_login'); } catch { /* non bloquant */ } }
   subscribe(onChange) {
     this.sb.channel('ctech-db').on('postgres_changes', { event: '*', schema: 'public' }, payload => onChange(payload.table)).subscribe();
   }
@@ -132,6 +142,7 @@ export const store = {
     this.user = await backend.signIn(email, password);
     setCurrentUser(this.user); cache.clear();
     this.log('connexion', 'profiles', this.user.nom_complet).catch(() => {});
+    backend.auditLogin?.();
     return this.user;
   },
   async signOut() { await backend.signOut(); this.user = null; setCurrentUser(null); cache.clear(); },
@@ -197,6 +208,8 @@ export const store = {
     cache.delete('activity');
   },
 
+  /** Journal d'audit (Super Administrateur) sur une période [from, to[ (dates ISO) */
+  async auditRange(from, to) { return backend.auditRange(from, to); },
   invalidate(table) { table ? cache.delete(table) : cache.clear(); },
   on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 };

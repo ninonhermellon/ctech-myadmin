@@ -42,6 +42,9 @@ export async function render({ el, app, query }) {
         <div class="field full"><label>Slogan</label><input class="input" name="slogan" value="${esc(s.slogan || '')}"></div>
         <div class="field"><label>Tarif d'une séance de cours — pointage formateur (FCFA)</label><input class="input" type="number" min="0" step="500" name="taux_seance" value="${s.taux_seance ?? 5000}"><span class="hint">Appliqué aux formateurs sans taux personnalisé</span></div>
         <div class="field"><label>Durée d'une séance (minutes)</label><input class="input" type="number" min="15" step="15" name="duree_seance_min" value="${s.duree_seance_min ?? 120}"><span class="hint">120 min = 2 h = 1 séance</span></div>
+        <div class="field"><label>Fonds spécial DG — part des encaissements (%)</label><input class="input" type="number" min="0" max="100" step="0.5" name="taux_fonds_dg" value="${s.taux_fonds_dg ?? 10}"><span class="hint">Appliqué aux nouveaux encaissements (les anciens gardent leur taux)</span></div>
+        <div class="field"><label>Délai maximal de remboursement (heures)</label><input class="input" type="number" min="1" max="720" name="delai_remboursement_h" value="${s.delai_remboursement_h ?? 72}"></div>
+        <div class="field full"><label>Compte personnel du DG (transferts du Fonds spécial)</label><input class="input" name="compte_dg" value="${esc(s.compte_dg || '')}" placeholder="Banque et n° de compte, ou n° Mobile Money"></div>
         <div class="field full"><label>Ministère de tutelle (en-tête des documents)</label><input class="input" name="ministere" value="${esc(s.ministere || '')}"></div>
         <div class="field"><label>Page Facebook</label><input class="input" name="facebook" value="${esc(s.facebook || '')}"></div>
         <div class="field full"><label>Notes « N.B » des emplois du temps (une par ligne)</label><textarea class="textarea" name="note_emploi_temps">${esc(s.note_emploi_temps || '')}</textarea></div>

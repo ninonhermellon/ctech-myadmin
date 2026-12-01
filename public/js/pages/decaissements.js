@@ -57,13 +57,13 @@ export async function render({ el, app, query }) {
         ${rows.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Pièce</th><th>Date</th><th>Libellé</th><th>Catégorie</th>${!app.site && isSuper() ? '<th>Site</th>' : ''}<th>Mode</th><th class="text-right">Montant</th><th></th></tr></thead><tbody>
         ${p.rows.map(x => { const c = CATEGORIES_DEPENSE[x.categorie] || CATEGORIES_DEPENSE.autre; return `<tr>
           <td data-label="Pièce" class="bold nowrap">${esc(x.piece_no)}</td><td data-label="Date" class="nowrap">${fdate(x.date_depense)}</td>
-          <td class="cell-main"><b>${esc(x.libelle)}</b>${x.beneficiaire ? `<div class="small muted">${esc(x.beneficiaire)}</div>` : ''}</td>
+          <td class="cell-main"><b>${esc(x.libelle)}</b>${x.beneficiaire ? `<div class="small muted">${esc(x.beneficiaire)}</div>` : ''}${x.motif ? `<div class="tiny" style="color:var(--accent)"><i class="fa-regular fa-comment"></i> ${esc(x.motif)}</div>` : ''}</td>
           <td data-label="Catégorie"><span class="badge plain" style="background:${c.color}1f;color:${c.color}"><i class="fa-solid ${c.icon}"></i> ${esc(c.label)}</span></td>
           ${!app.site && isSuper() ? `<td data-label="Site" class="nowrap">${esc(app.siteName(x.site_id))}</td>` : ''}
           <td data-label="Mode" class="small">${esc(MODES_PAIEMENT[x.mode]?.label || x.mode)}</td>
           <td data-label="Montant" class="text-right bold c-danger nowrap">− ${num(x.montant)}</td>
           <td><div class="actions"><button class="icon-btn sm" data-print="${x.id}" title="Bon de décaissement" aria-label="Imprimer"><i class="fa-solid fa-print"></i></button>
-            ${lockInfo(x).locked ? lockBadge(x) : `${can('decaissements', 'u') ? `<button class="icon-btn sm" data-edit="${x.id}" aria-label="Modifier" title="${lockInfo(x).label}"><i class="fa-solid fa-pen"></i></button>` : ''}
+            ${lockInfo(x).locked ? lockBadge(x) : `${can('decaissements', 'u') && !x.payment_id ? `<button class="icon-btn sm" data-edit="${x.id}" aria-label="Modifier" title="${lockInfo(x).label}"><i class="fa-solid fa-pen"></i></button>` : ''}
             ${can('decaissements', 'd') ? `<button class="icon-btn sm" data-del="${x.id}" aria-label="Supprimer" title="${lockInfo(x).label}"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ''}`}</div></td></tr>`; }).join('')}
         </tbody></table></div>${pager(p)}` : empty('Aucun décaissement sur cette période', 'fa-receipt')}
       </div>`;
@@ -104,7 +104,7 @@ export async function render({ el, app, query }) {
       title: isNew ? '<i class="fa-solid fa-circle-arrow-up c-accent"></i> Nouveau décaissement' : `Modifier ${esc(x.piece_no)}`,
       body: `<div class="form-grid">
         <div class="field full"><label>Libellé *</label><input class="input" name="libelle" required value="${esc(x.libelle || '')}" placeholder="Ex. Achat de rames de papier"></div>
-        <div class="field"><label>Catégorie *</label><select class="select" name="categorie">${Object.entries(CATEGORIES_DEPENSE).map(([k, c]) => `<option value="${k}" ${x.categorie === k ? 'selected' : ''}>${c.label}</option>`).join('')}</select></div>
+        <div class="field"><label>Catégorie *</label><select class="select" name="categorie">${Object.entries(CATEGORIES_DEPENSE).filter(([k, c]) => !c.auto || k === x.categorie).map(([k, c]) => `<option value="${k}" ${x.categorie === k ? 'selected' : ''}>${c.label}</option>`).join('')}</select></div>
         <div class="field"><label>Site *</label><select class="select" name="site_id" ${siteList.length === 1 ? 'disabled' : ''}>${options(siteList, x.site_id)}</select></div>
         <div class="field"><label>Montant (FCFA) *</label><input class="input" type="number" min="1" name="montant" required value="${x.montant ?? ''}" style="font-weight:700"></div>
         <div class="field"><label>Date *</label><input class="input" type="date" name="date_depense" required value="${esc(x.date_depense)}" max="${iso()}"></div>

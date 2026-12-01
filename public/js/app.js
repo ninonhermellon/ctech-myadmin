@@ -19,6 +19,8 @@ const PAGES = {
   decaissements: () => import('./pages/decaissements.js'),
   solde: () => import('./pages/solde.js'),
   rapports: () => import('./pages/rapports.js'),
+  fonds_dg: () => import('./pages/fondsdg.js'),
+  audit: () => import('./pages/audit.js'),
   utilisateurs: () => import('./pages/utilisateurs.js'),
   diplomes: () => import('./pages/diplomes.js'),
   parametres: () => import('./pages/parametres.js'),
@@ -44,17 +46,19 @@ const NAV = [
   { route: 'encaissements', path: '#/finances/encaissements', icon: 'fa-arrow-down-to-line fa-circle-arrow-down', label: 'Encaissements', perm: 'encaissements' },
   { route: 'decaissements', path: '#/finances/decaissements', icon: 'fa-circle-arrow-up', label: 'Décaissements', perm: 'decaissements' },
   { route: 'solde', path: '#/finances/solde', icon: 'fa-scale-balanced', label: 'Solde', perm: 'solde' },
+  { route: 'fonds_dg', path: '#/finances/fonds-dg', icon: 'fa-vault', label: 'Fonds spécial DG', perm: 'fonds_dg' },
   { route: 'rapports', path: '#/finances/rapports', icon: 'fa-file-invoice-dollar', label: 'Rapports', perm: 'rapports' },
   { section: 'Administration' },
   { route: 'utilisateurs', path: '#/utilisateurs', icon: 'fa-users-gear', label: 'Utilisateurs', perm: 'utilisateurs' },
   { route: 'diplomes', path: '#/diplomes', icon: 'fa-graduation-cap', label: 'Diplômes', perm: 'diplomes' },
   { route: 'parametres', path: '#/parametres', icon: 'fa-gear', label: 'Paramètres', perm: 'parametres' },
+  { route: 'audit', path: '#/audit', icon: 'fa-user-shield', label: 'Audit', perm: 'audit' },
 ];
 
 const ROUTES = [
   ['#/tableau-de-bord', 'dashboard'], ['#/inscription', 'inscriptions'], ['#/scolarite/filieres', 'filieres'],
   ['#/scolarite/emploi-du-temps', 'emploi_temps'], ['#/scolarite/cours', 'cours'], ['#/scolarite/formateurs', 'formateurs'], ['#/scolarite/suivi-des-cours', 'emargement'], ['#/scolarite/pointage', 'pointage'], ['#/scolarite/evaluations', 'evaluations'],
-  ['#/finances/encaissements', 'encaissements'], ['#/finances/decaissements', 'decaissements'], ['#/finances/solde', 'solde'], ['#/finances/rapports', 'rapports'],
+  ['#/finances/encaissements', 'encaissements'], ['#/finances/decaissements', 'decaissements'], ['#/finances/solde', 'solde'], ['#/finances/rapports', 'rapports'], ['#/finances/fonds-dg', 'fonds_dg'], ['#/audit', 'audit'],
   ['#/utilisateurs', 'utilisateurs'], ['#/diplomes', 'diplomes'], ['#/parametres', 'parametres'], ['#/tv', 'tv'], ['#/profil', 'profil'], ['#/connexion', 'login'],
 ];
 

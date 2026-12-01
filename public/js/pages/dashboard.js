@@ -3,7 +3,7 @@ import { can, me, isSuper } from '../auth.js';
 import { esc, fcfa, num, iso, fdate, MONTHS_SHORT, sum, groupBy, parseDate, compact } from '../utils.js';
 import { donut, legend, lineChart, barChart, barList, bindTips } from '../charts.js';
 import { avatar, badge, empty } from '../ui.js';
-import { makeCtx, studentBalance, BALANCE_STATES, fullName } from '../domain.js';
+import { makeCtx, studentBalance, BALANCE_STATES, fullName, partDG } from '../domain.js';
 import { TYPES_EVALUATION } from '../data/catalog.js';
 
 const PERIODS = { jour: "Aujourd'hui", semaine: 'Cette semaine', mois: 'Ce mois', annee: 'Cette année' };
@@ -31,7 +31,7 @@ export async function render({ el, app }) {
     const newIns = students.filter(s => inRange(s.date_inscription));
     const inc = payments.filter(p => inRange(p.date_paiement));
     const out = expenses.filter(e => inRange(e.date_depense));
-    const incT = sum(inc, p => p.montant), outT = sum(out, e => e.montant);
+    const incT = sum(inc, p => p.montant), outT = sum(out, e => e.montant), dgT = sum(inc, p => partDG(p));
 
     // 12 derniers mois
     const now = new Date();
@@ -91,7 +91,7 @@ export async function render({ el, app }) {
       ${kpi('Étudiants actifs', num(actifs.length), 'fa-user-graduate', 'primary', `${num(students.length)} au total`)}
       ${kpi('Inscriptions', num(newIns.length), 'fa-user-plus', 'accent', PERIODS[period])}
       ${showFin ? kpi('Encaissements', compactMoney(incT), 'fa-circle-arrow-down', 'success', `${inc.length} opération(s)`) : kpi('Diplômés', num(students.filter(s => s.statut === 'diplome').length), 'fa-graduation-cap', 'success', 'depuis l\'ouverture')}
-      ${can('decaissements', 'r') ? kpi('Solde de la période', compactMoney(incT - outT), 'fa-scale-balanced', incT - outT >= 0 ? 'info' : 'danger', `Décaissements : ${fcfa(outT)}`) : kpi('Évaluations à venir', num(upcoming.length), 'fa-file-pen', 'info', 'devoirs, examens, exposés')}
+      ${can('decaissements', 'r') ? kpi('Solde caisse principale', compactMoney(incT - dgT - outT), 'fa-scale-balanced', incT - dgT - outT >= 0 ? 'info' : 'danger', `Fonds DG : ${fcfa(dgT)} · Décaissements : ${fcfa(outT)}`) : kpi('Évaluations à venir', num(upcoming.length), 'fa-file-pen', 'info', 'devoirs, examens, exposés')}
     </div>
 
     <div class="grid grid-3" style="margin-bottom:1.25rem">

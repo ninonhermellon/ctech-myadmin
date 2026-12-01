@@ -1,6 +1,7 @@
 // Règles métier : tarifs, soldes étudiants, moyennes
 import { monthsBetween, byId, sum } from './utils.js';
 import { MENTIONS } from './data/catalog.js';
+import { isSuper } from './auth.js';
 
 export function makeCtx({ sites = [], secteurs = [], filieres = [], sessions = [] }) {
   return { sites: byId(sites), secteurs: byId(secteurs), filieres: byId(filieres), sessions: byId(sessions) };
@@ -25,7 +26,7 @@ export function studentBalance(st, payments, ctx, today = new Date()) {
   const f = studentFees(st, ctx);
   const mine = payments.filter(p => p.student_id === st.id);
   const scol = mine.filter(p => p.type === 'inscription' || p.type === 'mensualite');
-  const paid = sum(scol, p => p.montant);
+  const paid = sum(scol, p => netMontant(p));
   const start = ctx.sessions[st.session_id]?.date_debut || st.date_inscription;
   let monthsDue = Math.min(f.duree, monthsBetween(start, today));
   if (['abandon', 'suspendu'].includes(st.statut)) monthsDue = Math.min(monthsDue, Math.ceil((paid - f.ins) / (f.men || 1)));
@@ -80,6 +81,7 @@ export function nextNumber(rows, field, prefix) {
 export const LOCK_HOURS = 6;
 /** État de verrouillage d'une opération : modifiable pendant 6 h après sa création */
 export function lockInfo(row) {
+  if (isSuper()) return { locked: false, label: 'Super Administrateur : non soumis au verrou de 6 h' };
   const t = row?.created_at ? new Date(row.created_at).getTime() : Date.now();
   const left = t + LOCK_HOURS * 3600000 - Date.now();
   if (left <= 0) return { locked: true, label: 'Verrouillé (enregistré il y a plus de 6 h)' };
@@ -88,3 +90,20 @@ export function lockInfo(row) {
 }
 /** Bouton « cadenas » affiché à la place des actions sur une opération verrouillée */
 export const lockBadge = row => `<span class="icon-btn sm lock-ico" title="${lockInfo(row).label}" aria-label="${lockInfo(row).label}"><i class="fa-solid fa-lock"></i></span>`;
+
+/* ------------- Remboursements d'encaissements ------------- */
+export const netMontant = p => (Number(p?.montant) || 0) - (Number(p?.montant_rembourse) || 0);
+/** Un encaissement peut être remboursé dans les 72 h (délai paramétrable) — Super Admin sans limite */
+export function refundInfo(p, settings = {}) {
+  const delai = Number(settings.delai_remboursement_h) || 72;
+  const reste = netMontant(p);
+  const left = new Date(p.created_at || Date.now()).getTime() + delai * 3600000 - Date.now();
+  if (reste <= 0) return { ok: false, reste: 0, label: 'Entièrement remboursé' };
+  if (left <= 0 && !isSuper()) return { ok: false, reste, label: `Délai de remboursement (${delai} h) dépassé` };
+  const h = Math.max(0, Math.floor(left / 3600000));
+  return { ok: true, reste, label: isSuper() && left <= 0 ? 'Remboursable (Super Administrateur)' : `Remboursable encore ${h} h` };
+}
+
+/* ------------- Fonds spécial DG (10 % des encaissements de chaque journée) ------------- */
+/** Part d'un encaissement affectée au Fonds spécial DG (taux figé sur l'encaissement, net des remboursements) */
+export const partDG = p => Math.round(netMontant(p) * (p?.taux_dg ?? 10) / 100);

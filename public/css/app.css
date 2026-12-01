@@ -825,3 +825,18 @@ p { margin: 0; }
 /* Le sélecteur de période passe au-dessus des cartes suivantes */
 .card:has(.drp-panel) { position: relative; z-index: 25; }
 .drp-panel { max-height: min(80vh, 34rem); overflow: auto; }
+
+/* ---------- Audit ---------- */
+.audit-day { margin-bottom: 1.1rem; }
+.audit-day-head { position: sticky; top: 0; z-index: 2; background: var(--surface, #fff); font-weight: 700; padding: .45rem .2rem; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: .5rem; }
+.audit-item { border-bottom: 1px dashed var(--border); }
+.audit-item > summary { list-style: none; display: flex; gap: .75rem; align-items: flex-start; padding: .7rem .2rem; cursor: pointer; }
+.audit-item > summary::-webkit-details-marker { display: none; }
+.audit-item > summary .kpi-icon { flex: 0 0 auto; width: 2.1rem; height: 2.1rem; }
+.audit-item .grow { flex: 1; min-width: 0; }
+.audit-text { display: block; line-height: 1.45; overflow-wrap: anywhere; }
+.audit-meta { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; font-size: .75rem; color: var(--muted); margin-top: .3rem; }
+.audit-chev { transition: transform .2s; margin-top: .5rem; }
+.audit-item[open] .audit-chev { transform: rotate(180deg); }
+.audit-detail { padding: 0 .2rem .8rem 2.9rem; overflow-x: auto; }
+@media (max-width: 640px) { .audit-detail { padding-left: .2rem; } }

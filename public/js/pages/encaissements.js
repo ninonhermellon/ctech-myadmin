@@ -2,7 +2,7 @@ import { store } from '../data/store.js';
 import { can, me, isSuper } from '../auth.js';
 import { esc, fcfa, num, iso, fdate, normalize, downloadCSV, formData, options, debounce, numberToFrench, sum } from '../utils.js';
 import { toast, formModal, confirmDialog, avatar, badge, empty, paginate, pager, printHTML } from '../ui.js';
-import { makeCtx, studentBalance, BALANCE_STATES, fullName, studentFees, nextNumber, lockInfo, lockBadge } from '../domain.js';
+import { makeCtx, studentBalance, BALANCE_STATES, fullName, studentFees, nextNumber, lockInfo, lockBadge, refundInfo, netMontant } from '../domain.js';
 import { MODES_PAIEMENT, TYPES_ENCAISSEMENT } from '../data/catalog.js';
 import { dateRangePicker } from '../daterange.js';
 
@@ -57,8 +57,9 @@ export async function render({ el, app, query }) {
             <td data-label="Objet">${esc(TYPES_ENCAISSEMENT[x.type] || x.type)}${x.mois_index ? ` n°${x.mois_index}` : ''}</td>
             ${!app.site && isSuper() ? `<td data-label="Site" class="nowrap">${esc(app.siteName(x.site_id))}</td>` : ''}
             <td data-label="Mode"><span class="tag"><i class="fa-solid ${MODES_PAIEMENT[x.mode]?.icon || 'fa-money-bill'}"></i>&nbsp;${esc(MODES_PAIEMENT[x.mode]?.label || x.mode)}</span>${x.reference ? `<div class="tiny muted">${esc(x.reference)}</div>` : ''}</td>
-            <td data-label="Montant" class="text-right bold c-success nowrap">+ ${num(x.montant)}</td>
+            <td data-label="Montant" class="text-right bold c-success nowrap">+ ${num(x.montant)}${x.montant_rembourse ? `<div class="tiny c-danger">remboursé −${num(x.montant_rembourse)}</div>` : ''}</td>
             <td><div class="actions"><button class="icon-btn sm" data-print="${x.id}" title="Reçu" aria-label="Imprimer le reçu"><i class="fa-solid fa-print"></i></button>
+              ${refundInfo(x, D.settings).ok && (can('encaissements', 'u') || can('decaissements', 'c')) ? `<button class="icon-btn sm" data-refund="${x.id}" title="Rembourser — ${refundInfo(x, D.settings).label}" aria-label="Rembourser"><i class="fa-solid fa-rotate-left c-accent"></i></button>` : ''}
               ${lockInfo(x).locked ? lockBadge(x) : `<span title="${lockInfo(x).label}" style="display:contents">${can('encaissements', 'u') ? `<button class="icon-btn sm" data-edit="${x.id}" title="Modifier" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ''}
               ${can('encaissements', 'd') ? `<button class="icon-btn sm" data-del="${x.id}" title="Annuler" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ''}</span>`}</div></td></tr>`; }).join('')}
           </tbody></table></div>${pager(p)}` : empty('Aucun encaissement sur cette période', 'fa-wallet')}
@@ -109,6 +110,8 @@ export async function render({ el, app, query }) {
   el.addEventListener('click', async e => {
     const v = e.target.closest('[data-v]'); if (v) { state.view = v.dataset.v; draw(); }
     if (e.target.closest('[data-page]')) { state.page = Number(e.target.closest('[data-page]').dataset.page); drawList(); }
+    const rf = e.target.closest('[data-refund]');
+    if (rf) refundForm(D.payments.find(x => x.id === rf.dataset.refund), D, reload);
     const pr = e.target.closest('[data-print]');
     if (pr) { const p = D.payments.find(x => x.id === pr.dataset.print); printHTML(await receiptHTML(p, D.st[p.student_id], D.ctx, D.payments)); }
     const ed = e.target.closest('[data-edit]');
@@ -129,7 +132,8 @@ export async function render({ el, app, query }) {
 
 async function load(app) {
   const [sites, secteurs, filieres, sessions, students, payments] = await store.many('sites', 'secteurs', 'filieres', 'sessions', 'students', 'payments');
-  return { students: app.bySite(students), st: Object.fromEntries(students.map(s => [s.id, s])), payments: app.bySite(payments), allPayments: payments, ctx: makeCtx({ sites, secteurs, filieres, sessions }), sites };
+  const settings = await store.settings();
+  return { students: app.bySite(students), st: Object.fromEntries(students.map(s => [s.id, s])), payments: app.bySite(payments), allPayments: payments, ctx: makeCtx({ sites, secteurs, filieres, sessions }), sites, settings };
 }
 
 function monthRange() { const d = new Date(); return [iso(new Date(d.getFullYear(), d.getMonth(), 1)), iso(d)]; }
@@ -243,6 +247,7 @@ export async function receiptHTML(p, s, ctx, allPayments = []) {
       <tr><td style="color:#555">Objet</td><td>${esc(objet)}</td></tr>
       <tr><td style="color:#555">Mode de paiement</td><td>${esc(MODES_PAIEMENT[p.mode]?.label || p.mode)}${p.reference ? ` — Réf. ${esc(p.reference)}` : ''}</td></tr>
       <tr><td style="color:#555">Somme en lettres</td><td style="font-style:italic">${esc(numberToFrench(p.montant))} francs CFA</td></tr>
+      ${p.montant_rembourse ? `<tr><td style="color:#555">Remboursé</td><td style="color:#c00000"><b>− ${num(p.montant_rembourse)} FCFA</b> (voir bon de remboursement)</td></tr>` : ''}
       ${b ? `<tr><td style="color:#555">Situation après paiement</td><td>Payé ${num(b.paid)} / ${num(b.total)} FCFA · Reste ${num(b.remaining)} FCFA</td></tr>` : ''}
     </table>
     <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:1rem">
@@ -250,4 +255,53 @@ export async function receiptHTML(p, s, ctx, allPayments = []) {
       <div style="text-align:center;font-size:.8rem">Le caissier<br><br><b>${esc(p.encaisse_par || '')}</b></div></div>
     <p style="font-size:.65rem;color:#888;margin-top:.75rem;text-align:center">Les frais versés ne sont ni remboursables ni transférables. Merci de votre confiance.</p></div>`;
   return `<div style="display:flex;flex-direction:column;gap:6mm">${copy('Exemplaire étudiant')}<div style="border-top:1px dashed #999"></div>${copy('Souche administration')}</div>`;
+}
+
+/* ============ Remboursement d'un encaissement (au plus 72 h après) ============ */
+export function refundForm(p, D, onDone) {
+  const info = refundInfo(p, D.settings);
+  if (!info.ok) return toast(info.label, 'error');
+  const s = D.st[p.student_id];
+  const payeur = s ? fullName(s) : (p.payeur || '');
+  formModal({
+    title: `<i class="fa-solid fa-rotate-left c-accent"></i> Rembourser le reçu ${esc(p.recu_no)}`,
+    submitLabel: 'Enregistrer le remboursement',
+    body: `<div class="list-item mb-2" style="background:var(--warning-100);border-color:transparent"><i class="fa-solid fa-circle-info c-warning"></i>
+        <span class="grow small">Le remboursement est enregistré comme un <b>décaissement</b> lié à cet encaissement (l'encaissement d'origine reste dans le journal). ${esc(info.label)}.</span></div>
+      <div class="price-row mb-2"><div class="price-pill"><span>Encaissé le ${fdate(p.date_paiement)}</span><b>${fcfa(p.montant)}</b></div>
+        <div class="price-pill"><span>Déjà remboursé</span><b>${fcfa(p.montant_rembourse || 0)}</b></div>
+        <div class="price-pill" style="border-color:var(--accent)"><span>Remboursable</span><b class="c-accent">${fcfa(info.reste)}</b></div></div>
+      <div class="form-grid">
+        <div class="field"><label for="rb-m">Montant à rembourser (FCFA) *</label><input class="input" type="number" id="rb-m" name="montant" required min="1" max="${info.reste}" value="${info.reste}" style="font-weight:700"></div>
+        <div class="field"><label for="rb-d">Date *</label><input class="input" type="date" id="rb-d" name="date_depense" required value="${iso()}" max="${iso()}"></div>
+        <div class="field"><label for="rb-mode">Mode de remboursement</label><select class="select" id="rb-mode" name="mode">${Object.entries(MODES_PAIEMENT).map(([k, v]) => `<option value="${k}" ${p.mode === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></div>
+        <div class="field"><label for="rb-b">Bénéficiaire</label><input class="input" id="rb-b" name="beneficiaire" value="${esc(payeur)}"></div>
+        <div class="field full"><label for="rb-motif">Motif du remboursement *</label><textarea class="textarea" id="rb-motif" name="motif" required rows="2" placeholder="Ex. erreur de montant, désistement avant le début des cours, double paiement…"></textarea></div>
+      </div>`,
+    async onSubmit(fm) {
+      const montant = Number(fm.montant.value);
+      if (!(montant > 0) || montant > info.reste) throw new Error(`Le montant doit être compris entre 1 et ${num(info.reste)} FCFA.`);
+      const motif = fm.motif.value.trim(); if (!motif) throw new Error('Le motif est obligatoire.');
+      const all = await store.all('expenses', { force: true });
+      const exp = await store.insert('expenses', {
+        piece_no: nextNumber(all, 'piece_no', 'D'), site_id: p.site_id, payment_id: p.id, categorie: 'remboursement',
+        libelle: `Remboursement du reçu ${p.recu_no}${payeur ? ' — ' + payeur : ''}`, montant, motif,
+        beneficiaire: fm.beneficiaire.value.trim() || null, mode: fm.mode.value, date_depense: fm.date_depense.value, saisi_par: me().nom_complet,
+      }, `Remboursement ${p.recu_no} (${num(montant)} FCFA)`);
+      store.invalidate('payments');
+      toast(`Remboursement enregistré — ${fcfa(montant)}`);
+      await onDone?.();
+      if (await confirmDialog({ title: 'Remboursement enregistré', message: 'Imprimer le bon de remboursement à faire signer ?', confirmLabel: 'Imprimer', cancelLabel: 'Fermer', tone: 'success', icon: 'fa-print' })) {
+        const settings = await store.settings(); const site = D.ctx.sites[p.site_id];
+        printHTML(`<div class="receipt doc"><div class="r-head"><img src="assets/img/logo.png" alt=""><div style="flex:1"><b style="font-size:1.2rem;color:#1e4fa1">INSTITUT C-TECH</b><div style="font-size:.75rem;color:#555">${esc(site?.nom || '')} — ${esc(site?.ville || '')} · Agrément ${esc(settings.agrement || '')}</div></div>
+          <div style="text-align:right"><b>BON DE REMBOURSEMENT</b><br><b>N° ${esc(exp.piece_no)}</b><div style="font-size:.75rem">${fdate(exp.date_depense, { day: '2-digit', month: 'long', year: 'numeric' })}</div></div></div>
+          <table><tr><td style="width:38%;color:#555">Reçu d'origine</td><td><b>${esc(p.recu_no)}</b> du ${fdate(p.date_paiement)} — ${fcfa(p.montant)}</td></tr>
+          <tr><td style="color:#555">Bénéficiaire</td><td><b>${esc(exp.beneficiaire || payeur)}</b>${s ? ` — ${esc(s.matricule)}` : ''}</td></tr>
+          <tr><td style="color:#555">Motif</td><td>${esc(motif)}</td></tr><tr><td style="color:#555">Mode</td><td>${esc(MODES_PAIEMENT[exp.mode]?.label || exp.mode)}</td></tr>
+          <tr><td style="color:#555">Somme en lettres</td><td style="font-style:italic">${esc(numberToFrench(montant))} francs CFA</td></tr></table>
+          <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:1.2rem"><div class="amount">${num(montant)} FCFA</div>
+          <div style="display:flex;gap:3rem;font-size:.8rem;text-align:center"><div>Le bénéficiaire<br><br><br>&nbsp;</div><div>Le caissier<br><br><b>${esc(me().nom_complet)}</b></div></div></div></div>`, { title: `Bon de remboursement ${exp.piece_no}` });
+      }
+    },
+  });
 }

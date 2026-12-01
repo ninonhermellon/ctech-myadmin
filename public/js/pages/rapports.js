@@ -5,7 +5,7 @@ import { can, me, isSuper } from '../auth.js';
 import { esc, iso, fdate, fcfa, num, sum, parseDate, MONTHS, DAYS, numberToFrench, byId, options } from '../utils.js';
 import { toast, formModal, confirmDialog, empty, printHTML, badge } from '../ui.js';
 import { officialPage } from '../docs.js';
-import { fullName } from '../domain.js';
+import { fullName, partDG } from '../domain.js';
 import { TYPES_ENCAISSEMENT, MODES_PAIEMENT, CATEGORIES_DEPENSE } from '../data/catalog.js';
 
 const TYPES = {
@@ -50,7 +50,8 @@ export async function render({ el, app }) {
   let D = {};
   const load = async () => {
     const [rapports, payments, expenses, students, pointages] = await store.many('rapports', 'payments', 'expenses', 'students', 'pointages');
-    D = { rapports, payments, expenses, students, pointages, st: byId(students) };
+    let fonds = []; try { fonds = await store.all('fonds_dg_transferts'); } catch { /* droit non accordé */ }
+    D = { rapports, payments, expenses, students, pointages, fonds, st: byId(students) };
   };
   await load();
 
@@ -60,10 +61,13 @@ export async function render({ el, app }) {
     const P = D.payments.filter(inSite), E = D.expenses.filter(inSite);
     const pIn = P.filter(p => p.date_paiement >= from && p.date_paiement <= to);
     const eIn = E.filter(e => e.date_depense >= from && e.date_depense <= to);
-    const ouverture = sum(P.filter(p => p.date_paiement < from), p => p.montant) - sum(E.filter(e => e.date_depense < from), e => e.montant);
-    const enc = sum(pIn, p => p.montant), dec = sum(eIn, e => e.montant);
+    const ouverture = sum(P.filter(p => p.date_paiement < from), p => p.montant - partDG(p)) - sum(E.filter(e => e.date_depense < from), e => e.montant);
+    const enc = sum(pIn, p => p.montant), dec = sum(eIn, e => e.montant), dg = sum(pIn, partDG);
+    const F = D.fonds.filter(inSite);
+    const fondsAvant = sum(P.filter(p => p.date_paiement < from), partDG) - sum(F.filter(t => t.date_transfert < from), t => t.montant);
+    const trIn = sum(F.filter(t => t.date_transfert >= from && t.date_transfert <= to), t => t.montant);
     const group = (rows, key, val) => { const o = {}; rows.forEach(r => { const k = key(r) || 'autre'; o[k] = (o[k] || 0) + val(r); }); return o; };
-    const espIn = sum(pIn.filter(p => p.mode === 'especes'), p => p.montant), espOut = sum(eIn.filter(e => e.mode === 'especes'), e => e.montant);
+    const espIn = sum(pIn.filter(p => p.mode === 'especes'), p => p.montant - partDG(p)), espOut = sum(eIn.filter(e => e.mode === 'especes'), e => e.montant);
     // ventilation par jour (≤ 31 j), par mois (annuel) et par site (tous les sites)
     const span = (parseDate(to) - parseDate(from)) / 86400000;
     const bucket = span > 62 ? r => (r.date_paiement || r.date_depense).slice(0, 7) : r => (r.date_paiement || r.date_depense);
@@ -78,10 +82,11 @@ export async function render({ el, app }) {
     const inscrits = D.students.filter(s => inSite(s) && s.date_inscription >= from && s.date_inscription <= to).length;
     const ptIn = D.pointages.filter(p => inSite(p) && p.date >= from && p.date <= to);
     return {
-      solde_ouverture: ouverture, total_encaissements: enc, total_decaissements: dec, solde_cloture: ouverture + enc - dec,
+      solde_ouverture: ouverture, total_encaissements: enc, total_decaissements: dec, solde_cloture: ouverture + enc - dg - dec,
       especes_theoriques: espIn - espOut,
       donnees: {
         nb_encaissements: pIn.length, nb_decaissements: eIn.length,
+        fonds_dg: { part: dg, report: fondsAvant, transferts: trIn, solde: fondsAvant + dg - trIn },
         enc_par_type: group(pIn, p => p.type, p => p.montant), enc_par_mode: group(pIn, p => p.mode, p => p.montant),
         dec_par_categorie: group(eIn, e => e.categorie, e => e.montant), dec_par_mode: group(eIn, e => e.mode, e => e.montant),
         especes_entrees: espIn, especes_sorties: espOut,
@@ -211,6 +216,7 @@ export async function render({ el, app }) {
               ${mini('Solde d\'ouverture', calc.solde_ouverture, 'info')}${mini('Encaissements', calc.total_encaissements, 'success', `${d.nb_encaissements} opération(s)`)}
               ${mini('Décaissements', calc.total_decaissements, 'danger', `${d.nb_decaissements} opération(s)`)}${mini('Solde de clôture', calc.solde_cloture, 'primary')}
             </div>
+            <p class="small mt-1"><i class="fa-solid fa-vault" style="color:var(--violet)"></i> Part Fonds spécial DG de la période : <b>${fcfa(d.fonds_dg.part)}</b> · solde du fonds : ${fcfa(d.fonds_dg.solde)}</p>
             <p class="tiny muted mt-1"><i class="fa-solid fa-rotate"></i> Chiffres calculés le ${new Date().toLocaleString('fr-FR')} — ils seront figés à l'enregistrement.</p>`;
           fm.querySelector('#esp-th').textContent = fcfa(calc.especes_theoriques);
           ecart();
@@ -269,10 +275,12 @@ export async function render({ el, app }) {
         <tr><th>Période</th><td>${dmy(r.date_debut)}${r.date_fin !== r.date_debut ? ' → ' + dmy(r.date_fin) : ''}</td><th>Type</th><td>${esc(TYPES[r.type].label)}</td></tr></table>
       <h4 class="doc-h">Synthèse</h4>
       <table class="doc-table doc-total"><tr><th>Solde d'ouverture</th><td>${fcfa(r.solde_ouverture)}</td><th>Encaissements</th><td>${fcfa(r.total_encaissements)}</td></tr>
-        <tr><th>Décaissements</th><td>${fcfa(r.total_decaissements)}</td><th>Solde de clôture</th><td><b>${fcfa(r.solde_cloture)}</b></td></tr>
-        <tr><th>Résultat de la période</th><td colspan="3"><b>${fcfa(r.total_encaissements - r.total_decaissements)}</b> (${esc(numberToFrench(Math.abs(r.total_encaissements - r.total_decaissements)))} francs CFA${r.total_encaissements - r.total_decaissements < 0 ? ', déficit' : ''})</td></tr></table>
+        <tr><th>Part Fonds spécial DG</th><td>${fcfa(d.fonds_dg?.part || 0)}</td><th>Décaissements</th><td>${fcfa(r.total_decaissements)}</td></tr>
+        <tr><th>Solde de clôture (caisse principale)</th><td colspan="3"><b>${fcfa(r.solde_cloture)}</b></td></tr>
+        <tr><th>Résultat de la période</th><td colspan="3"><b>${fcfa(r.total_encaissements - (d.fonds_dg?.part || 0) - r.total_decaissements)}</b> (${esc(numberToFrench(Math.abs(r.total_encaissements - (d.fonds_dg?.part || 0) - r.total_decaissements)))} francs CFA${r.total_encaissements - (d.fonds_dg?.part || 0) - r.total_decaissements < 0 ? ', déficit' : ''})</td></tr></table>
+      ${d.fonds_dg ? `<h4 class="doc-h">Fonds spécial DG</h4><table class="doc-table"><tr><th>Report</th><td>${fcfa(d.fonds_dg.report)}</td><th>Alimentation de la période</th><td>${fcfa(d.fonds_dg.part)}</td></tr><tr><th>Transferts au DG</th><td>${fcfa(d.fonds_dg.transferts)}</td><th>Solde du fonds</th><td><b>${fcfa(d.fonds_dg.solde)}</b></td></tr></table>` : ''}
       <h4 class="doc-h">Arrêté de caisse (espèces)</h4>
-      <table class="doc-table"><tr><th>Entrées en espèces</th><td>${fcfa(d.especes_entrees || 0)}</td></tr><tr><th>Sorties en espèces</th><td>${fcfa(d.especes_sorties || 0)}</td></tr>
+      <table class="doc-table"><tr><th>Entrées en espèces (hors part DG)</th><td>${fcfa(d.especes_entrees || 0)}</td></tr><tr><th>Sorties en espèces</th><td>${fcfa(d.especes_sorties || 0)}</td></tr>
         <tr><th>Espèces attendues</th><td><b>${fcfa(r.especes_theoriques || 0)}</b></td></tr>
         <tr><th>Espèces comptées</th><td>${r.especes_comptees != null ? fcfa(r.especes_comptees) : 'Non comptées'}</td></tr>
         ${r.especes_comptees != null ? `<tr><th>Écart</th><td><b style="color:${Number(r.ecart) ? '#c00000' : '#007a33'}">${Number(r.ecart) ? `${r.ecart > 0 ? '+' : ''}${fcfa(r.ecart)} (${r.ecart > 0 ? 'excédent' : 'manquant'})` : 'Aucun — caisse juste'}</b></td></tr>` : ''}</table>

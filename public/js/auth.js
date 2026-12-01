@@ -25,6 +25,7 @@ export const MODULES = [
   { key: 'decaissements', label: 'Décaissements', group: 'Finances', actions: 'rcud' },
   { key: 'solde', label: 'Solde & trésorerie', group: 'Finances', actions: 'r' },
   { key: 'rapports', label: 'Rapports financiers (caisse)', group: 'Finances', actions: 'rcud' },
+  { key: 'fonds_dg', label: 'Fonds spécial DG (transferts)', group: 'Finances', actions: 'rcud' },
   { key: 'diplomes', label: 'Diplômes', group: 'Diplômes', actions: 'rcud' },
   { key: 'utilisateurs', label: 'Utilisateurs', group: 'Utilisateurs', actions: 'rcud' },
   { key: 'parametres', label: 'Paramètres', group: 'Paramètres', actions: 'ru' },

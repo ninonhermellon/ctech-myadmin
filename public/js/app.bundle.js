@@ -96,6 +96,7 @@
         { key: "decaissements", label: "D\xE9caissements", group: "Finances", actions: "rcud" },
         { key: "solde", label: "Solde & tr\xE9sorerie", group: "Finances", actions: "r" },
         { key: "rapports", label: "Rapports financiers (caisse)", group: "Finances", actions: "rcud" },
+        { key: "fonds_dg", label: "Fonds sp\xE9cial DG (transferts)", group: "Finances", actions: "rcud" },
         { key: "diplomes", label: "Dipl\xF4mes", group: "Dipl\xF4mes", actions: "rcud" },
         { key: "utilisateurs", label: "Utilisateurs", group: "Utilisateurs", actions: "rcud" },
         { key: "parametres", label: "Param\xE8tres", group: "Param\xE8tres", actions: "ru" }
@@ -379,6 +380,7 @@
         marketing: { label: "Communication & marketing", icon: "fa-bullhorn", color: "#e5484d" },
         evenement: { label: "C\xE9r\xE9monies & \xE9v\xE9nements", icon: "fa-graduation-cap", color: "#db2777" },
         taxes: { label: "Imp\xF4ts & taxes", icon: "fa-landmark", color: "#475569" },
+        remboursement: { label: "Remboursements d'encaissements", icon: "fa-rotate-left", color: "#db2777", auto: true },
         autre: { label: "Autre d\xE9pense", icon: "fa-receipt", color: "#64748b" }
       };
       TYPES_EVALUATION = {
@@ -394,25 +396,48 @@
   // public/js/data/dev-backend.js
   var dev_backend_exports = {};
   __export(dev_backend_exports, {
-    DevBackend: () => DevBackend
+    DevBackend: () => DevBackend,
+    setDevRole: () => setDevRole
   });
   function lockCheck(table, row, verb, patch) {
-    if (!["payments", "expenses", "pointages"].includes(table)) return;
+    if (!["payments", "expenses", "pointages", "fonds_dg_transferts"].includes(table)) return;
+    if (currentRole === "super_admin") return;
     if (Date.now() - new Date(row.created_at).getTime() <= 6 * 36e5) return;
     if (table === "pointages" && patch && Object.keys(patch).every((k2) => ["statut", "expense_id", "date_paiement", "updated_at"].includes(k2))) return;
     throw new Error(`Op\xE9ration verrouill\xE9e : enregistr\xE9e il y a plus de 6 heures, elle ne peut plus \xEAtre ${verb}.`);
   }
+  function applyInsertRules(db, table, r) {
+    if (table === "payments") {
+      r.taux_dg = Number(db.settings?.[0]?.taux_fonds_dg ?? 10);
+      r.montant_rembourse = 0;
+    }
+    if (table === "expenses" && r.payment_id) {
+      const p = db.payments.find((x) => x.id === r.payment_id);
+      if (!p) throw new Error("Encaissement introuvable.");
+      const delai = Number(db.settings?.[0]?.delai_remboursement_h) || 72;
+      if (currentRole !== "super_admin" && Date.now() - new Date(p.created_at).getTime() > delai * 36e5) throw new Error(`Remboursement impossible : l'encaissement ${p.recu_no} a \xE9t\xE9 enregistr\xE9 il y a plus de ${delai} heures.`);
+      const reste = p.montant - (p.montant_rembourse || 0);
+      if (r.montant > reste) throw new Error(`Remboursement impossible : le montant d\xE9passe le reste remboursable (${reste} FCFA).`);
+      if (!String(r.motif || "").trim()) throw new Error("Le motif du remboursement est obligatoire.");
+      r.categorie = "remboursement";
+      r.site_id = p.site_id;
+      p.montant_rembourse = (p.montant_rembourse || 0) + r.montant;
+    }
+  }
   function initialData() {
     const now = (/* @__PURE__ */ new Date()).toISOString();
     return {
-      settings: [{ id: "institut", ...INSTITUT, taux_seance: 5e3, duree_seance_min: 120, created_at: now }],
+      settings: [{ id: "institut", ...INSTITUT, taux_seance: 5e3, duree_seance_min: 120, taux_fonds_dg: 10, delai_remboursement_h: 72, created_at: now }],
       sites: SITES.map((s) => ({ ...s, created_at: now })),
       secteurs: SECTEURS.map((s) => ({ ...s, created_at: now })),
       filieres: FILIERES.map((f) => ({ ...f, created_at: now })),
-      profiles: [{ id: "dev-admin", email: ENV.DEV_EMAIL || "dev@local", password: ENV.DEV_PASSWORD || "dev", nom_complet: "D\xE9veloppeur", prenom: "D\xE9veloppeur", role: "super_admin", site_id: null, actif: true, created_at: now }]
+      profiles: [
+        { id: "dev-caisse", email: "caisse@local", password: ENV.DEV_PASSWORD || "dev", nom_complet: "Perside CAISSE", prenom: "Perside", nom: "CAISSE", fonction: "Caissi\xE8re", role: "admin", site_id: "site-bzv-och", actif: true, created_at: now },
+        { id: "dev-admin", email: ENV.DEV_EMAIL || "dev@local", password: ENV.DEV_PASSWORD || "dev", nom_complet: "D\xE9veloppeur", prenom: "D\xE9veloppeur", role: "super_admin", site_id: null, actif: true, created_at: now }
+      ]
     };
   }
-  var LS_DB, LS_SESSION, DevBackend;
+  var LS_DB, LS_SESSION, currentRole, currentUser, AUDITED, setDevRole, DevBackend;
   var init_dev_backend = __esm({
     "public/js/data/dev-backend.js"() {
       init_utils();
@@ -420,6 +445,12 @@
       init_catalog();
       LS_DB = "ctech.dev.db";
       LS_SESSION = "ctech.dev.session";
+      currentRole = null;
+      currentUser = null;
+      AUDITED = ["payments", "expenses", "fonds_dg_transferts", "students", "profiles", "sessions", "sites", "settings", "secteurs", "filieres", "schedules", "evaluations", "grades", "diplomas", "formateurs", "cours", "emargements", "pointages", "rapports", "jours_feries"];
+      setDevRole = (r) => {
+        currentRole = r;
+      };
       DevBackend = class {
         constructor(TABLES2) {
           var _a;
@@ -445,14 +476,42 @@
         }
         async session() {
           const id = localStorage.getItem(LS_SESSION);
-          return id ? this.db.profiles.find((p) => p.id === id && p.actif !== false) || null : null;
+          const p = id ? this.db.profiles.find((x) => x.id === id && x.actif !== false) || null : null;
+          currentRole = p?.role || null;
+          currentUser = p;
+          return p;
         }
         async signIn(email, password) {
           const p = this.db.profiles.find((x) => x.email.toLowerCase() === String(email).trim().toLowerCase());
           if (!p || p.password !== password) throw new Error("Email ou mot de passe incorrect.");
           if (p.actif === false) throw new Error("Ce compte est d\xE9sactiv\xE9. Contactez votre administrateur.");
           localStorage.setItem(LS_SESSION, p.id);
+          currentRole = p.role;
+          currentUser = p;
+          this.audit("auth", "LOGIN", null, null, p.id, p.site_id);
           return p;
+        }
+        /** Journal d'audit (équivalent des déclencheurs de la base) */
+        audit(table, op, oldRow, newRow, rowId, siteId) {
+          var _a;
+          if (table !== "auth" && !AUDITED.includes(table)) return;
+          const strip = (r) => r ? Object.fromEntries(Object.entries(r).filter(([k2]) => k2 !== "password")) : null;
+          ((_a = this.db).audit_log || (_a.audit_log = [])).push({
+            id: (this.db.audit_log.length || 0) + 1,
+            created_at: (/* @__PURE__ */ new Date()).toISOString(),
+            table_name: table,
+            operation: op,
+            row_id: rowId || newRow?.id || oldRow?.id,
+            site_id: siteId ?? newRow?.site_id ?? oldRow?.site_id ?? null,
+            actor_id: currentUser?.id || null,
+            actor_name: currentUser?.nom_complet || "Syst\xE8me",
+            actor_role: currentUser?.role || null,
+            actor_fonction: currentUser?.fonction || null,
+            old_data: strip(oldRow),
+            new_data: strip(newRow),
+            user_agent: navigator.userAgent,
+            ip: "127.0.0.1"
+          });
         }
         async signOut() {
           localStorage.removeItem(LS_SESSION);
@@ -461,14 +520,18 @@
           return structuredClone(this.db[table] || []);
         }
         async insert(table, row) {
-          const r = { id: row.id || uid(), created_at: (/* @__PURE__ */ new Date()).toISOString(), ...row };
+          const r = { id: row.id || uid(), ...row, created_at: (/* @__PURE__ */ new Date()).toISOString() };
+          applyInsertRules(this.db, table, r);
           this.db[table].push(r);
+          this.audit(table, "INSERT", null, r);
           this.persist();
           return structuredClone(r);
         }
         async insertMany(table, rows) {
           const out = rows.map((row) => ({ id: row.id || uid(), created_at: (/* @__PURE__ */ new Date()).toISOString(), ...row }));
+          out.forEach((r) => applyInsertRules(this.db, table, r));
           this.db[table].push(...out);
+          out.forEach((r) => this.audit(table, "INSERT", null, r));
           this.persist();
           return structuredClone(out);
         }
@@ -476,19 +539,28 @@
           const r = this.db[table].find((x) => x.id === id);
           if (!r) throw new Error("Enregistrement introuvable");
           lockCheck(table, r, "modifi\xE9", patch);
+          const before = structuredClone(r);
           Object.assign(r, patch, { updated_at: (/* @__PURE__ */ new Date()).toISOString() });
+          this.audit(table, "UPDATE", before, r);
           this.persist();
           return structuredClone(r);
         }
         async remove(table, id) {
           const r0 = this.db[table].find((x) => x.id === id);
           if (r0) lockCheck(table, r0, "supprim\xE9");
+          if (r0 && table === "expenses" && r0.payment_id) {
+            const p = this.db.payments.find((x) => x.id === r0.payment_id);
+            if (p) p.montant_rembourse = Math.max(0, (p.montant_rembourse || 0) - r0.montant);
+          }
           this.db[table] = this.db[table].filter((x) => x.id !== id);
+          if (r0) this.audit(table, "DELETE", r0, null);
           this.persist();
         }
         async removeWhere(table, field, value) {
-          this.db[table].filter((x) => x[field] === value).forEach((r) => lockCheck(table, r, "supprim\xE9"));
+          const gone = this.db[table].filter((x) => x[field] === value);
+          gone.forEach((r) => lockCheck(table, r, "supprim\xE9"));
           this.db[table] = this.db[table].filter((x) => x[field] !== value);
+          gone.forEach((r) => this.audit(table, "DELETE", r, null));
           this.persist();
         }
         async createUser({ password, ...profile }) {
@@ -515,6 +587,9 @@
         async uploadPhoto(_path, dataUrl) {
           return dataUrl;
         }
+        async auditRange(from, to) {
+          return structuredClone((this.db.audit_log || []).filter((a) => a.created_at >= new Date(from).toISOString() && a.created_at < new Date(to).toISOString()).reverse());
+        }
       };
     }
   });
@@ -534,8 +609,8 @@
     "public/js/data/store.js"() {
       init_config();
       init_auth();
-      TABLES = ["settings", "sites", "secteurs", "filieres", "sessions", "profiles", "students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "activity", "jours_feries", "formateurs", "cours", "emargements", "pointages", "rapports"];
-      SCOPED = /* @__PURE__ */ new Set(["students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "activity", "emargements", "pointages", "rapports"]);
+      TABLES = ["settings", "sites", "secteurs", "filieres", "sessions", "profiles", "students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "activity", "jours_feries", "formateurs", "cours", "emargements", "pointages", "rapports", "fonds_dg_transferts"];
+      SCOPED = /* @__PURE__ */ new Set(["students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "activity", "emargements", "pointages", "rapports", "fonds_dg_transferts"]);
       listeners = /* @__PURE__ */ new Set();
       cache = /* @__PURE__ */ new Map();
       SupabaseBackend = class {
@@ -639,6 +714,23 @@
           if (error) return dataUrl;
           return this.sb.storage.from("photos").getPublicUrl(path).data.publicUrl + "?v=" + Date.now();
         }
+        async auditRange(from, to) {
+          const out = [];
+          const size = 1e3;
+          for (let off = 0; off < 2e4; off += size) {
+            const { data, error } = await this.sb.from("audit_log").select("*").gte("created_at", from).lt("created_at", to).order("created_at", { ascending: false }).range(off, off + size - 1);
+            if (error) throw new Error(error.message);
+            out.push(...data);
+            if (data.length < size) break;
+          }
+          return out;
+        }
+        async auditLogin() {
+          try {
+            await this.sb.rpc("audit_login");
+          } catch {
+          }
+        }
         subscribe(onChange) {
           this.sb.channel("ctech-db").on("postgres_changes", { event: "*", schema: "public" }, (payload) => onChange(payload.table)).subscribe();
         }
@@ -686,6 +778,7 @@
           cache.clear();
           this.log("connexion", "profiles", this.user.nom_complet).catch(() => {
           });
+          backend.auditLogin?.();
           return this.user;
         },
         async signOut() {
@@ -801,6 +894,10 @@
           if (!this.user) return;
           await backend.insert("activity", { action, table_name: table, label: String(label).slice(0, 200), user_id: this.user.id, user_name: this.user.nom_complet, site_id: site_id ?? this.user.site_id ?? null });
           cache.delete("activity");
+        },
+        /** Journal d'audit (Super Administrateur) sur une période [from, to[ (dates ISO) */
+        async auditRange(from, to) {
+          return backend.auditRange(from, to);
         },
         invalidate(table) {
           table ? cache.delete(table) : cache.clear();
@@ -1181,7 +1278,7 @@ ${extra(acc)}
   function legend(items) {
     return `<div class="legend">${items.map((i) => `<span><i style="background:${i.color}"></i>${esc(i.label)}${i.value !== void 0 ? ` : <b>${i.value}</b>` : ""}</span>`).join("")}</div>`;
   }
-  function lineChart(labels, series, { height = 220, money = true, area = true } = {}) {
+  function lineChart(labels, series, { height = 220, money: money2 = true, area = true } = {}) {
     const W = 640, H = height, P = { l: 44, r: 12, t: 14, b: 26 };
     const all = series.flatMap((s) => s.values);
     const max = Math.max(1, ...all) * 1.12;
@@ -1211,14 +1308,14 @@ ${extra(acc)}
       <path d="${d}" fill="none" stroke="${s.color}" stroke-width="2.5" ${si > 0 ? 'stroke-dasharray="6 5"' : ""}/>`;
     }).join("");
     const hits = labels.map((l, i) => {
-      const html = `<b>${esc(l)}</b><br>` + series.map((s) => `<span style="color:${s.color}">\u25CF</span> ${esc(s.label)} : ${money ? num(s.values[i]) + " FCFA" : num(s.values[i])}`).join("<br>");
+      const html = `<b>${esc(l)}</b><br>` + series.map((s) => `<span style="color:${s.color}">\u25CF</span> ${esc(s.label)} : ${money2 ? num(s.values[i]) + " FCFA" : num(s.values[i])}`).join("<br>");
       const w = (W - P.l - P.r) / Math.max(1, n - 1);
       return `<rect x="${x(i) - w / 2}" y="${P.t}" width="${w}" height="${H - P.t - P.b}" fill="transparent" data-tip="${esc(html)}"/>
       ${series.map((s) => `<circle cx="${x(i)}" cy="${y(s.values[i])}" r="3.5" fill="var(--surface)" stroke="${s.color}" stroke-width="2" pointer-events="none"/>`).join("")}`;
     }).join("");
     return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" preserveAspectRatio="none" style="height:auto">${grid}${xl}${paths}${hits}</svg>`;
   }
-  function barChart(labels, series, { height = 220, money = true } = {}) {
+  function barChart(labels, series, { height = 220, money: money2 = true } = {}) {
     const W = 640, H = height, P = { l: 44, r: 8, t: 12, b: 28 };
     const max = Math.max(1, ...series.flatMap((s) => s.values)) * 1.12;
     const n = labels.length, groupW = (W - P.l - P.r) / n, bw = Math.min(26, groupW * 0.7 / series.length);
@@ -1234,15 +1331,15 @@ ${extra(acc)}
         const v = s.values[i];
         const h = H - P.b - y(v);
         return `<rect x="${gx + si * bw}" y="${y(v)}" width="${bw - 3}" height="${Math.max(0, h)}" rx="5" fill="${s.color}"
-        data-tip="<b>${esc(l)}</b><br>${esc(s.label)} : ${money ? num(v) + " FCFA" : num(v)}" style="cursor:pointer"/>`;
+        data-tip="<b>${esc(l)}</b><br>${esc(s.label)} : ${money2 ? num(v) + " FCFA" : num(v)}" style="cursor:pointer"/>`;
       }).join("") + `<text x="${P.l + i * groupW + groupW / 2}" y="${H - 8}" text-anchor="middle">${esc(l.length > 12 ? l.slice(0, 11) + "\u2026" : l)}</text>`;
     }).join("");
     return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img">${grid}${bars}</svg>`;
   }
-  function barList(items, { money = false } = {}) {
+  function barList(items, { money: money2 = false } = {}) {
     const max = Math.max(1, ...items.map((i) => i.max ?? i.value));
     return `<div class="bar-list">${items.map((i) => `
-    <div class="bar-item"><div class="row"><b>${esc(i.label)}</b><span class="muted">${i.right ?? (money ? num(i.value) + " FCFA" : num(i.value))}</span></div>
+    <div class="bar-item"><div class="row"><b>${esc(i.label)}</b><span class="muted">${i.right ?? (money2 ? num(i.value) + " FCFA" : num(i.value))}</span></div>
     <div class="progress lg striped"><span style="width:${Math.max(2, i.value / (i.max ?? max) * 100)}%;background-color:${i.color}"></span></div></div>`).join("")}</div>`;
   }
   var tip;
@@ -1272,7 +1369,7 @@ ${extra(acc)}
     const f = studentFees(st, ctx);
     const mine = payments.filter((p) => p.student_id === st.id);
     const scol = mine.filter((p) => p.type === "inscription" || p.type === "mensualite");
-    const paid = sum(scol, (p) => p.montant);
+    const paid = sum(scol, (p) => netMontant(p));
     const start = ctx.sessions[st.session_id]?.date_debut || st.date_inscription;
     let monthsDue = Math.min(f.duree, monthsBetween(start, today));
     if (["abandon", "suspendu"].includes(st.statut)) monthsDue = Math.min(monthsDue, Math.ceil((paid - f.ins) / (f.men || 1)));
@@ -1311,17 +1408,28 @@ ${extra(acc)}
     return prefix + String(max + 1).padStart(6, "0");
   }
   function lockInfo(row) {
+    if (isSuper()) return { locked: false, label: "Super Administrateur : non soumis au verrou de 6 h" };
     const t = row?.created_at ? new Date(row.created_at).getTime() : Date.now();
     const left = t + LOCK_HOURS * 36e5 - Date.now();
     if (left <= 0) return { locked: true, label: "Verrouill\xE9 (enregistr\xE9 il y a plus de 6 h)" };
     const h = Math.floor(left / 36e5), m = Math.ceil(left % 36e5 / 6e4);
     return { locked: false, label: `Modifiable encore ${h ? h + " h " : ""}${m} min` };
   }
-  var BALANCE_STATES, fullName, LOCK_HOURS, lockBadge;
+  function refundInfo(p, settings = {}) {
+    const delai = Number(settings.delai_remboursement_h) || 72;
+    const reste = netMontant(p);
+    const left = new Date(p.created_at || Date.now()).getTime() + delai * 36e5 - Date.now();
+    if (reste <= 0) return { ok: false, reste: 0, label: "Enti\xE8rement rembours\xE9" };
+    if (left <= 0 && !isSuper()) return { ok: false, reste, label: `D\xE9lai de remboursement (${delai} h) d\xE9pass\xE9` };
+    const h = Math.max(0, Math.floor(left / 36e5));
+    return { ok: true, reste, label: isSuper() && left <= 0 ? "Remboursable (Super Administrateur)" : `Remboursable encore ${h} h` };
+  }
+  var BALANCE_STATES, fullName, LOCK_HOURS, lockBadge, netMontant, partDG;
   var init_domain = __esm({
     "public/js/domain.js"() {
       init_utils();
       init_catalog();
+      init_auth();
       BALANCE_STATES = {
         solde: { label: "Sold\xE9", tone: "success", color: "#16a34a" },
         a_jour: { label: "\xC0 jour", tone: "primary", color: "#1e4fa1" },
@@ -1331,6 +1439,8 @@ ${extra(acc)}
       fullName = (s) => `${s?.nom ?? ""} ${s?.prenom ?? ""}`.trim();
       LOCK_HOURS = 6;
       lockBadge = (row) => `<span class="icon-btn sm lock-ico" title="${lockInfo(row).label}" aria-label="${lockInfo(row).label}"><i class="fa-solid fa-lock"></i></span>`;
+      netMontant = (p) => (Number(p?.montant) || 0) - (Number(p?.montant_rembourse) || 0);
+      partDG = (p) => Math.round(netMontant(p) * (p?.taux_dg ?? 10) / 100);
     }
   });
 
@@ -1363,7 +1473,7 @@ ${extra(acc)}
       const newIns = students.filter((s) => inRange(s.date_inscription));
       const inc = payments.filter((p) => inRange(p.date_paiement));
       const out = expenses.filter((e) => inRange(e.date_depense));
-      const incT = sum(inc, (p) => p.montant), outT = sum(out, (e) => e.montant);
+      const incT = sum(inc, (p) => p.montant), outT = sum(out, (e) => e.montant), dgT = sum(inc, (p) => partDG(p));
       const now = /* @__PURE__ */ new Date();
       const months = Array.from({ length: 12 }, (_, i) => new Date(now.getFullYear(), now.getMonth() - 11 + i, 1));
       const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -1415,7 +1525,7 @@ ${extra(acc)}
       ${kpi("\xC9tudiants actifs", num(actifs.length), "fa-user-graduate", "primary", `${num(students.length)} au total`)}
       ${kpi("Inscriptions", num(newIns.length), "fa-user-plus", "accent", PERIODS[period])}
       ${showFin ? kpi("Encaissements", compactMoney(incT), "fa-circle-arrow-down", "success", `${inc.length} op\xE9ration(s)`) : kpi("Dipl\xF4m\xE9s", num(students.filter((s) => s.statut === "diplome").length), "fa-graduation-cap", "success", "depuis l'ouverture")}
-      ${can("decaissements", "r") ? kpi("Solde de la p\xE9riode", compactMoney(incT - outT), "fa-scale-balanced", incT - outT >= 0 ? "info" : "danger", `D\xE9caissements : ${fcfa(outT)}`) : kpi("\xC9valuations \xE0 venir", num(upcoming.length), "fa-file-pen", "info", "devoirs, examens, expos\xE9s")}
+      ${can("decaissements", "r") ? kpi("Solde caisse principale", compactMoney(incT - dgT - outT), "fa-scale-balanced", incT - dgT - outT >= 0 ? "info" : "danger", `Fonds DG : ${fcfa(dgT)} \xB7 D\xE9caissements : ${fcfa(outT)}`) : kpi("\xC9valuations \xE0 venir", num(upcoming.length), "fa-file-pen", "info", "devoirs, examens, expos\xE9s")}
     </div>
 
     <div class="grid grid-3" style="margin-bottom:1.25rem">
@@ -1621,6 +1731,7 @@ ${extra(acc)}
   __export(encaissements_exports, {
     openPaymentForm: () => openPaymentForm,
     receiptHTML: () => receiptHTML,
+    refundForm: () => refundForm,
     render: () => render2
   });
   async function render2({ el, app: app2, query }) {
@@ -1676,8 +1787,9 @@ ${extra(acc)}
             <td data-label="Objet">${esc(TYPES_ENCAISSEMENT[x.type] || x.type)}${x.mois_index ? ` n\xB0${x.mois_index}` : ""}</td>
             ${!app2.site && isSuper() ? `<td data-label="Site" class="nowrap">${esc(app2.siteName(x.site_id))}</td>` : ""}
             <td data-label="Mode"><span class="tag"><i class="fa-solid ${MODES_PAIEMENT[x.mode]?.icon || "fa-money-bill"}"></i>&nbsp;${esc(MODES_PAIEMENT[x.mode]?.label || x.mode)}</span>${x.reference ? `<div class="tiny muted">${esc(x.reference)}</div>` : ""}</td>
-            <td data-label="Montant" class="text-right bold c-success nowrap">+ ${num(x.montant)}</td>
+            <td data-label="Montant" class="text-right bold c-success nowrap">+ ${num(x.montant)}${x.montant_rembourse ? `<div class="tiny c-danger">rembours\xE9 \u2212${num(x.montant_rembourse)}</div>` : ""}</td>
             <td><div class="actions"><button class="icon-btn sm" data-print="${x.id}" title="Re\xE7u" aria-label="Imprimer le re\xE7u"><i class="fa-solid fa-print"></i></button>
+              ${refundInfo(x, D.settings).ok && (can("encaissements", "u") || can("decaissements", "c")) ? `<button class="icon-btn sm" data-refund="${x.id}" title="Rembourser \u2014 ${refundInfo(x, D.settings).label}" aria-label="Rembourser"><i class="fa-solid fa-rotate-left c-accent"></i></button>` : ""}
               ${lockInfo(x).locked ? lockBadge(x) : `<span title="${lockInfo(x).label}" style="display:contents">${can("encaissements", "u") ? `<button class="icon-btn sm" data-edit="${x.id}" title="Modifier" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ""}
               ${can("encaissements", "d") ? `<button class="icon-btn sm" data-del="${x.id}" title="Annuler" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}</span>`}</div></td></tr>`;
       }).join("")}
@@ -1762,6 +1874,8 @@ ${extra(acc)}
         state.page = Number(e.target.closest("[data-page]").dataset.page);
         drawList();
       }
+      const rf = e.target.closest("[data-refund]");
+      if (rf) refundForm(D.payments.find((x) => x.id === rf.dataset.refund), D, reload);
       const pr = e.target.closest("[data-print]");
       if (pr) {
         const p = D.payments.find((x) => x.id === pr.dataset.print);
@@ -1789,7 +1903,8 @@ ${extra(acc)}
   }
   async function load(app2) {
     const [sites, secteurs, filieres, sessions, students, payments] = await store.many("sites", "secteurs", "filieres", "sessions", "students", "payments");
-    return { students: app2.bySite(students), st: Object.fromEntries(students.map((s) => [s.id, s])), payments: app2.bySite(payments), allPayments: payments, ctx: makeCtx({ sites, secteurs, filieres, sessions }), sites };
+    const settings = await store.settings();
+    return { students: app2.bySite(students), st: Object.fromEntries(students.map((s) => [s.id, s])), payments: app2.bySite(payments), allPayments: payments, ctx: makeCtx({ sites, secteurs, filieres, sessions }), sites, settings };
   }
   function monthRange() {
     const d = /* @__PURE__ */ new Date();
@@ -1912,6 +2027,7 @@ ${extra(acc)}
       <tr><td style="color:#555">Objet</td><td>${esc(objet)}</td></tr>
       <tr><td style="color:#555">Mode de paiement</td><td>${esc(MODES_PAIEMENT[p.mode]?.label || p.mode)}${p.reference ? ` \u2014 R\xE9f. ${esc(p.reference)}` : ""}</td></tr>
       <tr><td style="color:#555">Somme en lettres</td><td style="font-style:italic">${esc(numberToFrench(p.montant))} francs CFA</td></tr>
+      ${p.montant_rembourse ? `<tr><td style="color:#555">Rembours\xE9</td><td style="color:#c00000"><b>\u2212 ${num(p.montant_rembourse)} FCFA</b> (voir bon de remboursement)</td></tr>` : ""}
       ${b ? `<tr><td style="color:#555">Situation apr\xE8s paiement</td><td>Pay\xE9 ${num(b.paid)} / ${num(b.total)} FCFA \xB7 Reste ${num(b.remaining)} FCFA</td></tr>` : ""}
     </table>
     <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:1rem">
@@ -1919,6 +2035,63 @@ ${extra(acc)}
       <div style="text-align:center;font-size:.8rem">Le caissier<br><br><b>${esc(p.encaisse_par || "")}</b></div></div>
     <p style="font-size:.65rem;color:#888;margin-top:.75rem;text-align:center">Les frais vers\xE9s ne sont ni remboursables ni transf\xE9rables. Merci de votre confiance.</p></div>`;
     return `<div style="display:flex;flex-direction:column;gap:6mm">${copy("Exemplaire \xE9tudiant")}<div style="border-top:1px dashed #999"></div>${copy("Souche administration")}</div>`;
+  }
+  function refundForm(p, D, onDone) {
+    const info = refundInfo(p, D.settings);
+    if (!info.ok) return toast(info.label, "error");
+    const s = D.st[p.student_id];
+    const payeur = s ? fullName(s) : p.payeur || "";
+    formModal({
+      title: `<i class="fa-solid fa-rotate-left c-accent"></i> Rembourser le re\xE7u ${esc(p.recu_no)}`,
+      submitLabel: "Enregistrer le remboursement",
+      body: `<div class="list-item mb-2" style="background:var(--warning-100);border-color:transparent"><i class="fa-solid fa-circle-info c-warning"></i>
+        <span class="grow small">Le remboursement est enregistr\xE9 comme un <b>d\xE9caissement</b> li\xE9 \xE0 cet encaissement (l'encaissement d'origine reste dans le journal). ${esc(info.label)}.</span></div>
+      <div class="price-row mb-2"><div class="price-pill"><span>Encaiss\xE9 le ${fdate(p.date_paiement)}</span><b>${fcfa(p.montant)}</b></div>
+        <div class="price-pill"><span>D\xE9j\xE0 rembours\xE9</span><b>${fcfa(p.montant_rembourse || 0)}</b></div>
+        <div class="price-pill" style="border-color:var(--accent)"><span>Remboursable</span><b class="c-accent">${fcfa(info.reste)}</b></div></div>
+      <div class="form-grid">
+        <div class="field"><label for="rb-m">Montant \xE0 rembourser (FCFA) *</label><input class="input" type="number" id="rb-m" name="montant" required min="1" max="${info.reste}" value="${info.reste}" style="font-weight:700"></div>
+        <div class="field"><label for="rb-d">Date *</label><input class="input" type="date" id="rb-d" name="date_depense" required value="${iso()}" max="${iso()}"></div>
+        <div class="field"><label for="rb-mode">Mode de remboursement</label><select class="select" id="rb-mode" name="mode">${Object.entries(MODES_PAIEMENT).map(([k2, v]) => `<option value="${k2}" ${p.mode === k2 ? "selected" : ""}>${v.label}</option>`).join("")}</select></div>
+        <div class="field"><label for="rb-b">B\xE9n\xE9ficiaire</label><input class="input" id="rb-b" name="beneficiaire" value="${esc(payeur)}"></div>
+        <div class="field full"><label for="rb-motif">Motif du remboursement *</label><textarea class="textarea" id="rb-motif" name="motif" required rows="2" placeholder="Ex. erreur de montant, d\xE9sistement avant le d\xE9but des cours, double paiement\u2026"></textarea></div>
+      </div>`,
+      async onSubmit(fm) {
+        const montant = Number(fm.montant.value);
+        if (!(montant > 0) || montant > info.reste) throw new Error(`Le montant doit \xEAtre compris entre 1 et ${num(info.reste)} FCFA.`);
+        const motif = fm.motif.value.trim();
+        if (!motif) throw new Error("Le motif est obligatoire.");
+        const all = await store.all("expenses", { force: true });
+        const exp = await store.insert("expenses", {
+          piece_no: nextNumber(all, "piece_no", "D"),
+          site_id: p.site_id,
+          payment_id: p.id,
+          categorie: "remboursement",
+          libelle: `Remboursement du re\xE7u ${p.recu_no}${payeur ? " \u2014 " + payeur : ""}`,
+          montant,
+          motif,
+          beneficiaire: fm.beneficiaire.value.trim() || null,
+          mode: fm.mode.value,
+          date_depense: fm.date_depense.value,
+          saisi_par: me().nom_complet
+        }, `Remboursement ${p.recu_no} (${num(montant)} FCFA)`);
+        store.invalidate("payments");
+        toast(`Remboursement enregistr\xE9 \u2014 ${fcfa(montant)}`);
+        await onDone?.();
+        if (await confirmDialog({ title: "Remboursement enregistr\xE9", message: "Imprimer le bon de remboursement \xE0 faire signer ?", confirmLabel: "Imprimer", cancelLabel: "Fermer", tone: "success", icon: "fa-print" })) {
+          const settings = await store.settings();
+          const site = D.ctx.sites[p.site_id];
+          printHTML(`<div class="receipt doc"><div class="r-head"><img src="assets/img/logo.png" alt=""><div style="flex:1"><b style="font-size:1.2rem;color:#1e4fa1">INSTITUT C-TECH</b><div style="font-size:.75rem;color:#555">${esc(site?.nom || "")} \u2014 ${esc(site?.ville || "")} \xB7 Agr\xE9ment ${esc(settings.agrement || "")}</div></div>
+          <div style="text-align:right"><b>BON DE REMBOURSEMENT</b><br><b>N\xB0 ${esc(exp.piece_no)}</b><div style="font-size:.75rem">${fdate(exp.date_depense, { day: "2-digit", month: "long", year: "numeric" })}</div></div></div>
+          <table><tr><td style="width:38%;color:#555">Re\xE7u d'origine</td><td><b>${esc(p.recu_no)}</b> du ${fdate(p.date_paiement)} \u2014 ${fcfa(p.montant)}</td></tr>
+          <tr><td style="color:#555">B\xE9n\xE9ficiaire</td><td><b>${esc(exp.beneficiaire || payeur)}</b>${s ? ` \u2014 ${esc(s.matricule)}` : ""}</td></tr>
+          <tr><td style="color:#555">Motif</td><td>${esc(motif)}</td></tr><tr><td style="color:#555">Mode</td><td>${esc(MODES_PAIEMENT[exp.mode]?.label || exp.mode)}</td></tr>
+          <tr><td style="color:#555">Somme en lettres</td><td style="font-style:italic">${esc(numberToFrench(montant))} francs CFA</td></tr></table>
+          <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:1.2rem"><div class="amount">${num(montant)} FCFA</div>
+          <div style="display:flex;gap:3rem;font-size:.8rem;text-align:center"><div>Le b\xE9n\xE9ficiaire<br><br><br>&nbsp;</div><div>Le caissier<br><br><b>${esc(me().nom_complet)}</b></div></div></div></div>`, { title: `Bon de remboursement ${exp.piece_no}` });
+        }
+      }
+    });
   }
   var init_encaissements = __esm({
     "public/js/pages/encaissements.js"() {
@@ -4780,13 +4953,13 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         const c = CATEGORIES_DEPENSE[x.categorie] || CATEGORIES_DEPENSE.autre;
         return `<tr>
           <td data-label="Pi\xE8ce" class="bold nowrap">${esc(x.piece_no)}</td><td data-label="Date" class="nowrap">${fdate(x.date_depense)}</td>
-          <td class="cell-main"><b>${esc(x.libelle)}</b>${x.beneficiaire ? `<div class="small muted">${esc(x.beneficiaire)}</div>` : ""}</td>
+          <td class="cell-main"><b>${esc(x.libelle)}</b>${x.beneficiaire ? `<div class="small muted">${esc(x.beneficiaire)}</div>` : ""}${x.motif ? `<div class="tiny" style="color:var(--accent)"><i class="fa-regular fa-comment"></i> ${esc(x.motif)}</div>` : ""}</td>
           <td data-label="Cat\xE9gorie"><span class="badge plain" style="background:${c.color}1f;color:${c.color}"><i class="fa-solid ${c.icon}"></i> ${esc(c.label)}</span></td>
           ${!app2.site && isSuper() ? `<td data-label="Site" class="nowrap">${esc(app2.siteName(x.site_id))}</td>` : ""}
           <td data-label="Mode" class="small">${esc(MODES_PAIEMENT[x.mode]?.label || x.mode)}</td>
           <td data-label="Montant" class="text-right bold c-danger nowrap">\u2212 ${num(x.montant)}</td>
           <td><div class="actions"><button class="icon-btn sm" data-print="${x.id}" title="Bon de d\xE9caissement" aria-label="Imprimer"><i class="fa-solid fa-print"></i></button>
-            ${lockInfo(x).locked ? lockBadge(x) : `${can("decaissements", "u") ? `<button class="icon-btn sm" data-edit="${x.id}" aria-label="Modifier" title="${lockInfo(x).label}"><i class="fa-solid fa-pen"></i></button>` : ""}
+            ${lockInfo(x).locked ? lockBadge(x) : `${can("decaissements", "u") && !x.payment_id ? `<button class="icon-btn sm" data-edit="${x.id}" aria-label="Modifier" title="${lockInfo(x).label}"><i class="fa-solid fa-pen"></i></button>` : ""}
             ${can("decaissements", "d") ? `<button class="icon-btn sm" data-del="${x.id}" aria-label="Supprimer" title="${lockInfo(x).label}"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}`}</div></td></tr>`;
       }).join("")}
         </tbody></table></div>${pager(p)}` : empty("Aucun d\xE9caissement sur cette p\xE9riode", "fa-receipt")}
@@ -4866,7 +5039,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         title: isNew ? '<i class="fa-solid fa-circle-arrow-up c-accent"></i> Nouveau d\xE9caissement' : `Modifier ${esc(x.piece_no)}`,
         body: `<div class="form-grid">
         <div class="field full"><label>Libell\xE9 *</label><input class="input" name="libelle" required value="${esc(x.libelle || "")}" placeholder="Ex. Achat de rames de papier"></div>
-        <div class="field"><label>Cat\xE9gorie *</label><select class="select" name="categorie">${Object.entries(CATEGORIES_DEPENSE).map(([k2, c]) => `<option value="${k2}" ${x.categorie === k2 ? "selected" : ""}>${c.label}</option>`).join("")}</select></div>
+        <div class="field"><label>Cat\xE9gorie *</label><select class="select" name="categorie">${Object.entries(CATEGORIES_DEPENSE).filter(([k2, c]) => !c.auto || k2 === x.categorie).map(([k2, c]) => `<option value="${k2}" ${x.categorie === k2 ? "selected" : ""}>${c.label}</option>`).join("")}</select></div>
         <div class="field"><label>Site *</label><select class="select" name="site_id" ${siteList.length === 1 ? "disabled" : ""}>${options(siteList, x.site_id)}</select></div>
         <div class="field"><label>Montant (FCFA) *</label><input class="input" type="number" min="1" name="montant" required value="${x.montant ?? ""}" style="font-weight:700"></div>
         <div class="field"><label>Date *</label><input class="input" type="date" name="date_depense" required value="${esc(x.date_depense)}" max="${iso()}"></div>
@@ -4931,14 +5104,15 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     const visibleSites = app2.site ? sites.filter((s) => s.id === app2.site) : isSuper() ? sites : sites.filter((s) => s.id === me().site_id);
     function draw() {
       const P = payments.filter((p) => p.date_paiement.startsWith(year)), E = expenses.filter((e) => e.date_depense.startsWith(year));
-      const inc = sum(P, (p) => p.montant), out = sum(E, (e) => e.montant), net = inc - out;
-      const before = sum(payments.filter((p) => p.date_paiement < `${year}-01-01`), (p) => p.montant) - sum(expenses.filter((e) => e.date_depense < `${year}-01-01`), (e) => e.montant);
+      const inc = sum(P, (p) => p.montant), dg = sum(P, partDG), out = sum(E, (e) => e.montant), net = inc - dg - out;
+      const before = sum(payments.filter((p) => p.date_paiement < `${year}-01-01`), (p) => p.montant - partDG(p)) - sum(expenses.filter((e) => e.date_depense < `${year}-01-01`), (e) => e.montant);
       let cumul = before;
       const rows = MONTHS.map((m, i) => {
         const k2 = `${year}-${String(i + 1).padStart(2, "0")}`;
-        const a = sum(P.filter((p) => p.date_paiement.startsWith(k2)), (p) => p.montant), b = sum(E.filter((e) => e.date_depense.startsWith(k2)), (e) => e.montant);
-        cumul += a - b;
-        return { m, a, b, s: a - b, cumul };
+        const pk = P.filter((p) => p.date_paiement.startsWith(k2));
+        const a = sum(pk, (p) => p.montant), g = sum(pk, partDG), b = sum(E.filter((e) => e.date_depense.startsWith(k2)), (e) => e.montant);
+        cumul += a - g - b;
+        return { m, a, g, b, s: a - g - b, cumul };
       });
       const bySite = visibleSites.map((s) => ({ s, a: sum(P.filter((p) => p.site_id === s.id), (p) => p.montant), b: sum(E.filter((e) => e.site_id === s.id), (e) => e.montant) }));
       const byType = Object.entries(TYPES_ENCAISSEMENT).map(([k2, l]) => [l, sum(P.filter((p) => p.type === k2), (p) => p.montant)]).filter((x) => x[1]);
@@ -4949,8 +5123,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button><button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Imprimer</button></div></div>
       <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
         ${k("Encaissements", fcfa(inc), "fa-circle-arrow-down", "success", `${P.length} op\xE9rations`)}
-        ${k("D\xE9caissements", fcfa(out), "fa-circle-arrow-up", "danger", `${E.length} op\xE9rations`)}
-        ${k("R\xE9sultat de l'ann\xE9e", fcfa(net), "fa-scale-balanced", net >= 0 ? "primary" : "danger", inc ? `Marge ${Math.round(net / inc * 100)} %` : "\u2014")}
+        ${k("D\xE9caissements", fcfa(out), "fa-circle-arrow-up", "danger", `${E.length} op\xE9rations \xB7 part Fonds DG : ${fcfa(dg)}`)}
+        ${k("R\xE9sultat caisse principale", fcfa(net), "fa-scale-balanced", net >= 0 ? "primary" : "danger", inc ? `Marge ${Math.round(net / inc * 100)} %` : "\u2014")}
         ${k("Tr\xE9sorerie cumul\xE9e", fcfa(rows[rows.length - 1].cumul), "fa-vault", "violet", `Report au 1\u1D49\u02B3 janvier : ${num(before)}`)}
       </div>
       <div class="grid grid-3" style="margin-bottom:1.25rem">
@@ -4963,9 +5137,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           <div class="list">${byCat.map(([l, v]) => `<div class="flex between small"><span>${esc(l)}</span><b>${num(v)}</b></div><div class="progress"><span style="width:${v / (out || 1) * 100}%;background:var(--accent)"></span></div>`).join("")}</div></div>
       </div>
       <div class="grid ${visibleSites.length > 1 ? "grid-2" : ""}">
-        <div class="card solid"><div class="card-head"><h3>Tableau mensuel</h3></div><div class="table-wrap"><table class="table responsive"><thead><tr><th>Mois</th><th class="text-right">Encaissements</th><th class="text-right">D\xE9caissements</th><th class="text-right">Solde</th><th class="text-right">Cumul</th></tr></thead><tbody>
-          ${rows.map((r) => `<tr><td class="cell-main" style="text-transform:capitalize"><b>${r.m}</b></td><td data-label="Encaissements" class="text-right c-success">${num(r.a)}</td><td data-label="D\xE9caissements" class="text-right c-danger">${num(r.b)}</td><td data-label="Solde" class="text-right bold ${r.s < 0 ? "c-danger" : ""}">${num(r.s)}</td><td data-label="Cumul" class="text-right">${num(r.cumul)}</td></tr>`).join("")}
-          <tr style="background:var(--surface-2)"><td class="cell-main"><b>Total ${year}</b></td><td data-label="Encaissements" class="text-right bold c-success">${num(inc)}</td><td data-label="D\xE9caissements" class="text-right bold c-danger">${num(out)}</td><td data-label="Solde" class="text-right bold">${num(net)}</td><td></td></tr>
+        <div class="card solid"><div class="card-head"><h3>Tableau mensuel</h3></div><div class="table-wrap"><table class="table responsive"><thead><tr><th>Mois</th><th class="text-right">Encaissements</th><th class="text-right">Fonds DG</th><th class="text-right">D\xE9caissements</th><th class="text-right">Solde</th><th class="text-right">Cumul</th></tr></thead><tbody>
+          ${rows.map((r) => `<tr><td class="cell-main" style="text-transform:capitalize"><b>${r.m}</b></td><td data-label="Encaissements" class="text-right c-success">${num(r.a)}</td><td data-label="Fonds DG" class="text-right" style="color:var(--violet)">${num(r.g)}</td><td data-label="D\xE9caissements" class="text-right c-danger">${num(r.b)}</td><td data-label="Solde" class="text-right bold ${r.s < 0 ? "c-danger" : ""}">${num(r.s)}</td><td data-label="Cumul" class="text-right">${num(r.cumul)}</td></tr>`).join("")}
+          <tr style="background:var(--surface-2)"><td class="cell-main"><b>Total ${year}</b></td><td data-label="Encaissements" class="text-right bold c-success">${num(inc)}</td><td data-label="Fonds DG" class="text-right bold" style="color:var(--violet)">${num(dg)}</td><td data-label="D\xE9caissements" class="text-right bold c-danger">${num(out)}</td><td data-label="Solde" class="text-right bold">${num(net)}</td><td></td></tr>
         </tbody></table></div></div>
         ${visibleSites.length > 1 ? `<div class="card solid"><div class="card-head"><h3>Comparatif par site</h3></div>
           ${barChart(bySite.map((x) => x.s.nom.replace("Site ", "")), [{ label: "Encaissements", color: "#1e4fa1", values: bySite.map((x) => x.a) }, { label: "D\xE9caissements", color: "#f47a20", values: bySite.map((x) => x.b) }], { height: 200 })}
@@ -4978,7 +5152,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         year = b.dataset.y;
         draw();
       });
-      el.querySelector("#csv").onclick = () => downloadCSV(`solde-${year}.csv`, rows, [{ label: "Mois", value: "m" }, { label: "Encaissements", value: "a" }, { label: "D\xE9caissements", value: "b" }, { label: "Solde", value: "s" }, { label: "Cumul", value: "cumul" }]);
+      el.querySelector("#csv").onclick = () => downloadCSV(`solde-${year}.csv`, rows, [{ label: "Mois", value: "m" }, { label: "Encaissements", value: "a" }, { label: "Fonds DG", value: "g" }, { label: "D\xE9caissements", value: "b" }, { label: "Solde", value: "s" }, { label: "Cumul", value: "cumul" }]);
       el.querySelector("#print").onclick = () => printHTML(`<div class="doc" style="padding:8mm"><div style="display:flex;gap:4mm;align-items:center;border-bottom:3px solid #1e4fa1;padding-bottom:3mm;margin-bottom:5mm"><img src="assets/img/logo.png" style="width:18mm"><div><b style="font-size:15pt;color:#1e4fa1">INSTITUT C-TECH</b><br>Rapport de tr\xE9sorerie ${year} \u2014 ${esc(app2.site ? app2.siteName(app2.site) : visibleSites.length > 1 ? "Tous les sites" : visibleSites[0]?.nom || "")}</div></div>
       <table style="width:100%;border-collapse:collapse;font-size:10pt">${'<tr style="background:#eef4fd"><th style="text-align:left;padding:2mm">Mois</th><th style="text-align:right">Encaissements</th><th style="text-align:right">D\xE9caissements</th><th style="text-align:right">Solde</th><th style="text-align:right;padding-right:2mm">Cumul</th></tr>' + rows.map((r) => `<tr><td style="padding:1.5mm 2mm;text-transform:capitalize;border-bottom:1px solid #eee">${r.m}</td><td style="text-align:right;border-bottom:1px solid #eee">${num(r.a)}</td><td style="text-align:right;border-bottom:1px solid #eee">${num(r.b)}</td><td style="text-align:right;border-bottom:1px solid #eee">${num(r.s)}</td><td style="text-align:right;padding-right:2mm;border-bottom:1px solid #eee">${num(r.cumul)}</td></tr>`).join("")}
       <tr style="font-weight:bold"><td style="padding:2mm">TOTAL</td><td style="text-align:right">${num(inc)}</td><td style="text-align:right">${num(out)}</td><td style="text-align:right">${num(net)}</td><td></td></tr></table>
@@ -4997,6 +5171,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       init_charts();
       init_ui();
       init_catalog();
+      init_domain();
     }
   });
 
@@ -5035,7 +5210,12 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     let D = {};
     const load3 = async () => {
       const [rapports, payments, expenses, students, pointages] = await store.many("rapports", "payments", "expenses", "students", "pointages");
-      D = { rapports, payments, expenses, students, pointages, st: byId(students) };
+      let fonds = [];
+      try {
+        fonds = await store.all("fonds_dg_transferts");
+      } catch {
+      }
+      D = { rapports, payments, expenses, students, pointages, fonds, st: byId(students) };
     };
     await load3();
     function compute({ from, to, site_id, type }) {
@@ -5043,8 +5223,11 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       const P = D.payments.filter(inSite), E = D.expenses.filter(inSite);
       const pIn = P.filter((p) => p.date_paiement >= from && p.date_paiement <= to);
       const eIn = E.filter((e) => e.date_depense >= from && e.date_depense <= to);
-      const ouverture = sum(P.filter((p) => p.date_paiement < from), (p) => p.montant) - sum(E.filter((e) => e.date_depense < from), (e) => e.montant);
-      const enc = sum(pIn, (p) => p.montant), dec = sum(eIn, (e) => e.montant);
+      const ouverture = sum(P.filter((p) => p.date_paiement < from), (p) => p.montant - partDG(p)) - sum(E.filter((e) => e.date_depense < from), (e) => e.montant);
+      const enc = sum(pIn, (p) => p.montant), dec = sum(eIn, (e) => e.montant), dg = sum(pIn, partDG);
+      const F2 = D.fonds.filter(inSite);
+      const fondsAvant = sum(P.filter((p) => p.date_paiement < from), partDG) - sum(F2.filter((t) => t.date_transfert < from), (t) => t.montant);
+      const trIn = sum(F2.filter((t) => t.date_transfert >= from && t.date_transfert <= to), (t) => t.montant);
       const group = (rows, key, val) => {
         const o = {};
         rows.forEach((r) => {
@@ -5053,7 +5236,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         });
         return o;
       };
-      const espIn = sum(pIn.filter((p) => p.mode === "especes"), (p) => p.montant), espOut = sum(eIn.filter((e) => e.mode === "especes"), (e) => e.montant);
+      const espIn = sum(pIn.filter((p) => p.mode === "especes"), (p) => p.montant - partDG(p)), espOut = sum(eIn.filter((e) => e.mode === "especes"), (e) => e.montant);
       const span = (parseDate(to) - parseDate(from)) / 864e5;
       const bucket = span > 62 ? (r) => (r.date_paiement || r.date_depense).slice(0, 7) : (r) => r.date_paiement || r.date_depense;
       const timeline = {};
@@ -5076,11 +5259,12 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         solde_ouverture: ouverture,
         total_encaissements: enc,
         total_decaissements: dec,
-        solde_cloture: ouverture + enc - dec,
+        solde_cloture: ouverture + enc - dg - dec,
         especes_theoriques: espIn - espOut,
         donnees: {
           nb_encaissements: pIn.length,
           nb_decaissements: eIn.length,
+          fonds_dg: { part: dg, report: fondsAvant, transferts: trIn, solde: fondsAvant + dg - trIn },
           enc_par_type: group(pIn, (p) => p.type, (p) => p.montant),
           enc_par_mode: group(pIn, (p) => p.mode, (p) => p.montant),
           dec_par_categorie: group(eIn, (e) => e.categorie, (e) => e.montant),
@@ -5253,6 +5437,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
               ${mini("Solde d'ouverture", calc.solde_ouverture, "info")}${mini("Encaissements", calc.total_encaissements, "success", `${d.nb_encaissements} op\xE9ration(s)`)}
               ${mini("D\xE9caissements", calc.total_decaissements, "danger", `${d.nb_decaissements} op\xE9ration(s)`)}${mini("Solde de cl\xF4ture", calc.solde_cloture, "primary")}
             </div>
+            <p class="small mt-1"><i class="fa-solid fa-vault" style="color:var(--violet)"></i> Part Fonds sp\xE9cial DG de la p\xE9riode : <b>${fcfa(d.fonds_dg.part)}</b> \xB7 solde du fonds : ${fcfa(d.fonds_dg.solde)}</p>
             <p class="tiny muted mt-1"><i class="fa-solid fa-rotate"></i> Chiffres calcul\xE9s le ${(/* @__PURE__ */ new Date()).toLocaleString("fr-FR")} \u2014 ils seront fig\xE9s \xE0 l'enregistrement.</p>`;
             fm.querySelector("#esp-th").textContent = fcfa(calc.especes_theoriques);
             ecart();
@@ -5329,10 +5514,12 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         <tr><th>P\xE9riode</th><td>${dmy(r.date_debut)}${r.date_fin !== r.date_debut ? " \u2192 " + dmy(r.date_fin) : ""}</td><th>Type</th><td>${esc(TYPES[r.type].label)}</td></tr></table>
       <h4 class="doc-h">Synth\xE8se</h4>
       <table class="doc-table doc-total"><tr><th>Solde d'ouverture</th><td>${fcfa(r.solde_ouverture)}</td><th>Encaissements</th><td>${fcfa(r.total_encaissements)}</td></tr>
-        <tr><th>D\xE9caissements</th><td>${fcfa(r.total_decaissements)}</td><th>Solde de cl\xF4ture</th><td><b>${fcfa(r.solde_cloture)}</b></td></tr>
-        <tr><th>R\xE9sultat de la p\xE9riode</th><td colspan="3"><b>${fcfa(r.total_encaissements - r.total_decaissements)}</b> (${esc(numberToFrench(Math.abs(r.total_encaissements - r.total_decaissements)))} francs CFA${r.total_encaissements - r.total_decaissements < 0 ? ", d\xE9ficit" : ""})</td></tr></table>
+        <tr><th>Part Fonds sp\xE9cial DG</th><td>${fcfa(d.fonds_dg?.part || 0)}</td><th>D\xE9caissements</th><td>${fcfa(r.total_decaissements)}</td></tr>
+        <tr><th>Solde de cl\xF4ture (caisse principale)</th><td colspan="3"><b>${fcfa(r.solde_cloture)}</b></td></tr>
+        <tr><th>R\xE9sultat de la p\xE9riode</th><td colspan="3"><b>${fcfa(r.total_encaissements - (d.fonds_dg?.part || 0) - r.total_decaissements)}</b> (${esc(numberToFrench(Math.abs(r.total_encaissements - (d.fonds_dg?.part || 0) - r.total_decaissements)))} francs CFA${r.total_encaissements - (d.fonds_dg?.part || 0) - r.total_decaissements < 0 ? ", d\xE9ficit" : ""})</td></tr></table>
+      ${d.fonds_dg ? `<h4 class="doc-h">Fonds sp\xE9cial DG</h4><table class="doc-table"><tr><th>Report</th><td>${fcfa(d.fonds_dg.report)}</td><th>Alimentation de la p\xE9riode</th><td>${fcfa(d.fonds_dg.part)}</td></tr><tr><th>Transferts au DG</th><td>${fcfa(d.fonds_dg.transferts)}</td><th>Solde du fonds</th><td><b>${fcfa(d.fonds_dg.solde)}</b></td></tr></table>` : ""}
       <h4 class="doc-h">Arr\xEAt\xE9 de caisse (esp\xE8ces)</h4>
-      <table class="doc-table"><tr><th>Entr\xE9es en esp\xE8ces</th><td>${fcfa(d.especes_entrees || 0)}</td></tr><tr><th>Sorties en esp\xE8ces</th><td>${fcfa(d.especes_sorties || 0)}</td></tr>
+      <table class="doc-table"><tr><th>Entr\xE9es en esp\xE8ces (hors part DG)</th><td>${fcfa(d.especes_entrees || 0)}</td></tr><tr><th>Sorties en esp\xE8ces</th><td>${fcfa(d.especes_sorties || 0)}</td></tr>
         <tr><th>Esp\xE8ces attendues</th><td><b>${fcfa(r.especes_theoriques || 0)}</b></td></tr>
         <tr><th>Esp\xE8ces compt\xE9es</th><td>${r.especes_comptees != null ? fcfa(r.especes_comptees) : "Non compt\xE9es"}</td></tr>
         ${r.especes_comptees != null ? `<tr><th>\xC9cart</th><td><b style="color:${Number(r.ecart) ? "#c00000" : "#007a33"}">${Number(r.ecart) ? `${r.ecart > 0 ? "+" : ""}${fcfa(r.ecart)} (${r.ecart > 0 ? "exc\xE9dent" : "manquant"})` : "Aucun \u2014 caisse juste"}</b></td></tr>` : ""}</table>
@@ -5387,13 +5574,605 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     }
   });
 
+  // public/js/pages/fondsdg.js
+  var fondsdg_exports = {};
+  __export(fondsdg_exports, {
+    render: () => render14
+  });
+  async function render14({ el, app: app2, query }) {
+    const [sites, settings] = await Promise.all([store.all("sites"), store.settings()]);
+    const visibleSites = app2.site ? sites.filter((s) => s.id === app2.site) : isSuper() ? sites : sites.filter((s) => s.id === me().site_id);
+    const state = { site: visibleSites.length === 1 ? visibleSites[0].id : "", month: query.mois || iso().slice(0, 7) };
+    const taux = Number(settings.taux_fonds_dg ?? 10);
+    let D = {};
+    const load3 = async () => {
+      const [payments, transferts] = await store.many("payments", "fonds_dg_transferts");
+      D = { payments: app2.bySite(payments), transferts: app2.bySite(transferts) };
+    };
+    await load3();
+    const inSite = (r) => !state.site || r.site_id === state.site;
+    const soldeAt = (date, site = state.site) => {
+      const s = (r) => !site || r.site_id === site;
+      return sum(D.payments.filter((p) => s(p) && p.date_paiement <= date), partDG) - sum(D.transferts.filter((t) => s(t) && t.date_transfert <= date), (t) => t.montant);
+    };
+    function draw() {
+      const [y, m] = state.month.split("-").map(Number);
+      const P = D.payments.filter(inSite), T = D.transferts.filter(inSite);
+      const totalAlim = sum(P, partDG), totalTr = sum(T, (t) => t.montant), solde = totalAlim - totalTr;
+      const today = iso();
+      const partJour = sum(P.filter((p) => p.date_paiement === today), partDG);
+      const pM = P.filter((p) => p.date_paiement.startsWith(state.month)), tM = T.filter((t) => t.date_transfert.startsWith(state.month));
+      const byDay = groupBy(pM, "date_paiement"), trDay = groupBy(tM, "date_transfert");
+      const days = [.../* @__PURE__ */ new Set([...Object.keys(byDay), ...Object.keys(trDay)])].sort();
+      const firstDay = `${state.month}-01`;
+      let cumul = soldeAt(iso(new Date(y, m - 1, 0)));
+      const rows = days.map((d) => {
+        const enc = sum(byDay[d] || [], netMontant), part = sum(byDay[d] || [], partDG), tr = sum(trDay[d] || [], (t) => t.montant);
+        cumul += part - tr;
+        return { d, enc, part, tr, cumul };
+      });
+      const canT = can("fonds_dg", "c");
+      const perSite = state.site ? [] : visibleSites.map((s) => ({ s, solde: soldeAt("9999-12-31", s.id) })).filter((x) => x.solde || D.payments.some((p) => p.site_id === x.s.id));
+      el.innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Finances \xB7 deuxi\xE8me caisse \u2014 ${num(taux)} % des encaissements de chaque journ\xE9e</p><h1>Fonds sp\xE9cial DG</h1></div>
+        <div class="page-actions">
+          ${visibleSites.length > 1 ? `<select class="select" id="f-site" style="width:auto">${'<option value="">Tous les sites</option>' + options(visibleSites, state.site)}</select>` : ""}
+          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Relev\xE9</button>
+          ${canT ? '<button class="btn btn-primary" id="transfer"><i class="fa-solid fa-building-columns"></i> Transf\xE9rer au DG</button>' : ""}
+        </div></div>
+      <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
+        ${kpi4("Solde du fonds", fcfa(solde), "fa-vault", "violet", solde > 0 ? "\xE0 transf\xE9rer au DG" : "rien \xE0 transf\xE9rer")}
+        ${kpi4("Part du jour", fcfa(partJour), "fa-calendar-day", "accent", `${num(taux)} % des encaissements d'aujourd'hui`)}
+        ${kpi4("Alimentation cumul\xE9e", fcfa(totalAlim), "fa-circle-arrow-down", "success", "depuis l'ouverture")}
+        ${kpi4("Transf\xE9r\xE9 au DG", fcfa(totalTr), "fa-building-columns", "primary", `${T.length} transfert(s)`)}
+      </div>
+      ${perSite.length ? `<div class="card solid" style="margin-bottom:1.25rem"><div class="card-head"><h3>Solde par site</h3></div><div class="grid grid-auto">${perSite.map((x) => `<div class="list-item"><span class="kpi-icon tone-violet"><i class="fa-solid fa-vault"></i></span><span class="grow"><b>${esc(x.s.nom)}</b><span>${esc(x.s.ville)}</span></span><b>${fcfa(x.solde)}</b></div>`).join("")}</div></div>` : ""}
+      <div class="grid grid-3">
+        <div class="card solid span-2">
+          <div class="tt-monthbar" style="margin-bottom:1rem"><button class="icon-btn" data-month="-1" aria-label="Mois pr\xE9c\xE9dent"><i class="fa-solid fa-chevron-left"></i></button>
+            <div class="grow text-center"><b style="font-size:1.1rem;text-transform:capitalize">${MONTHS[m - 1]} ${y}</b><div class="small muted">Report au ${fdate(firstDay)} : ${fcfa(soldeAt(iso(new Date(y, m - 1, 0))))}</div></div>
+            <button class="icon-btn" data-month="1" aria-label="Mois suivant"><i class="fa-solid fa-chevron-right"></i></button></div>
+          ${rows.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Journ\xE9e</th><th class="text-right">Encaissements nets</th><th class="text-right">Part DG (${num(taux)} %)</th><th class="text-right">Transferts</th><th class="text-right">Solde du fonds</th></tr></thead><tbody>
+            ${rows.map((r) => `<tr><td class="cell-main"><b>${DAYS[parseDate(r.d).getDay()]}</b> ${fdate(r.d)}</td><td data-label="Encaissements" class="text-right">${num(r.enc)}</td><td data-label="Part DG" class="text-right c-success bold">+ ${num(r.part)}</td><td data-label="Transferts" class="text-right ${r.tr ? "c-danger" : "muted"}">${r.tr ? "\u2212 " + num(r.tr) : "\u2014"}</td><td data-label="Solde" class="text-right bold">${num(r.cumul)}</td></tr>`).join("")}
+            <tr style="background:var(--surface-2)"><td class="cell-main"><b>Total du mois</b></td><td data-label="Encaissements" class="text-right bold">${num(sum(rows, (r) => r.enc))}</td><td data-label="Part DG" class="text-right bold c-success">${num(sum(rows, (r) => r.part))}</td><td data-label="Transferts" class="text-right bold c-danger">${num(sum(rows, (r) => r.tr))}</td><td></td></tr>
+            </tbody></table></div>` : empty("Aucun mouvement ce mois-ci", "fa-vault")}
+        </div>
+        <div class="card solid"><div class="card-head"><h3>Transferts au DG</h3></div>
+          ${T.length ? `<div class="list">${[...T].sort((a, b) => (b.date_transfert + b.created_at).localeCompare(a.date_transfert + a.created_at)).slice(0, 30).map((t) => `<div class="list-item"><span class="kpi-icon tone-primary"><i class="fa-solid fa-building-columns"></i></span>
+            <span class="grow"><b>${fcfa(t.montant)}</b><span>${fdate(t.date_transfert)} \xB7 ${esc(MODES_PAIEMENT[t.mode]?.label || t.mode)}${state.site ? "" : " \xB7 " + esc(app2.siteName(t.site_id))}${t.reference ? " \xB7 " + esc(t.reference) : ""}</span></span>
+            <button class="icon-btn sm" data-bord="${t.id}" title="Bordereau" aria-label="Bordereau"><i class="fa-solid fa-print"></i></button>
+            ${lockInfo(t).locked ? lockBadge(t) : can("fonds_dg", "d") ? `<button class="icon-btn sm" data-del="${t.id}" title="${lockInfo(t).label}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}</div>`).join("")}</div>` : empty("Aucun transfert", "fa-building-columns")}
+        </div>
+      </div>`;
+      el.querySelector("#f-site")?.addEventListener("change", (e) => {
+        state.site = e.target.value;
+        draw();
+      });
+      el.querySelectorAll("[data-month]").forEach((b) => b.onclick = () => {
+        state.month = iso(new Date(y, m - 1 + Number(b.dataset.month), 1)).slice(0, 7);
+        draw();
+      });
+      el.querySelector("#transfer")?.addEventListener("click", transfer);
+      el.querySelectorAll("[data-bord]").forEach((b) => b.onclick = () => bordereau(D.transferts.find((t) => t.id === b.dataset.bord)));
+      el.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+        const t = D.transferts.find((x) => x.id === b.dataset.del);
+        if (!await confirmDialog({ title: "Supprimer ce transfert ?", message: `${fcfa(t.montant)} du ${fdate(t.date_transfert)}`, confirmLabel: "Supprimer" })) return;
+        try {
+          await store.remove("fonds_dg_transferts", t.id, `Transfert Fonds DG ${t.numero}`, t.site_id);
+          toast("Transfert supprim\xE9");
+          await load3();
+          draw();
+        } catch (e) {
+          toast(e.message, "error");
+        }
+      });
+      el.querySelector("#csv").onclick = () => downloadCSV(`fonds-dg-${state.month}.csv`, rows, [
+        { label: "Date", value: "d" },
+        { label: "Encaissements nets", value: "enc" },
+        { label: `Part DG ${taux} %`, value: "part" },
+        { label: "Transferts", value: "tr" },
+        { label: "Solde", value: "cumul" }
+      ]);
+      el.querySelector("#print").onclick = () => {
+        const body = `<table class="doc-table doc-id"><tr><th>Site</th><td>${esc(state.site ? app2.siteName(state.site) : "Tous les sites")}</td><th>P\xE9riode</th><td style="text-transform:capitalize">${MONTHS[m - 1]} ${y}</td></tr></table>
+        <table class="doc-table doc-total"><tr><th>Report</th><td>${fcfa(soldeAt(iso(new Date(y, m - 1, 0))))}</td><th>Alimentation du mois</th><td>${fcfa(sum(rows, (r) => r.part))}</td></tr><tr><th>Transferts du mois</th><td>${fcfa(sum(rows, (r) => r.tr))}</td><th>Solde fin de mois</th><td><b>${fcfa(soldeAt(iso(new Date(y, m, 0))))}</b></td></tr></table>
+        <table class="doc-grid"><thead><tr><th>Journ\xE9e</th><th>Encaissements nets</th><th>Part DG (${num(taux)} %)</th><th>Transferts</th><th>Solde</th></tr></thead><tbody>
+        ${rows.map((r) => `<tr><td>${esc(DAYS[parseDate(r.d).getDay()].slice(0, 3))}. ${fdate(r.d, { day: "2-digit", month: "2-digit", year: "numeric" })}</td><td class="r">${num(r.enc)}</td><td class="r">${num(r.part)}</td><td class="r">${r.tr ? num(r.tr) : ""}</td><td class="r"><b>${num(r.cumul)}</b></td></tr>`).join("") || '<tr><td colspan="5" class="c">Aucun mouvement</td></tr>'}</tbody></table>
+        <div class="doc-signs"><div><b>Le/La caissier(\xE8re)</b><div class="doc-stamp">Signature</div></div><div><b>Le Directeur G\xE9n\xE9ral</b><div class="doc-stamp">Signature</div></div></div>`;
+        printHTML(officialPage({ settings, sites, title: "RELEV\xC9 DU FONDS SP\xC9CIAL DG", body }), { title: "Relev\xE9 du Fonds sp\xE9cial DG" });
+      };
+    }
+    function transfer() {
+      const siteList = visibleSites;
+      const site0 = state.site || (siteList.length === 1 ? siteList[0].id : "");
+      formModal({
+        title: '<i class="fa-solid fa-building-columns c-primary"></i> Transfert au compte du DG',
+        submitLabel: "Enregistrer le transfert",
+        body: `<div class="form-grid">
+        <div class="field"><label for="t-site">Site *</label><select class="select" id="t-site" name="site_id" required ${siteList.length === 1 ? "disabled" : ""}>${options(siteList, site0, { empty: siteList.length > 1 ? "\u2014 Choisir \u2014" : void 0 })}</select></div>
+        <div class="field"><label>Solde disponible</label><div class="kpi-value" id="t-dispo" style="font-size:1.25rem">\u2014</div></div>
+        <div class="field"><label for="t-m">Montant transf\xE9r\xE9 (FCFA) *</label><input class="input" type="number" id="t-m" name="montant" required min="1" style="font-weight:700"></div>
+        <div class="field"><label for="t-d">Date du transfert *</label><input class="input" type="date" id="t-d" name="date_transfert" required value="${iso()}" max="${iso()}"></div>
+        <div class="field"><label for="t-mode">Mode</label><select class="select" id="t-mode" name="mode">${Object.entries(MODES_PAIEMENT).map(([k2, v]) => `<option value="${k2}" ${k2 === "virement" ? "selected" : ""}>${v.label}</option>`).join("")}</select></div>
+        <div class="field"><label for="t-ref">R\xE9f\xE9rence (n\xB0 d'op\xE9ration)</label><input class="input" id="t-ref" name="reference"></div>
+        <div class="field full"><label for="t-cpt">Compte de destination</label><input class="input" id="t-cpt" name="compte_destination" value="${esc(settings.compte_dg || "")}" placeholder="Compte personnel du DG (banque, n\xB0 Mobile Money\u2026)"></div>
+        <div class="field full"><label for="t-obs">Observation</label><input class="input" id="t-obs" name="observation"></div>
+      </div>`,
+        onMount(fm) {
+          const upd = () => {
+            const s = fm.querySelector("#t-site").disabled ? siteList[0]?.id : fm.querySelector("#t-site").value;
+            const dispo = s ? soldeAt("9999-12-31", s) : 0;
+            fm.querySelector("#t-dispo").textContent = s ? fcfa(dispo) : "\u2014";
+            if (!fm.montant.dataset.touched) fm.montant.value = dispo > 0 ? dispo : "";
+          };
+          fm.querySelector("#t-site").onchange = upd;
+          fm.montant.oninput = () => {
+            fm.montant.dataset.touched = "1";
+          };
+          upd();
+        },
+        async onSubmit(fm) {
+          const site_id = fm.querySelector("#t-site").disabled ? siteList[0]?.id : fm.site_id.value;
+          if (!site_id) throw new Error("Choisissez le site.");
+          const montant = Number(fm.montant.value);
+          const dispo = soldeAt("9999-12-31", site_id);
+          if (!(montant > 0)) throw new Error("Montant invalide.");
+          if (montant > dispo && !await confirmDialog({ title: "Montant sup\xE9rieur au solde", message: `Le solde du fonds pour ce site est de <b>${fcfa(dispo)}</b>. Transf\xE9rer ${fcfa(montant)} quand m\xEAme ?`, confirmLabel: "Transf\xE9rer", tone: "warning", icon: "fa-triangle-exclamation" })) throw new Error("Transfert annul\xE9");
+          const all = await store.all("fonds_dg_transferts", { force: true });
+          const t = await store.insert("fonds_dg_transferts", {
+            numero: nextNumber(all, "numero", "FDG"),
+            site_id,
+            montant,
+            date_transfert: fm.date_transfert.value,
+            mode: fm.mode.value,
+            reference: fm.reference.value.trim() || null,
+            compte_destination: fm.compte_destination.value.trim() || null,
+            observation: fm.observation.value.trim() || null,
+            saisi_par: me().nom_complet
+          }, `Transfert Fonds sp\xE9cial DG (${num(montant)} FCFA)`);
+          toast(`Transfert enregistr\xE9 \u2014 ${fcfa(montant)}`);
+          await load3();
+          draw();
+          if (await confirmDialog({ title: "Transfert enregistr\xE9", message: "Imprimer le bordereau de transfert ?", confirmLabel: "Imprimer", cancelLabel: "Fermer", tone: "success", icon: "fa-print" })) bordereau(t);
+        }
+      });
+    }
+    function bordereau(t) {
+      const body = `<table class="doc-table"><tr><th>N\xB0 de bordereau</th><td><b>${esc(t.numero || "")}</b></td></tr><tr><th>Date du transfert</th><td>${fdate(t.date_transfert, { day: "2-digit", month: "long", year: "numeric" })}</td></tr>
+      <tr><th>Site</th><td>${esc(app2.siteName(t.site_id))}</td></tr><tr><th>Montant</th><td><b style="font-size:13pt">${fcfa(t.montant)}</b></td></tr>
+      <tr><th>Somme en lettres</th><td style="font-style:italic">${esc(numberToFrench(t.montant))} francs CFA</td></tr>
+      <tr><th>Mode</th><td>${esc(MODES_PAIEMENT[t.mode]?.label || t.mode)}${t.reference ? " \u2014 R\xE9f. " + esc(t.reference) : ""}</td></tr>
+      <tr><th>Compte de destination</th><td>${esc(t.compte_destination || "\u2014")}</td></tr><tr><th>Observation</th><td>${esc(t.observation || "\u2014")}</td></tr>
+      <tr><th>Saisi par</th><td>${esc(t.saisi_par || "")}</td></tr></table>
+      <p>Transfert du Fonds sp\xE9cial DG (${num(taux)} % des encaissements journaliers) vers le compte personnel du Directeur G\xE9n\xE9ral.</p>
+      <div class="doc-signs"><div><b>Le/La caissier(\xE8re)</b><div class="doc-stamp">Signature</div></div><div><b>Le Directeur G\xE9n\xE9ral</b><div class="doc-stamp">Re\xE7u le</div></div></div>`;
+      printHTML(officialPage({ settings, sites, title: "BORDEREAU DE TRANSFERT \u2014 FONDS SP\xC9CIAL DG", body }), { title: `Bordereau ${t.numero}` });
+    }
+    draw();
+  }
+  function kpi4(label, value, icon, tone, foot) {
+    return `<div class="card kpi"><div class="kpi-top"><span class="kpi-label">${esc(label)}</span><span class="kpi-icon tone-${tone}"><i class="fa-solid ${icon}"></i></span></div><div class="kpi-value" style="font-size:1.4rem">${value}</div><div class="kpi-foot">${esc(foot)}</div></div>`;
+  }
+  var init_fondsdg = __esm({
+    "public/js/pages/fondsdg.js"() {
+      init_store();
+      init_auth();
+      init_utils();
+      init_ui();
+      init_docs();
+      init_domain();
+      init_catalog();
+    }
+  });
+
+  // public/js/pages/audit.js
+  var audit_exports = {};
+  __export(audit_exports, {
+    render: () => render15
+  });
+  function actor(a) {
+    if (!a.actor_id && (!a.actor_name || a.actor_name === "Syst\xE8me")) return "le syst\xE8me";
+    const titre = a.actor_fonction || ROLES[a.actor_role]?.label || "l'utilisateur";
+    const fem = /(ière|rice|esse|ienne|euse|aire de direction)$/i.test(titre.trim()) || /^(mme|madame)/i.test(titre);
+    const art = /^l'/i.test(titre) ? "" : /^[aeiouéèh]/i.test(titre) ? "l'" : fem ? "la " : "le ";
+    return `${art}${titre} ${a.actor_name || ""}`.trim();
+  }
+  function device(ua = "") {
+    if (!ua) return "";
+    const os = /android/i.test(ua) ? "t\xE9l\xE9phone Android" : /iphone/i.test(ua) ? "iPhone" : /ipad/i.test(ua) ? "iPad" : /windows/i.test(ua) ? "ordinateur Windows" : /mac os/i.test(ua) ? "Mac" : /smart-?tv|tizen|webos/i.test(ua) ? "Smart TV" : /linux/i.test(ua) ? "ordinateur Linux" : "appareil";
+    const br = /edg\//i.test(ua) ? "Edge" : /opr\//i.test(ua) ? "Opera" : /chrome\//i.test(ua) ? "Chrome" : /firefox/i.test(ua) ? "Firefox" : /safari/i.test(ua) ? "Safari" : "";
+    return `${os}${br ? " \xB7 " + br : ""}`;
+  }
+  async function render15({ el, app: app2 }) {
+    if (!isSuper()) {
+      el.innerHTML = `<div class="card">${empty("R\xE9serv\xE9 au Super Administrateur", "fa-lock")}</div>`;
+      return;
+    }
+    const today = /* @__PURE__ */ new Date();
+    const state = { range: [iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6)), iso(today)], actor: "", site: "", cat: "", op: "", q: "" };
+    const [sites, filieres, students, formateurs, cours, evaluations, profiles, sessions] = await store.many("sites", "filieres", "students", "formateurs", "cours", "evaluations", "profiles", "sessions");
+    const R = { S: byId(sites), F: byId(filieres), ST: byId(students), FM: byId(formateurs), C: byId(cours), EV: byId(evaluations), P: byId(profiles), SE: byId(sessions) };
+    let logs = [];
+    const siteName = (id) => id ? R.S[id]?.nom || "site supprim\xE9" : "";
+    const where = (id) => {
+      if (!id) return "";
+      const n = (R.S[id]?.nom || "site supprim\xE9").replace(/^Site\s+/i, "");
+      return `, sur le site ${/^[aeiouyéèh]/i.test(n) ? "d'" : "de "}${n}${R.S[id] ? ` (${R.S[id].ville})` : ""}`;
+    };
+    const stName = (id, d) => {
+      const s = R.ST[id] || (d?.nom ? d : null);
+      return s ? `${s.prenom || ""} ${s.nom || ""}`.trim() + (s.matricule ? ` (${s.matricule})` : "") : "un \xE9tudiant";
+    };
+    const fmName = (id) => {
+      const f = R.FM[id];
+      return f ? `${f.civilite || ""} ${f.nom}`.trim() : "un formateur";
+    };
+    const fils = (ids) => (ids || []).map((id) => R.F[id]?.sigle || R.F[id]?.nom).filter(Boolean).join(" & ");
+    const val = (k2, v) => {
+      if (v == null || v === "") return "\u2014";
+      if (["montant", "taux", "taux_seance", "frais_inscription", "mensualite", "especes_comptees"].includes(k2)) return money(v);
+      if (k2 === "mode") return MODES_PAIEMENT[v]?.label || v;
+      if (k2 === "categorie") return CATEGORIES_DEPENSE[v]?.label || v;
+      if (k2 === "type") return TYPES_ENCAISSEMENT[v] || TYPES_EVALUATION[v]?.label || v;
+      if (k2 === "statut") return STATUTS_ETUDIANT[v]?.label || { a_payer: "\xE0 payer", paye: "pay\xE9", brouillon: "brouillon", valide: "valid\xE9", en_cours: "en cours", cloturee: "cl\xF4tur\xE9e", planifiee: "planifi\xE9e" }[v] || v;
+      if (k2 === "site_id") return siteName(v);
+      if (k2 === "filiere_id") return R.F[v]?.nom || v;
+      if (k2 === "session_id") return R.SE[v]?.nom || v;
+      if (k2 === "formateur_id") return fmName(v);
+      if (k2 === "role") return ROLES[v]?.label || v;
+      if (k2 === "actif") return v ? "oui" : "non";
+      if (k2 === "permissions") return Object.entries(v || {}).filter(([, a]) => a).map(([m, a]) => `${m} (${a})`).join(", ") || "aucune";
+      if (k2 === "photo" || k2 === "avatar") return "image";
+      if (/^date/.test(k2) && /^\d{4}-\d{2}-\d{2}/.test(v)) return fdate(v);
+      if (k2 === "taux_fonds_dg") return `${v} %`;
+      if (k2 === "delai_remboursement_h") return `${v} h`;
+      return typeof v === "object" ? JSON.stringify(v) : String(v);
+    };
+    const changes = (a) => {
+      if (a.operation !== "UPDATE") return [];
+      const o = a.old_data || {}, n = a.new_data || {};
+      return Object.keys({ ...o, ...n }).filter((k2) => !SKIP.has(k2) && JSON.stringify(o[k2]) !== JSON.stringify(n[k2]) && !(k2 === "password")).map((k2) => [FIELD_LABELS[k2] || k2.replace(/_/g, " "), val(k2, o[k2]), val(k2, n[k2]), k2]);
+    };
+    const changeText = (a) => {
+      const ch = changes(a).filter((c) => !["photo", "avatar"].includes(c[3]));
+      if (!ch.length) return "";
+      return " : " + ch.slice(0, 4).map(([l, b, c]) => `${l} ${b} \u2192 ${c}`).join(" ; ") + (ch.length > 4 ? ` (et ${ch.length - 4} autre(s) modification(s))` : "");
+    };
+    function describe(a, count = 1) {
+      const d = a.new_data || a.old_data || {};
+      const op = a.operation, t = a.table_name;
+      const ins = op === "INSERT", del = op === "DELETE";
+      const many = count > 1 ? ` (${count} fois)` : "";
+      let q = "", why = "";
+      switch (t) {
+        case "auth":
+          q = `s'est ${isFem(a) ? "connect\xE9e" : "connect\xE9"} \xE0 l'application`;
+          break;
+        case "payments":
+          if (ins) q = `a encaiss\xE9 ${money(d.montant)} (${TYPES_ENCAISSEMENT[d.type] || d.type}${d.mois_index ? " n\xB0" + d.mois_index : ""}) de ${d.student_id ? stName(d.student_id) : d.payeur || d.libelle || "un tiers"}, par ${MODES_PAIEMENT[d.mode]?.label || d.mode}, re\xE7u n\xB0 ${d.recu_no}`;
+          else if (del) q = `a supprim\xE9 l'encaissement n\xB0 ${d.recu_no} de ${money(d.montant)} (${d.student_id ? stName(d.student_id) : d.payeur || ""})`;
+          else if (changes(a).length === 0 && a.old_data?.montant_rembourse !== a.new_data?.montant_rembourse) q = `a enregistr\xE9 un remboursement sur le re\xE7u n\xB0 ${d.recu_no} : total rembours\xE9 ${money(a.old_data.montant_rembourse)} \u2192 ${money(a.new_data.montant_rembourse)}`;
+          else q = `a modifi\xE9 l'encaissement n\xB0 ${d.recu_no}${changeText(a)}`;
+          break;
+        case "expenses":
+          if (ins && d.payment_id) {
+            q = `a initi\xE9 un remboursement de ${money(d.montant)} (${d.libelle})`;
+            why = d.motif ? `Motif : ${d.motif}` : "";
+            if (d.beneficiaire) why += `${why ? " \xB7 " : ""}B\xE9n\xE9ficiaire : ${d.beneficiaire}`;
+          } else if (ins) {
+            q = `a initi\xE9 un d\xE9caissement de ${money(d.montant)} pour \xAB ${d.libelle} \xBB (${CATEGORIES_DEPENSE[d.categorie]?.label || d.categorie}), pay\xE9 par ${MODES_PAIEMENT[d.mode]?.label || d.mode}`;
+            why = [d.beneficiaire && `B\xE9n\xE9ficiaire : ${d.beneficiaire}`, d.justificatif && `Justificatif : ${d.justificatif}`].filter(Boolean).join(" \xB7 ");
+          } else if (del) q = `a supprim\xE9 le ${d.payment_id ? "remboursement" : "d\xE9caissement"} n\xB0 ${d.piece_no} de ${money(d.montant)} (\xAB ${d.libelle} \xBB)`;
+          else q = `a modifi\xE9 le d\xE9caissement n\xB0 ${d.piece_no}${changeText(a)}`;
+          break;
+        case "fonds_dg_transferts":
+          if (ins) {
+            q = `a transf\xE9r\xE9 ${money(d.montant)} du Fonds sp\xE9cial DG vers le compte du DG (${MODES_PAIEMENT[d.mode]?.label || d.mode}${d.reference ? ", r\xE9f. " + d.reference : ""})`;
+            why = d.observation || "";
+          } else if (del) q = `a supprim\xE9 le transfert n\xB0 ${d.numero} de ${money(d.montant)} du Fonds sp\xE9cial DG`;
+          else q = `a modifi\xE9 le transfert n\xB0 ${d.numero} du Fonds sp\xE9cial DG${changeText(a)}`;
+          break;
+        case "pointages":
+          if (ins) q = `a point\xE9 ${num(d.nb_seances)} s\xE9ance(s) de ${fmName(d.formateur_id)} pour ${money(d.montant)}${d.module ? ` (${d.module} du ${fdate(d.date)})` : ""}`;
+          else if (del) q = `a supprim\xE9 le pointage de ${fmName(d.formateur_id)} du ${fdate(d.date)} (${money(d.montant)})`;
+          else if (a.old_data?.statut !== "paye" && a.new_data?.statut === "paye") q = `a pay\xE9 ${money(d.montant)} \xE0 ${fmName(d.formateur_id)} (s\xE9ance du ${fdate(d.date)})`;
+          else q = `a modifi\xE9 le pointage de ${fmName(d.formateur_id)}${changeText(a)}`;
+          break;
+        case "rapports":
+          if (ins) q = `a cr\xE9\xE9 le ${d.titre?.replace(/^Rapport/, "rapport") || "rapport"} (${d.numero || ""})${d.statut === "valide" ? " et l'a valid\xE9" : ""}`;
+          else if (del) q = `a supprim\xE9 le ${d.titre?.replace(/^Rapport/, "rapport") || "rapport"}`;
+          else if (a.old_data?.statut !== "valide" && a.new_data?.statut === "valide") q = `a valid\xE9 le ${d.titre?.replace(/^Rapport/, "rapport")}`;
+          else if (a.old_data?.statut === "valide" && a.new_data?.statut !== "valide") q = `a rouvert le ${d.titre?.replace(/^Rapport/, "rapport")}`;
+          else q = `a modifi\xE9 le ${d.titre?.replace(/^Rapport/, "rapport") || "rapport"}${changeText(a)}`;
+          if (d.ecart && d.especes_comptees != null) why = `\xC9cart de caisse : ${money(d.ecart)}`;
+          if (d.observations) why += `${why ? " \xB7 " : ""}Observations : ${d.observations}`;
+          break;
+        case "students":
+          if (ins) q = `a inscrit ${d.sexe === "F" ? "l'\xE9tudiante" : "l'\xE9tudiant"} ${stName(null, d)} en ${R.F[d.filiere_id]?.nom || "fili\xE8re"} (${R.SE[d.session_id]?.nom || ""})`;
+          else if (del) q = `a supprim\xE9 le dossier de ${stName(null, d)}`;
+          else if (a.old_data?.statut !== a.new_data?.statut) q = `a chang\xE9 le statut de ${stName(null, d)} : ${val("statut", a.old_data.statut)} \u2192 ${val("statut", a.new_data.statut)}`;
+          else q = `a modifi\xE9 le dossier de ${stName(null, d)}${changeText(a)}`;
+          why = d.observations && !ins ? `Observations : ${d.observations}` : "";
+          break;
+        case "profiles": {
+          const who = `${d.nom_complet || d.email}`;
+          if (ins) q = `a cr\xE9\xE9 le compte de ${who} (${ROLES[d.role]?.label || d.role}${d.site_id ? ", " + siteName(d.site_id) : ""})`;
+          else if (del) q = `a supprim\xE9 le compte de ${who}`;
+          else if (a.actor_id && a.actor_id === a.row_id) q = `a mis \xE0 jour son profil${changeText(a)}`;
+          else q = `a modifi\xE9 le compte de ${who}${changeText(a)}`;
+          break;
+        }
+        case "schedules":
+          if (ins) q = `a programm\xE9 ${count > 1 ? count + " cours" : "le cours"} \xAB ${d.module} \xBB${count > 1 ? ` \xE0 partir du ${fdate(d.date)}` : ` le ${fdate(d.date)}`} de ${hhmm2(d.heure_debut)} \xE0 ${hhmm2(d.heure_fin)} pour ${fils(d.filiere_ids || [d.filiere_id])}${d.formateur ? ", avec " + d.formateur : ""}`;
+          else if (del) q = `a retir\xE9 de l'emploi du temps ${count > 1 ? count + " cours" : "le cours"} \xAB ${d.module} \xBB du ${fdate(d.date)} (${fils(d.filiere_ids || [d.filiere_id])})`;
+          else q = `a modifi\xE9 ${count > 1 ? count + " cours" : "le cours"} \xAB ${d.module} \xBB du ${fdate(d.date)}${changeText(a)}`;
+          return { q, why, grouped: true };
+        case "emargements":
+          if (ins) {
+            q = `a \xE9marg\xE9 la s\xE9ance \xAB ${d.module} \xBB du ${fdate(d.date)} (${hhmm2(d.heure_debut)}\u2013${hhmm2(d.heure_fin)}, ${fils(d.filiere_ids)}) donn\xE9e par ${fmName(d.formateur_id)}`;
+            why = [d.chapitre && `Chapitre : ${d.chapitre}`, d.observation && `Observation : ${d.observation}`].filter(Boolean).join(" \xB7 ");
+          } else if (del) q = `a supprim\xE9 l'\xE9margement de la s\xE9ance \xAB ${d.module} \xBB du ${fdate(d.date)}`;
+          else q = `a modifi\xE9 l'\xE9margement de la s\xE9ance \xAB ${d.module} \xBB du ${fdate(d.date)}${changeText(a)}`;
+          break;
+        case "grades": {
+          const ev = R.EV[d.evaluation_id];
+          if (ins) q = count > 1 ? `a saisi ${count} notes pour \xAB ${ev?.titre || "une \xE9valuation"} \xBB${ev ? ` (${ev.module})` : ""}` : `a saisi la note ${d.note} de ${stName(d.student_id)} pour \xAB ${ev?.titre || "une \xE9valuation"} \xBB`;
+          else if (del) q = `a supprim\xE9 ${count > 1 ? count + " notes" : "la note de " + stName(d.student_id)} pour \xAB ${ev?.titre || "une \xE9valuation"} \xBB`;
+          else q = count > 1 ? `a modifi\xE9 ${count} notes pour \xAB ${ev?.titre || "une \xE9valuation"} \xBB` : `a modifi\xE9 la note de ${stName(d.student_id)} pour \xAB ${ev?.titre || "une \xE9valuation"} \xBB${changeText(a)}`;
+          return { q, why, grouped: true };
+        }
+        case "evaluations":
+          q = `${ins ? "a programm\xE9" : del ? "a supprim\xE9" : "a modifi\xE9"} ${TYPES_EVALUATION[d.type]?.label?.toLowerCase() || "l'\xE9valuation"} \xAB ${d.titre} \xBB (${d.module}, ${fdate(d.date)}, ${R.F[d.filiere_id]?.nom || ""})${ins || del ? "" : changeText(a)}`;
+          break;
+        case "diplomas":
+          q = `${ins ? "a \xE9dit\xE9" : del ? "a annul\xE9" : "a modifi\xE9"} le dipl\xF4me n\xB0 ${d.numero} (${d.type}) de ${stName(d.student_id)}${ins ? `, mention ${d.mention}` : del ? "" : changeText(a)}`;
+          break;
+        case "formateurs":
+          q = `${ins ? "a ajout\xE9 le formateur" : del ? "a supprim\xE9 le formateur" : "a modifi\xE9 la fiche du formateur"} ${d.civilite || ""} ${d.nom} ${d.prenom || ""}${ins || del ? "" : changeText(a)}`;
+          break;
+        case "cours":
+          q = `${ins ? "a ajout\xE9 le cours" : del ? "a supprim\xE9 le cours" : "a modifi\xE9 le cours"} \xAB ${d.intitule} \xBB${ins ? ` (${fils(d.filiere_ids)})` : del ? "" : changeText(a)}`;
+          break;
+        case "filieres":
+          q = `${ins ? "a cr\xE9\xE9 la fili\xE8re" : del ? "a supprim\xE9 la fili\xE8re" : "a modifi\xE9 la fili\xE8re"} \xAB ${d.nom} \xBB${ins || del ? "" : changeText(a)}`;
+          break;
+        case "secteurs":
+          q = `${ins ? "a cr\xE9\xE9 le secteur" : del ? "a supprim\xE9 le secteur" : "a modifi\xE9 le secteur"} \xAB ${d.nom} \xBB${ins || del ? "" : changeText(a)}`;
+          break;
+        case "sessions":
+          q = `${ins ? "a cr\xE9\xE9 la session" : del ? "a supprim\xE9 la session" : "a modifi\xE9 la session"} \xAB ${d.nom} \xBB${ins || del ? "" : changeText(a)}`;
+          break;
+        case "sites":
+          q = `${ins ? "a ouvert le site" : del ? "a supprim\xE9 le site" : "a modifi\xE9 le site"} \xAB ${d.nom} \xBB (${d.ville})${ins || del ? "" : changeText(a)}`;
+          break;
+        case "settings":
+          q = `a modifi\xE9 les param\xE8tres de l'institut${changeText(a)}`;
+          break;
+        case "jours_feries":
+          q = `${ins ? "a ajout\xE9" : del ? "a supprim\xE9" : "a modifi\xE9"} la journ\xE9e \xAB ${d.libelle} \xBB du ${fdate(d.date)} (${d.type === "ferie" ? "jour f\xE9ri\xE9" : d.type})`;
+          break;
+        default:
+          q = `${OPS[op][0].toLowerCase()} dans ${t}`;
+      }
+      return { q: q + many, why };
+    }
+    const isRefundEcho = (a) => a.table_name === "payments" && a.operation === "UPDATE" && changes(a).length === 0;
+    function grouped(list) {
+      const out = [];
+      for (const a of list) {
+        const last = out[out.length - 1];
+        const key = ["schedules", "grades"].includes(a.table_name) ? `${a.actor_id}|${a.table_name}|${a.operation}|${(a.new_data || a.old_data || {}).module || (a.new_data || a.old_data || {}).evaluation_id || ""}` : null;
+        if (key && last && last._key === key && Math.abs(new Date(last.created_at) - new Date(a.created_at)) < 12e4) {
+          last._count++;
+          last._items.push(a);
+          continue;
+        }
+        out.push({ ...a, _key: key, _count: 1, _items: [a] });
+      }
+      return out;
+    }
+    function whenText(ts) {
+      const d = new Date(ts);
+      return `${cap(DAYS[d.getDay()])} ${d.getDate()} ${cap(MONTHS[d.getMonth()])} ${d.getFullYear()} \xE0 ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+    }
+    const sentence = (a, r) => `${whenText(a.created_at)}, ${actor(a)} ${r.q}${where(a.site_id)}.${r.why ? " " + r.why + "." : ""}`;
+    async function load3() {
+      const [from, to] = state.range;
+      const end = new Date(parseDate(to));
+      end.setDate(end.getDate() + 1);
+      try {
+        logs = await store.auditRange(new Date(parseDate(from)).toISOString(), end.toISOString());
+      } catch (e) {
+        logs = [];
+        toast("Journal indisponible : " + e.message, "error", 6e3);
+      }
+    }
+    function filtered() {
+      const q = normalize(state.q);
+      return grouped(logs.filter((a) => !isRefundEcho(a) && (!state.actor || a.actor_id === state.actor || !a.actor_id && state.actor === "systeme") && (!state.site || a.site_id === state.site) && (!state.cat || catOf(a.table_name) === state.cat) && (!state.op || a.operation === state.op))).map((a) => ({ a, r: describe(a, a._count) })).filter((x) => !q || normalize(sentence(x.a, x.r)).includes(q));
+    }
+    function draw() {
+      const rows = filtered();
+      const actors = [...new Map(logs.map((a) => [a.actor_id || "systeme", a.actor_name || "Syst\xE8me"])).entries()].sort((x, y) => x[1].localeCompare(y[1]));
+      const byDay = {};
+      rows.forEach((x) => {
+        var _a;
+        return (byDay[_a = x.a.created_at.slice(0, 10)] || (byDay[_a] = [])).push(x);
+      });
+      const finOps = logs.filter((a) => CATS.finances.tables.includes(a.table_name) && a.operation !== "LOGIN").length;
+      el.innerHTML = `
+      <div class="page-head"><div><p class="eyebrow"><i class="fa-solid fa-lock"></i> R\xE9serv\xE9 au Super Administrateur \xB7 journal infalsifiable</p><h1>Audit</h1></div>
+        <div class="page-actions"><span id="drp"></span>
+          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Imprimer</button></div></div>
+      <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
+        ${kpi5("Actions enregistr\xE9es", num(logs.length), "fa-list-check", "primary", "sur la p\xE9riode")}
+        ${kpi5("Utilisateurs actifs", num(actors.filter(([id]) => id !== "systeme").length), "fa-users", "info", `${logs.filter((a) => a.operation === "LOGIN").length} connexion(s)`)}
+        ${kpi5("Op\xE9rations financi\xE8res", num(finOps), "fa-sack-dollar", "success", "encaissements, d\xE9caissements\u2026")}
+        ${kpi5("Suppressions", num(logs.filter((a) => a.operation === "DELETE").length), "fa-trash-can", "danger", "\xE0 surveiller")}
+      </div>
+      <div class="card solid">
+        <div class="filters mb-2">
+          <div class="search"><i class="fa-solid fa-magnifying-glass"></i><input class="input" id="q" type="search" placeholder="Rechercher : nom, montant, re\xE7u, motif\u2026" value="${esc(state.q)}" aria-label="Rechercher"></div>
+          <select class="select" id="f-actor" aria-label="Utilisateur"><option value="">Tous les utilisateurs</option>${actors.map(([id, n]) => `<option value="${esc(id)}" ${state.actor === id ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
+          <select class="select" id="f-site" aria-label="Site"><option value="">Tous les sites</option>${sites.map((s) => `<option value="${s.id}" ${state.site === s.id ? "selected" : ""}>${esc(s.nom)}</option>`).join("")}</select>
+          <select class="select" id="f-cat" aria-label="Domaine"><option value="">Tous les domaines</option>${Object.entries(CATS).map(([k2, c]) => `<option value="${k2}" ${state.cat === k2 ? "selected" : ""}>${c.label}</option>`).join("")}</select>
+          <select class="select" id="f-op" aria-label="Op\xE9ration"><option value="">Toutes les op\xE9rations</option>${Object.entries(OPS).map(([k2, o]) => `<option value="${k2}" ${state.op === k2 ? "selected" : ""}>${o[0]}</option>`).join("")}</select>
+        </div>
+        ${rows.length ? Object.entries(byDay).map(([day, list]) => `
+          <div class="audit-day"><div class="audit-day-head">${cap(DAYS[parseDate(day).getDay()])} ${fdate(day, { day: "numeric", month: "long", year: "numeric" })} <span class="tag">${list.length}</span></div>
+          ${list.map(({ a, r }, i) => {
+        const c = CATS[catOf(a.table_name)], o = OPS[a.operation];
+        const ch = changes(a);
+        return `<details class="audit-item"><summary>
+              <span class="kpi-icon tone-${o[2]}" title="${o[0]}"><i class="fa-solid ${a.table_name === "auth" ? "fa-right-to-bracket" : c.icon}"></i></span>
+              <span class="grow"><span class="audit-text">${esc(sentence(a, r))}</span>
+                <span class="audit-meta"><b>${new Date(a.created_at).toLocaleTimeString("fr-FR")}</b> \xB7 ${badgeLite(o[0], o[2])} ${badgeLite(c.label, c.tone)}${a.site_id ? ` \xB7 <i class="fa-solid fa-location-dot"></i> ${esc(siteName(a.site_id))}` : ""}${a.user_agent ? ` \xB7 <i class="fa-solid fa-display"></i> ${esc(device(a.user_agent))}` : ""}${a.ip ? ` \xB7 IP ${esc(a.ip)}` : ""}</span></span>
+              <i class="fa-solid fa-chevron-down muted audit-chev"></i></summary>
+              <div class="audit-detail">
+                ${ch.length ? `<table class="table"><thead><tr><th>\xC9l\xE9ment</th><th>Avant</th><th>Apr\xE8s</th></tr></thead><tbody>${ch.map(([l, b, c2]) => `<tr><td>${esc(cap(l))}</td><td class="c-danger">${esc(b)}</td><td class="c-success">${esc(c2)}</td></tr>`).join("")}</tbody></table>` : ""}
+                ${a._count > 1 ? `<p class="small muted">${a._count} actions regroup\xE9es (${new Date(a._items[a._items.length - 1].created_at).toLocaleTimeString("fr-FR")} \u2192 ${new Date(a._items[0].created_at).toLocaleTimeString("fr-FR")}).</p>` : ""}
+                <p class="tiny muted">R\xE9f. journal n\xB0 ${esc(String(a.id))} \xB7 table ${esc(a.table_name)} \xB7 enregistrement ${esc(a.row_id || "\u2014")}${a.user_agent ? ` \xB7 ${esc(a.user_agent)}` : ""}</p>
+              </div></details>`;
+      }).join("")}</div>`).join("") : empty("Aucune activit\xE9 pour ces crit\xE8res", "fa-user-shield")}
+      </div>`;
+      dateRangePicker(el.querySelector("#drp"), state.range, async (r) => {
+        state.range = r;
+        await load3();
+        draw();
+      });
+      el.querySelector("#q").addEventListener("input", (e) => {
+        state.q = e.target.value;
+        draw();
+        const i = el.querySelector("#q");
+        i.focus();
+        i.setSelectionRange(state.q.length, state.q.length);
+      });
+      [["#f-actor", "actor"], ["#f-site", "site"], ["#f-cat", "cat"], ["#f-op", "op"]].forEach(([s, k2]) => {
+        el.querySelector(s).onchange = (e) => {
+          state[k2] = e.target.value;
+          draw();
+        };
+      });
+      el.querySelector("#csv").onclick = () => downloadCSV(`audit-${state.range[0]}_${state.range[1]}.csv`, rows, [
+        { label: "Date et heure", value: (x) => new Date(x.a.created_at).toLocaleString("fr-FR") },
+        { label: "Utilisateur", value: (x) => x.a.actor_name || "Syst\xE8me" },
+        { label: "Fonction / r\xF4le", value: (x) => x.a.actor_fonction || ROLES[x.a.actor_role]?.label || "" },
+        { label: "Op\xE9ration", value: (x) => OPS[x.a.operation][0] },
+        { label: "Domaine", value: (x) => CATS[catOf(x.a.table_name)].label },
+        { label: "Site", value: (x) => siteName(x.a.site_id) },
+        { label: "Description", value: (x) => sentence(x.a, x.r) },
+        { label: "Appareil", value: (x) => device(x.a.user_agent) },
+        { label: "IP", value: (x) => x.a.ip || "" }
+      ]);
+      el.querySelector("#print").onclick = async () => {
+        const settings = await store.settings();
+        const body = `<p style="text-align:center;font-weight:700">Du ${fdate(state.range[0], { day: "2-digit", month: "long", year: "numeric" })} au ${fdate(state.range[1], { day: "2-digit", month: "long", year: "numeric" })} \xB7 ${rows.length} entr\xE9e(s)</p>
+        <table class="doc-grid"><thead><tr><th style="width:26mm">Date</th><th>Activit\xE9</th><th style="width:26mm">Appareil</th></tr></thead><tbody>
+        ${rows.map(({ a, r }) => `<tr><td class="nowrap">${new Date(a.created_at).toLocaleString("fr-FR")}</td><td>${esc(sentence(a, r))}</td><td>${esc(device(a.user_agent))}</td></tr>`).join("")}</tbody></table>`;
+        printHTML(officialPage({ settings, sites, title: "JOURNAL D'AUDIT", body }), { title: "Journal d'audit" });
+      };
+    }
+    await load3();
+    draw();
+  }
+  function kpi5(label, value, icon, tone, foot) {
+    return `<div class="card kpi"><div class="kpi-top"><span class="kpi-label">${esc(label)}</span><span class="kpi-icon tone-${tone}"><i class="fa-solid ${icon}"></i></span></div><div class="kpi-value">${value}</div><div class="kpi-foot">${esc(foot)}</div></div>`;
+  }
+  var CATS, catOf, OPS, money, hhmm2, cap, isFem, FIELD_LABELS, SKIP, badgeLite;
+  var init_audit = __esm({
+    "public/js/pages/audit.js"() {
+      init_store();
+      init_auth();
+      init_utils();
+      init_ui();
+      init_docs();
+      init_daterange();
+      init_auth();
+      init_catalog();
+      CATS = {
+        finances: { label: "Finances", icon: "fa-sack-dollar", tone: "success", tables: ["payments", "expenses", "fonds_dg_transferts", "pointages", "rapports"] },
+        inscriptions: { label: "Inscriptions", icon: "fa-user-graduate", tone: "primary", tables: ["students", "diplomas"] },
+        scolarite: { label: "Scolarit\xE9", icon: "fa-book-open", tone: "info", tables: ["schedules", "emargements", "evaluations", "grades", "cours", "formateurs", "filieres", "secteurs", "sessions", "jours_feries"] },
+        securite: { label: "Comptes & s\xE9curit\xE9", icon: "fa-user-shield", tone: "danger", tables: ["profiles", "auth"] },
+        parametres: { label: "Param\xE8tres", icon: "fa-gear", tone: "violet", tables: ["settings", "sites"] }
+      };
+      catOf = (t) => Object.entries(CATS).find(([, c]) => c.tables.includes(t))?.[0] || "parametres";
+      OPS = { INSERT: ["Cr\xE9ation", "fa-circle-plus", "success"], UPDATE: ["Modification", "fa-pen", "primary"], DELETE: ["Suppression", "fa-trash-can", "danger"], LOGIN: ["Connexion", "fa-right-to-bracket", "accent"] };
+      money = (v) => `${num(v)} FCFA`;
+      hhmm2 = (t) => String(t || "").slice(0, 5).replace(":", "h");
+      cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+      isFem = (a) => /(ière|rice|esse|ienne|euse)$/i.test((a.actor_fonction || "").trim());
+      FIELD_LABELS = {
+        montant: "montant",
+        mode: "mode de paiement",
+        date_paiement: "date",
+        date_depense: "date",
+        libelle: "libell\xE9",
+        beneficiaire: "b\xE9n\xE9ficiaire",
+        categorie: "cat\xE9gorie",
+        type: "type",
+        mois_index: "mois",
+        reference: "r\xE9f\xE9rence",
+        motif: "motif",
+        statut: "statut",
+        nom: "nom",
+        prenom: "pr\xE9nom",
+        telephone: "t\xE9l\xE9phone",
+        email: "email",
+        adresse: "adresse",
+        filiere_id: "fili\xE8re",
+        session_id: "session",
+        site_id: "site",
+        duree_mois: "dur\xE9e",
+        role: "r\xF4le",
+        actif: "compte actif",
+        permissions: "autorisations",
+        fonction: "fonction",
+        note: "note",
+        heure_debut: "heure de d\xE9but",
+        heure_fin: "heure de fin",
+        module: "cours",
+        formateur_id: "formateur",
+        salle: "salle",
+        date: "date",
+        nb_seances: "s\xE9ances",
+        taux: "taux",
+        taux_seance: "taux de s\xE9ance",
+        taux_fonds_dg: "taux du Fonds DG",
+        delai_remboursement_h: "d\xE9lai de remboursement",
+        observation: "observation",
+        observations: "observations",
+        chapitre: "chapitre",
+        points_abordes: "points abord\xE9s",
+        intitule: "intitul\xE9",
+        frais_inscription: "frais d'inscription",
+        mensualite: "mensualit\xE9",
+        username: "nom d'utilisateur",
+        avatar: "avatar",
+        photo: "photo",
+        date_naissance: "date de naissance",
+        tuteur_nom: "tuteur",
+        tuteur_telephone: "t\xE9l\xE9phone du tuteur",
+        agrement: "agr\xE9ment",
+        telephones: "t\xE9l\xE9phones",
+        compte_dg: "compte du DG",
+        date_transfert: "date du transfert",
+        especes_comptees: "esp\xE8ces compt\xE9es"
+      };
+      SKIP = /* @__PURE__ */ new Set(["id", "created_at", "updated_at", "jour", "filiere_ids", "donnees", "redige_par_id", "montant_rembourse", "taux_dg", "nom_complet", "calendrier", "filiere_id"]);
+      badgeLite = (l, tone) => `<span class="badge tone-${tone} plain" style="padding:.05rem .45rem;font-size:.68rem">${esc(l)}</span>`;
+    }
+  });
+
   // public/js/pages/utilisateurs.js
   var utilisateurs_exports = {};
   __export(utilisateurs_exports, {
     changeOwnPassword: () => changeOwnPassword,
-    render: () => render14
+    render: () => render16
   });
-  async function render14({ el, app: app2 }) {
+  async function render16({ el, app: app2 }) {
     const state = { q: "", role: "" };
     const sites = await store.all("sites");
     const siteName = (id) => sites.find((s) => s.id === id)?.nom || "\u2014";
@@ -5600,9 +6379,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/diplomes.js
   var diplomes_exports = {};
   __export(diplomes_exports, {
-    render: () => render15
+    render: () => render17
   });
-  async function render15({ el, app: app2 }) {
+  async function render17({ el, app: app2 }) {
     let tab = "eligibles", q = "";
     let D;
     const load3 = async () => {
@@ -5762,9 +6541,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/parametres.js
   var parametres_exports = {};
   __export(parametres_exports, {
-    render: () => render16
+    render: () => render18
   });
-  async function render16({ el, app: app2, query }) {
+  async function render18({ el, app: app2, query }) {
     const tabs = [
       ["institut", "fa-building-columns", "Institut", isSuper() || can("parametres", "r")],
       ["sites", "fa-location-dot", "Sites", isSuper() || isAdmin() || can("parametres", "r")],
@@ -5800,6 +6579,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         <div class="field full"><label>Slogan</label><input class="input" name="slogan" value="${esc(s.slogan || "")}"></div>
         <div class="field"><label>Tarif d'une s\xE9ance de cours \u2014 pointage formateur (FCFA)</label><input class="input" type="number" min="0" step="500" name="taux_seance" value="${s.taux_seance ?? 5e3}"><span class="hint">Appliqu\xE9 aux formateurs sans taux personnalis\xE9</span></div>
         <div class="field"><label>Dur\xE9e d'une s\xE9ance (minutes)</label><input class="input" type="number" min="15" step="15" name="duree_seance_min" value="${s.duree_seance_min ?? 120}"><span class="hint">120 min = 2 h = 1 s\xE9ance</span></div>
+        <div class="field"><label>Fonds sp\xE9cial DG \u2014 part des encaissements (%)</label><input class="input" type="number" min="0" max="100" step="0.5" name="taux_fonds_dg" value="${s.taux_fonds_dg ?? 10}"><span class="hint">Appliqu\xE9 aux nouveaux encaissements (les anciens gardent leur taux)</span></div>
+        <div class="field"><label>D\xE9lai maximal de remboursement (heures)</label><input class="input" type="number" min="1" max="720" name="delai_remboursement_h" value="${s.delai_remboursement_h ?? 72}"></div>
+        <div class="field full"><label>Compte personnel du DG (transferts du Fonds sp\xE9cial)</label><input class="input" name="compte_dg" value="${esc(s.compte_dg || "")}" placeholder="Banque et n\xB0 de compte, ou n\xB0 Mobile Money"></div>
         <div class="field full"><label>Minist\xE8re de tutelle (en-t\xEAte des documents)</label><input class="input" name="ministere" value="${esc(s.ministere || "")}"></div>
         <div class="field"><label>Page Facebook</label><input class="input" name="facebook" value="${esc(s.facebook || "")}"></div>
         <div class="field full"><label>Notes \xAB N.B \xBB des emplois du temps (une par ligne)</label><textarea class="textarea" name="note_emploi_temps">${esc(s.note_emploi_temps || "")}</textarea></div>
@@ -6030,9 +6812,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/tv.js
   var tv_exports = {};
   __export(tv_exports, {
-    render: () => render17
+    render: () => render19
   });
-  async function render17({ el, app: app2 }) {
+  async function render19({ el, app: app2 }) {
     const [settings, sites, filieres, secteurs, studentsAll, evaluationsAll, diplomasAll] = await Promise.all([
       store.settings(),
       ...["sites", "filieres", "secteurs", "students", "evaluations", "diplomas"].map((t) => store.all(t))
@@ -6118,9 +6900,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/profil.js
   var profil_exports = {};
   __export(profil_exports, {
-    render: () => render18
+    render: () => render20
   });
-  async function render18({ el, app: app2, query }) {
+  async function render20({ el, app: app2, query }) {
     let tab = ["infos", "apparence", "securite"].includes(query.tab) ? query.tab : "infos";
     const u = () => store.user;
     let draft = { photo: u().photo || null, avatar: u().avatar || (u().photo ? "photo" : null) };
@@ -6390,9 +7172,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/login.js
   var login_exports = {};
   __export(login_exports, {
-    render: () => render19
+    render: () => render21
   });
-  async function render19({ el }) {
+  async function render21({ el }) {
     document.title = "Connexion \xB7 C-Tech MyAdmin";
     el.innerHTML = `
   <div class="auth">
@@ -6803,6 +7585,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         decaissements: () => Promise.resolve().then(() => (init_decaissements(), decaissements_exports)),
         solde: () => Promise.resolve().then(() => (init_solde(), solde_exports)),
         rapports: () => Promise.resolve().then(() => (init_rapports(), rapports_exports)),
+        fonds_dg: () => Promise.resolve().then(() => (init_fondsdg(), fondsdg_exports)),
+        audit: () => Promise.resolve().then(() => (init_audit(), audit_exports)),
         utilisateurs: () => Promise.resolve().then(() => (init_utilisateurs(), utilisateurs_exports)),
         diplomes: () => Promise.resolve().then(() => (init_diplomes(), diplomes_exports)),
         parametres: () => Promise.resolve().then(() => (init_parametres(), parametres_exports)),
@@ -6826,11 +7610,13 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         { route: "encaissements", path: "#/finances/encaissements", icon: "fa-arrow-down-to-line fa-circle-arrow-down", label: "Encaissements", perm: "encaissements" },
         { route: "decaissements", path: "#/finances/decaissements", icon: "fa-circle-arrow-up", label: "D\xE9caissements", perm: "decaissements" },
         { route: "solde", path: "#/finances/solde", icon: "fa-scale-balanced", label: "Solde", perm: "solde" },
+        { route: "fonds_dg", path: "#/finances/fonds-dg", icon: "fa-vault", label: "Fonds sp\xE9cial DG", perm: "fonds_dg" },
         { route: "rapports", path: "#/finances/rapports", icon: "fa-file-invoice-dollar", label: "Rapports", perm: "rapports" },
         { section: "Administration" },
         { route: "utilisateurs", path: "#/utilisateurs", icon: "fa-users-gear", label: "Utilisateurs", perm: "utilisateurs" },
         { route: "diplomes", path: "#/diplomes", icon: "fa-graduation-cap", label: "Dipl\xF4mes", perm: "diplomes" },
-        { route: "parametres", path: "#/parametres", icon: "fa-gear", label: "Param\xE8tres", perm: "parametres" }
+        { route: "parametres", path: "#/parametres", icon: "fa-gear", label: "Param\xE8tres", perm: "parametres" },
+        { route: "audit", path: "#/audit", icon: "fa-user-shield", label: "Audit", perm: "audit" }
       ];
       ROUTES = [
         ["#/tableau-de-bord", "dashboard"],
@@ -6846,6 +7632,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         ["#/finances/decaissements", "decaissements"],
         ["#/finances/solde", "solde"],
         ["#/finances/rapports", "rapports"],
+        ["#/finances/fonds-dg", "fonds_dg"],
+        ["#/audit", "audit"],
         ["#/utilisateurs", "utilisateurs"],
         ["#/diplomes", "diplomes"],
         ["#/parametres", "parametres"],

@@ -98,6 +98,7 @@ export const CATEGORIES_DEPENSE = {
   marketing: { label: 'Communication & marketing', icon: 'fa-bullhorn', color: '#e5484d' },
   evenement: { label: 'Cérémonies & événements', icon: 'fa-graduation-cap', color: '#db2777' },
   taxes: { label: 'Impôts & taxes', icon: 'fa-landmark', color: '#475569' },
+  remboursement: { label: 'Remboursements d\'encaissements', icon: 'fa-rotate-left', color: '#db2777', auto: true },
   autre: { label: 'Autre dépense', icon: 'fa-receipt', color: '#64748b' },
 };
 

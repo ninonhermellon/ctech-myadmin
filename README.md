@@ -19,6 +19,8 @@ extensible à d'autres sites et d'autres villes.
 | **Scolarité** | Secteurs & filières (tarifs, durées 6/10 mois, CQP/DQP), emploi du temps au format C-Tech (par groupe de filières, mois par mois, semaine par semaine du lundi au samedi, cours datés répétables, copie de semaine, jours fériés, impression officielle A4 avec en-tête et adresses des sites), calendrier de formation de la session (phases, congés, évaluations, exposé), devoirs, examens de mi-parcours et de fin de session, exposés, saisie des notes, relevés de notes avec classement |
 | **Finances** | Encaissements (inscription, mensualités, examens, diplômes, autres ; espèces, MTN MoMo, Airtel Money, virement, chèque ; reçu imprimable en double exemplaire avec montant en lettres), impayés et relances, décaissements par catégorie (bon de décaissement), solde et trésorerie (mensuel, cumulé, comparatif par site) |
 | **Rapports financiers** | Rapports quotidiens, hebdomadaires, mensuels, annuels ou personnalisés, par site ou consolidés : solde d'ouverture, encaissements (par nature et par mode), décaissements (par catégorie et par mode), solde de clôture, arrêté de caisse (espèces attendues / comptées / écart), évolution, indicateurs, détail des opérations, observations. Brouillon modifiable → validé (figé). Document imprimable avec signatures caissier(ère), comptable et chef de centre |
+| **Fonds spécial DG** | Deuxième caisse alimentée automatiquement par **10 %** (taux modifiable dans Paramètres, figé sur chaque reçu) des encaissements nets de chaque journée ; solde par site, relevé mensuel jour par jour, transferts (jour J ou plus tard) vers le compte personnel du DG avec bordereau imprimable |
+| **Audit** *(Super Administrateur uniquement)* | Journal infalsifiable rédigé en langage courant : quoi, quand, qui, où et pourquoi (ex. « Lundi 12 Décembre 2026 à 12:01:06, la Caissière Perside a initié un décaissement de 10 000 FCFA pour « Achat de l'huile de moteur », sur le site de Poto-Poto. Bénéficiaire : NINON Hermellon. ») ; connexions avec appareil, détail avant → après de chaque modification, filtres (période, utilisateur, site, domaine, opération), recherche, CSV et impression |
 | **Utilisateurs** | Comptes, rôles, site d'affectation, matrice d'autorisations par module (voir / créer / modifier / supprimer) |
 | **Diplômes** | Étudiants en fin de formation (moyenne, scolarité soldée), édition des CQP/DQP avec numérotation `CTECH/AAAA/0001`, impression du parchemin, suivi de remise |
 | **Paramètres** | Institut, sites (ouverture de nouveaux sites/villes), sessions, apparence (clair/sombre), sauvegarde JSON |
@@ -35,7 +37,13 @@ Le menu latéral est déplié par défaut ; le bouton ☰ le réduit à ses icô
 Tous les documents s'ouvrent dans un **aperçu avant impression** (cadre isolé) : impression ou enregistrement en PDF depuis PC, tablette ou téléphone.
 
 ### Verrouillage des opérations financières
-Un **encaissement**, un **décaissement** ou un **pointage** ne peut plus être modifié ni supprimé **6 heures** après son enregistrement (règle appliquée dans la base Supabase, valable pour tous les rôles ; la date d'enregistrement ne peut pas être modifiée). Le paiement d'un pointage reste possible. En cas d'erreur : enregistrer une opération de régularisation et la signaler dans les observations du rapport.
+Un **encaissement**, un **décaissement**, un **pointage** ou un **transfert du Fonds DG** ne peut plus être modifié ni supprimé **6 heures** après son enregistrement (règle appliquée dans la base Supabase ; la date d'enregistrement ne peut pas être modifiée). Le **Super Administrateur n'est pas soumis à ce verrou**. Le paiement d'un pointage reste possible.
+
+### Remboursements
+Au lieu de supprimer un encaissement, la caissière ou le comptable **initie un remboursement** (total ou partiel, motif obligatoire) dans les **72 heures** suivant l'encaissement (délai modifiable dans Paramètres ; au-delà, plus rien n'est possible, sauf pour le Super Administrateur). Le remboursement est enregistré comme un décaissement « Remboursements d'encaissements » lié au reçu d'origine, avec bon de remboursement imprimable ; le reçu affiche le montant remboursé.
+
+### Caisse principale et Fonds spécial DG
+Caisse principale = encaissements nets (après remboursements) − part du Fonds DG − décaissements. Fonds DG = Σ part DG des encaissements − transferts au DG.
 
 ## Rôles
 
