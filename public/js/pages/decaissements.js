@@ -2,7 +2,7 @@ import { store } from '../data/store.js';
 import { can, me, isSuper } from '../auth.js';
 import { esc, fcfa, num, iso, fdate, normalize, downloadCSV, formData, options, debounce, sum, numberToFrench } from '../utils.js';
 import { toast, formModal, confirmDialog, badge, empty, paginate, pager, printHTML } from '../ui.js';
-import { nextNumber } from '../domain.js';
+import { nextNumber, lockInfo, lockBadge } from '../domain.js';
 import { MODES_PAIEMENT, CATEGORIES_DEPENSE } from '../data/catalog.js';
 import { donut, legend, bindTips } from '../charts.js';
 import { dateRangePicker } from '../daterange.js';
@@ -63,8 +63,8 @@ export async function render({ el, app, query }) {
           <td data-label="Mode" class="small">${esc(MODES_PAIEMENT[x.mode]?.label || x.mode)}</td>
           <td data-label="Montant" class="text-right bold c-danger nowrap">− ${num(x.montant)}</td>
           <td><div class="actions"><button class="icon-btn sm" data-print="${x.id}" title="Bon de décaissement" aria-label="Imprimer"><i class="fa-solid fa-print"></i></button>
-            ${can('decaissements', 'u') ? `<button class="icon-btn sm" data-edit="${x.id}" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ''}
-            ${can('decaissements', 'd') ? `<button class="icon-btn sm" data-del="${x.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ''}</div></td></tr>`; }).join('')}
+            ${lockInfo(x).locked ? lockBadge(x) : `${can('decaissements', 'u') ? `<button class="icon-btn sm" data-edit="${x.id}" aria-label="Modifier" title="${lockInfo(x).label}"><i class="fa-solid fa-pen"></i></button>` : ''}
+            ${can('decaissements', 'd') ? `<button class="icon-btn sm" data-del="${x.id}" aria-label="Supprimer" title="${lockInfo(x).label}"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ''}`}</div></td></tr>`; }).join('')}
         </tbody></table></div>${pager(p)}` : empty('Aucun décaissement sur cette période', 'fa-receipt')}
       </div>`;
     if (innerWidth < 768) body.querySelector('#rep').style.gridTemplateColumns = '1fr';

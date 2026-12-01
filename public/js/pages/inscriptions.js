@@ -2,7 +2,7 @@ import { store } from '../data/store.js';
 import { can, me, isSuper } from '../auth.js';
 import { esc, fcfa, num, iso, fdate, normalize, downloadCSV, readFileAsDataURL, formData, options, debounce, addMonths, parseDate, MONTHS } from '../utils.js';
 import { toast, formModal, confirmDialog, avatar, badge, empty, paginate, pager, printHTML, dropdown } from '../ui.js';
-import { makeCtx, studentBalance, BALANCE_STATES, fullName, nextMatricule, studentFees, studentAverage, nextNumber } from '../domain.js';
+import { makeCtx, studentBalance, BALANCE_STATES, fullName, nextMatricule, studentFees, studentAverage, nextNumber, lockInfo } from '../domain.js';
 import { STATUTS_ETUDIANT, MODES_PAIEMENT, TYPES_EVALUATION } from '../data/catalog.js';
 import { openPaymentForm, receiptHTML } from './encaissements.js';
 import { studentDocument, studentDocsMenu, classListDocument } from '../docs.js';
@@ -196,6 +196,11 @@ function exportCSV(rows, data) {
 }
 
 async function deleteStudent(s) {
+  const locked = (await store.all('payments')).filter(p => p.student_id === s.id && lockInfo(p).locked);
+  if (locked.length) {
+    toast(`Suppression impossible : ${locked.length} paiement(s) de cet étudiant sont verrouillés (enregistrés il y a plus de 6 h). Passez plutôt son statut à « Abandon ».`, 'error', 7000);
+    return false;
+  }
   const ok = await confirmDialog({ title: 'Supprimer cet étudiant ?', message: `Le dossier de <b>${esc(fullName(s))}</b> (${esc(s.matricule)}), ses paiements et ses notes seront définitivement supprimés.<br>Cette action est irréversible.`, confirmLabel: 'Supprimer' });
   if (!ok) return false;
   try {

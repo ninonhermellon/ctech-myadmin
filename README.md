@@ -18,6 +18,7 @@ extensible à d'autres sites et d'autres villes.
 | **Inscription** | Liste filtrable (secteur, filière, session, état de paiement, statut), sélection multiple, export CSV, formulaire d'inscription avec photo, encaissement immédiat des frais, matricule automatique `CT-<SITE>-<AA>-0001`, dossier étudiant (échéancier mensuel, paiements, notes), documents imprimables (carte d'étudiant recto-verso, fiche d'inscription, attestation d'inscription, certificat de scolarité, relevé de notes, situation financière), liste de classe et feuille de présence, relance WhatsApp |
 | **Scolarité** | Secteurs & filières (tarifs, durées 6/10 mois, CQP/DQP), emploi du temps au format C-Tech (par groupe de filières, mois par mois, semaine par semaine du lundi au samedi, cours datés répétables, copie de semaine, jours fériés, impression officielle A4 avec en-tête et adresses des sites), calendrier de formation de la session (phases, congés, évaluations, exposé), devoirs, examens de mi-parcours et de fin de session, exposés, saisie des notes, relevés de notes avec classement |
 | **Finances** | Encaissements (inscription, mensualités, examens, diplômes, autres ; espèces, MTN MoMo, Airtel Money, virement, chèque ; reçu imprimable en double exemplaire avec montant en lettres), impayés et relances, décaissements par catégorie (bon de décaissement), solde et trésorerie (mensuel, cumulé, comparatif par site) |
+| **Rapports financiers** | Rapports quotidiens, hebdomadaires, mensuels, annuels ou personnalisés, par site ou consolidés : solde d'ouverture, encaissements (par nature et par mode), décaissements (par catégorie et par mode), solde de clôture, arrêté de caisse (espèces attendues / comptées / écart), évolution, indicateurs, détail des opérations, observations. Brouillon modifiable → validé (figé). Document imprimable avec signatures caissier(ère), comptable et chef de centre |
 | **Utilisateurs** | Comptes, rôles, site d'affectation, matrice d'autorisations par module (voir / créer / modifier / supprimer) |
 | **Diplômes** | Étudiants en fin de formation (moyenne, scolarité soldée), édition des CQP/DQP avec numérotation `CTECH/AAAA/0001`, impression du parchemin, suivi de remise |
 | **Paramètres** | Institut, sites (ouverture de nouveaux sites/villes), sessions, apparence (clair/sombre), sauvegarde JSON |
@@ -32,6 +33,9 @@ extensible à d'autres sites et d'autres villes.
 Le menu latéral est déplié par défaut ; le bouton ☰ le réduit à ses icônes (PC, tablette) ou ouvre le tiroir (téléphone). Le choix est mémorisé.
 
 Tous les documents s'ouvrent dans un **aperçu avant impression** (cadre isolé) : impression ou enregistrement en PDF depuis PC, tablette ou téléphone.
+
+### Verrouillage des opérations financières
+Un **encaissement**, un **décaissement** ou un **pointage** ne peut plus être modifié ni supprimé **6 heures** après son enregistrement (règle appliquée dans la base Supabase, valable pour tous les rôles ; la date d'enregistrement ne peut pas être modifiée). Le paiement d'un pointage reste possible. En cas d'erreur : enregistrer une opération de régularisation et la signaler dans les observations du rapport.
 
 ## Rôles
 

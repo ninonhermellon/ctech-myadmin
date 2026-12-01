@@ -5,7 +5,7 @@ import { can, me, isSuper } from '../auth.js';
 import { esc, iso, fdate, fcfa, num, byId, options, sum, MONTHS, DAYS, parseDate, numberToFrench, downloadCSV } from '../utils.js';
 import { toast, formModal, confirmDialog, empty, printHTML, modal, avatar, badge } from '../ui.js';
 import { officialPage } from '../docs.js';
-import { nextNumber } from '../domain.js';
+import { nextNumber, lockInfo, lockBadge } from '../domain.js';
 import { MODES_PAIEMENT } from '../data/catalog.js';
 import { formateurName, formateurShort, filieresChips, filieresSigles, hhmm, dureeMin, fmtDuree, nbSeances, tauxFor, DEFAULT_TAUX } from '../teaching.js';
 import { nbS } from '../teaching.js';
@@ -80,8 +80,8 @@ export async function render({ el, app, query }) {
             <td data-label="Séances">${nbS(p.nb_seances)}</td><td data-label="Taux" class="small">${num(p.taux)}</td>
             <td data-label="Montant" class="text-right bold">${num(p.montant)}</td>
             <td data-label="Statut">${p.statut === 'paye' ? `${badge('Payé', 'success')}<div class="tiny muted">${fdate(p.date_paiement)}</div>` : badge('À payer', 'warning')}</td>
-            <td><div class="actions">${p.statut !== 'paye' && can('pointage', 'u') ? `<button class="icon-btn sm" data-edit="${p.id}" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ''}
-              ${p.statut !== 'paye' && can('pointage', 'd') ? `<button class="icon-btn sm" data-del="${p.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ''}</div></td></tr>`).join('')}
+            <td><div class="actions">${lockInfo(p).locked ? lockBadge(p) : ''}${!lockInfo(p).locked && p.statut !== 'paye' && can('pointage', 'u') ? `<button class="icon-btn sm" data-edit="${p.id}" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ''}
+              ${!lockInfo(p).locked && p.statut !== 'paye' && can('pointage', 'd') ? `<button class="icon-btn sm" data-del="${p.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ''}</div></td></tr>`).join('')}
           </tbody></table></div>` : empty('Aucune séance pointée', 'fa-list')}
       </div>`;
     bind(rows, byF);

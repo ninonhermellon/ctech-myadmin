@@ -95,6 +95,7 @@
         { key: "encaissements", label: "Encaissements", group: "Finances", actions: "rcud" },
         { key: "decaissements", label: "D\xE9caissements", group: "Finances", actions: "rcud" },
         { key: "solde", label: "Solde & tr\xE9sorerie", group: "Finances", actions: "r" },
+        { key: "rapports", label: "Rapports financiers (caisse)", group: "Finances", actions: "rcud" },
         { key: "diplomes", label: "Dipl\xF4mes", group: "Dipl\xF4mes", actions: "rcud" },
         { key: "utilisateurs", label: "Utilisateurs", group: "Utilisateurs", actions: "rcud" },
         { key: "parametres", label: "Param\xE8tres", group: "Param\xE8tres", actions: "ru" }
@@ -395,6 +396,12 @@
   __export(dev_backend_exports, {
     DevBackend: () => DevBackend
   });
+  function lockCheck(table, row, verb, patch) {
+    if (!["payments", "expenses", "pointages"].includes(table)) return;
+    if (Date.now() - new Date(row.created_at).getTime() <= 6 * 36e5) return;
+    if (table === "pointages" && patch && Object.keys(patch).every((k2) => ["statut", "expense_id", "date_paiement", "updated_at"].includes(k2))) return;
+    throw new Error(`Op\xE9ration verrouill\xE9e : enregistr\xE9e il y a plus de 6 heures, elle ne peut plus \xEAtre ${verb}.`);
+  }
   function initialData() {
     const now = (/* @__PURE__ */ new Date()).toISOString();
     return {
@@ -468,15 +475,19 @@
         async update(table, id, patch) {
           const r = this.db[table].find((x) => x.id === id);
           if (!r) throw new Error("Enregistrement introuvable");
+          lockCheck(table, r, "modifi\xE9", patch);
           Object.assign(r, patch, { updated_at: (/* @__PURE__ */ new Date()).toISOString() });
           this.persist();
           return structuredClone(r);
         }
         async remove(table, id) {
+          const r0 = this.db[table].find((x) => x.id === id);
+          if (r0) lockCheck(table, r0, "supprim\xE9");
           this.db[table] = this.db[table].filter((x) => x.id !== id);
           this.persist();
         }
         async removeWhere(table, field, value) {
+          this.db[table].filter((x) => x[field] === value).forEach((r) => lockCheck(table, r, "supprim\xE9"));
           this.db[table] = this.db[table].filter((x) => x[field] !== value);
           this.persist();
         }
@@ -523,8 +534,8 @@
     "public/js/data/store.js"() {
       init_config();
       init_auth();
-      TABLES = ["settings", "sites", "secteurs", "filieres", "sessions", "profiles", "students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "activity", "jours_feries", "formateurs", "cours", "emargements", "pointages"];
-      SCOPED = /* @__PURE__ */ new Set(["students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "activity", "emargements", "pointages"]);
+      TABLES = ["settings", "sites", "secteurs", "filieres", "sessions", "profiles", "students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "activity", "jours_feries", "formateurs", "cours", "emargements", "pointages", "rapports"];
+      SCOPED = /* @__PURE__ */ new Set(["students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "activity", "emargements", "pointages", "rapports"]);
       listeners = /* @__PURE__ */ new Set();
       cache = /* @__PURE__ */ new Map();
       SupabaseBackend = class {
@@ -1299,7 +1310,14 @@ ${extra(acc)}
     const max = rows.map((r) => parseInt(String(r[field] || "").replace(/\D/g, ""), 10) || 0).reduce((a, b) => Math.max(a, b), 0);
     return prefix + String(max + 1).padStart(6, "0");
   }
-  var BALANCE_STATES, fullName;
+  function lockInfo(row) {
+    const t = row?.created_at ? new Date(row.created_at).getTime() : Date.now();
+    const left = t + LOCK_HOURS * 36e5 - Date.now();
+    if (left <= 0) return { locked: true, label: "Verrouill\xE9 (enregistr\xE9 il y a plus de 6 h)" };
+    const h = Math.floor(left / 36e5), m = Math.ceil(left % 36e5 / 6e4);
+    return { locked: false, label: `Modifiable encore ${h ? h + " h " : ""}${m} min` };
+  }
+  var BALANCE_STATES, fullName, LOCK_HOURS, lockBadge;
   var init_domain = __esm({
     "public/js/domain.js"() {
       init_utils();
@@ -1311,6 +1329,8 @@ ${extra(acc)}
         retard: { label: "En retard", tone: "danger", color: "#e5484d" }
       };
       fullName = (s) => `${s?.nom ?? ""} ${s?.prenom ?? ""}`.trim();
+      LOCK_HOURS = 6;
+      lockBadge = (row) => `<span class="icon-btn sm lock-ico" title="${lockInfo(row).label}" aria-label="${lockInfo(row).label}"><i class="fa-solid fa-lock"></i></span>`;
     }
   });
 
@@ -1658,8 +1678,8 @@ ${extra(acc)}
             <td data-label="Mode"><span class="tag"><i class="fa-solid ${MODES_PAIEMENT[x.mode]?.icon || "fa-money-bill"}"></i>&nbsp;${esc(MODES_PAIEMENT[x.mode]?.label || x.mode)}</span>${x.reference ? `<div class="tiny muted">${esc(x.reference)}</div>` : ""}</td>
             <td data-label="Montant" class="text-right bold c-success nowrap">+ ${num(x.montant)}</td>
             <td><div class="actions"><button class="icon-btn sm" data-print="${x.id}" title="Re\xE7u" aria-label="Imprimer le re\xE7u"><i class="fa-solid fa-print"></i></button>
-              ${can("encaissements", "u") ? `<button class="icon-btn sm" data-edit="${x.id}" title="Modifier" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ""}
-              ${can("encaissements", "d") ? `<button class="icon-btn sm" data-del="${x.id}" title="Annuler" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}</div></td></tr>`;
+              ${lockInfo(x).locked ? lockBadge(x) : `<span title="${lockInfo(x).label}" style="display:contents">${can("encaissements", "u") ? `<button class="icon-btn sm" data-edit="${x.id}" title="Modifier" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ""}
+              ${can("encaissements", "d") ? `<button class="icon-btn sm" data-del="${x.id}" title="Annuler" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}</span>`}</div></td></tr>`;
       }).join("")}
           </tbody></table></div>${pager(p)}` : empty("Aucun encaissement sur cette p\xE9riode", "fa-wallet")}
       </div>`;
@@ -2366,6 +2386,11 @@ ${extra(acc)}
     toast(`${rows.length} \xE9tudiant(s) export\xE9(s)`);
   }
   async function deleteStudent(s) {
+    const locked = (await store.all("payments")).filter((p) => p.student_id === s.id && lockInfo(p).locked);
+    if (locked.length) {
+      toast(`Suppression impossible : ${locked.length} paiement(s) de cet \xE9tudiant sont verrouill\xE9s (enregistr\xE9s il y a plus de 6 h). Passez plut\xF4t son statut \xE0 \xAB Abandon \xBB.`, "error", 7e3);
+      return false;
+    }
     const ok = await confirmDialog({ title: "Supprimer cet \xE9tudiant ?", message: `Le dossier de <b>${esc(fullName(s))}</b> (${esc(s.matricule)}), ses paiements et ses notes seront d\xE9finitivement supprim\xE9s.<br>Cette action est irr\xE9versible.`, confirmLabel: "Supprimer" });
     if (!ok) return false;
     try {
@@ -3871,6 +3896,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         const e = D.emargements.find((x) => x.id === b.dataset.del);
         const p = D.pointages.find((x) => x.emargement_id === e.id);
         if (p?.statut === "paye") return toast("Cette s\xE9ance a d\xE9j\xE0 \xE9t\xE9 pay\xE9e au formateur : suppression impossible.", "error", 5e3);
+        if (p && lockInfo(p).locked) return toast("Le pointage de cette s\xE9ance est verrouill\xE9 (plus de 6 h) : suppression impossible.", "error", 5e3);
         if (!await confirmDialog({ title: "Supprimer cette s\xE9ance ?", message: `${esc(e.module)} \u2014 ${fdate(e.date)}${p ? "<br>Le pointage associ\xE9 sera aussi supprim\xE9." : ""}`, confirmLabel: "Supprimer" })) return;
         try {
           if (p) await store.remove("pointages", p.id);
@@ -4084,6 +4110,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       init_utils();
       init_ui();
       init_docs();
+      init_domain();
       init_teaching();
       init_teaching();
     }
@@ -4164,8 +4191,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
             <td data-label="S\xE9ances">${nbS(p.nb_seances)}</td><td data-label="Taux" class="small">${num(p.taux)}</td>
             <td data-label="Montant" class="text-right bold">${num(p.montant)}</td>
             <td data-label="Statut">${p.statut === "paye" ? `${badge("Pay\xE9", "success")}<div class="tiny muted">${fdate(p.date_paiement)}</div>` : badge("\xC0 payer", "warning")}</td>
-            <td><div class="actions">${p.statut !== "paye" && can("pointage", "u") ? `<button class="icon-btn sm" data-edit="${p.id}" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ""}
-              ${p.statut !== "paye" && can("pointage", "d") ? `<button class="icon-btn sm" data-del="${p.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}</div></td></tr>`).join("")}
+            <td><div class="actions">${lockInfo(p).locked ? lockBadge(p) : ""}${!lockInfo(p).locked && p.statut !== "paye" && can("pointage", "u") ? `<button class="icon-btn sm" data-edit="${p.id}" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ""}
+              ${!lockInfo(p).locked && p.statut !== "paye" && can("pointage", "d") ? `<button class="icon-btn sm" data-del="${p.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}</div></td></tr>`).join("")}
           </tbody></table></div>` : empty("Aucune s\xE9ance point\xE9e", "fa-list")}
       </div>`;
       bind(rows, byF);
@@ -4759,8 +4786,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           <td data-label="Mode" class="small">${esc(MODES_PAIEMENT[x.mode]?.label || x.mode)}</td>
           <td data-label="Montant" class="text-right bold c-danger nowrap">\u2212 ${num(x.montant)}</td>
           <td><div class="actions"><button class="icon-btn sm" data-print="${x.id}" title="Bon de d\xE9caissement" aria-label="Imprimer"><i class="fa-solid fa-print"></i></button>
-            ${can("decaissements", "u") ? `<button class="icon-btn sm" data-edit="${x.id}" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ""}
-            ${can("decaissements", "d") ? `<button class="icon-btn sm" data-del="${x.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}</div></td></tr>`;
+            ${lockInfo(x).locked ? lockBadge(x) : `${can("decaissements", "u") ? `<button class="icon-btn sm" data-edit="${x.id}" aria-label="Modifier" title="${lockInfo(x).label}"><i class="fa-solid fa-pen"></i></button>` : ""}
+            ${can("decaissements", "d") ? `<button class="icon-btn sm" data-del="${x.id}" aria-label="Supprimer" title="${lockInfo(x).label}"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}`}</div></td></tr>`;
       }).join("")}
         </tbody></table></div>${pager(p)}` : empty("Aucun d\xE9caissement sur cette p\xE9riode", "fa-receipt")}
       </div>`;
@@ -4973,13 +5000,400 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     }
   });
 
+  // public/js/pages/rapports.js
+  var rapports_exports = {};
+  __export(rapports_exports, {
+    periodFor: () => periodFor,
+    render: () => render13
+  });
+  function periodFor(type, ref, from, to) {
+    const d = parseDate(ref || iso());
+    if (type === "quotidien") return [iso(d), iso(d)];
+    if (type === "hebdomadaire") {
+      const m = addDays2(d, -((d.getDay() + 6) % 7));
+      return [iso(m), iso(addDays2(m, 6))];
+    }
+    if (type === "mensuel") return [iso(new Date(d.getFullYear(), d.getMonth(), 1)), iso(new Date(d.getFullYear(), d.getMonth() + 1, 0))];
+    if (type === "annuel") return [`${d.getFullYear()}-01-01`, `${d.getFullYear()}-12-31`];
+    return [from || iso(d), to || from || iso(d)];
+  }
+  function periodLabel(type, from, to) {
+    const d = parseDate(from);
+    if (type === "quotidien") return `du ${DAYS[d.getDay()].toLowerCase()} ${fdate(from, { day: "2-digit", month: "long", year: "numeric" })}`;
+    if (type === "hebdomadaire") return `de la semaine du ${dmy(from)} au ${dmy(to)}`;
+    if (type === "mensuel") return `du mois ${/^[aeiou]/i.test(MONTHS[d.getMonth()]) ? "d'" : "de "}${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+    if (type === "annuel") return `de l'ann\xE9e ${d.getFullYear()}`;
+    return `du ${dmy(from)} au ${dmy(to)}`;
+  }
+  async function render13({ el, app: app2 }) {
+    const [sites, settings] = await Promise.all([store.all("sites"), store.settings()]);
+    const S = byId(sites);
+    const mySite = me().site_id;
+    const siteChoices = isSuper() ? sites : sites.filter((s) => s.id === mySite);
+    const state = { type: "", year: String((/* @__PURE__ */ new Date()).getFullYear()), statut: "" };
+    const siteLabel = (id) => id ? S[id]?.nom || id : "Tous les sites";
+    let D = {};
+    const load3 = async () => {
+      const [rapports, payments, expenses, students, pointages] = await store.many("rapports", "payments", "expenses", "students", "pointages");
+      D = { rapports, payments, expenses, students, pointages, st: byId(students) };
+    };
+    await load3();
+    function compute({ from, to, site_id, type }) {
+      const inSite = (r) => !site_id || r.site_id === site_id;
+      const P = D.payments.filter(inSite), E = D.expenses.filter(inSite);
+      const pIn = P.filter((p) => p.date_paiement >= from && p.date_paiement <= to);
+      const eIn = E.filter((e) => e.date_depense >= from && e.date_depense <= to);
+      const ouverture = sum(P.filter((p) => p.date_paiement < from), (p) => p.montant) - sum(E.filter((e) => e.date_depense < from), (e) => e.montant);
+      const enc = sum(pIn, (p) => p.montant), dec = sum(eIn, (e) => e.montant);
+      const group = (rows, key, val) => {
+        const o = {};
+        rows.forEach((r) => {
+          const k2 = key(r) || "autre";
+          o[k2] = (o[k2] || 0) + val(r);
+        });
+        return o;
+      };
+      const espIn = sum(pIn.filter((p) => p.mode === "especes"), (p) => p.montant), espOut = sum(eIn.filter((e) => e.mode === "especes"), (e) => e.montant);
+      const span = (parseDate(to) - parseDate(from)) / 864e5;
+      const bucket = span > 62 ? (r) => (r.date_paiement || r.date_depense).slice(0, 7) : (r) => r.date_paiement || r.date_depense;
+      const timeline = {};
+      pIn.forEach((p) => {
+        const k2 = bucket(p);
+        (timeline[k2] || (timeline[k2] = { enc: 0, dec: 0 })).enc += p.montant;
+      });
+      eIn.forEach((e) => {
+        const k2 = bucket(e);
+        (timeline[k2] || (timeline[k2] = { enc: 0, dec: 0 })).dec += e.montant;
+      });
+      const parSite = site_id ? null : Object.fromEntries(sites.map((s) => [s.id, { enc: sum(pIn.filter((p) => p.site_id === s.id), (p) => p.montant), dec: sum(eIn.filter((e) => e.site_id === s.id), (e) => e.montant) }]).filter(([, v]) => v.enc || v.dec));
+      const ops = [
+        ...pIn.map((p) => ({ s: "E", d: p.date_paiement, n: p.recu_no, l: p.student_id ? fullName(D.st[p.student_id] || {}) || "\xC9tudiant" : p.payeur || p.libelle || "Recette", o: `${TYPES_ENCAISSEMENT[p.type] || p.type}${p.mois_index ? " n\xB0" + p.mois_index : ""}`, m: p.mode, v: p.montant, c: p.created_at })),
+        ...eIn.map((e) => ({ s: "D", d: e.date_depense, n: e.piece_no, l: e.beneficiaire || "", o: e.libelle, m: e.mode, v: e.montant, c: e.created_at }))
+      ].sort((a, b) => (a.d + (a.c || "")).localeCompare(b.d + (b.c || "")));
+      const inscrits = D.students.filter((s) => inSite(s) && s.date_inscription >= from && s.date_inscription <= to).length;
+      const ptIn = D.pointages.filter((p) => inSite(p) && p.date >= from && p.date <= to);
+      return {
+        solde_ouverture: ouverture,
+        total_encaissements: enc,
+        total_decaissements: dec,
+        solde_cloture: ouverture + enc - dec,
+        especes_theoriques: espIn - espOut,
+        donnees: {
+          nb_encaissements: pIn.length,
+          nb_decaissements: eIn.length,
+          enc_par_type: group(pIn, (p) => p.type, (p) => p.montant),
+          enc_par_mode: group(pIn, (p) => p.mode, (p) => p.montant),
+          dec_par_categorie: group(eIn, (e) => e.categorie, (e) => e.montant),
+          dec_par_mode: group(eIn, (e) => e.mode, (e) => e.montant),
+          especes_entrees: espIn,
+          especes_sorties: espOut,
+          chronologie: timeline,
+          chronologie_mois: span > 62,
+          par_site: parSite,
+          operations: ops.length <= LIST_LIMIT ? ops : null,
+          nb_operations: ops.length,
+          nouveaux_inscrits: inscrits,
+          pointages: { nb: ptIn.length, montant: sum(ptIn, (p) => p.montant), paye: sum(ptIn.filter((p) => p.statut === "paye"), (p) => p.montant) },
+          calcule_le: (/* @__PURE__ */ new Date()).toISOString(),
+          type
+        }
+      };
+    }
+    function draw() {
+      let rows = D.rapports.filter((r) => (!app2.site || r.site_id === app2.site || !r.site_id && isSuper()) && r.date_debut.startsWith(state.year));
+      if (state.type) rows = rows.filter((r) => r.type === state.type);
+      if (state.statut) rows = rows.filter((r) => r.statut === state.statut);
+      rows.sort((a, b) => b.date_debut.localeCompare(a.date_debut) || (b.created_at || "").localeCompare(a.created_at || ""));
+      const years = [.../* @__PURE__ */ new Set([String((/* @__PURE__ */ new Date()).getFullYear()), ...D.rapports.map((r) => r.date_debut.slice(0, 4))])].sort().reverse();
+      const canC = can("rapports", "c");
+      el.innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Finances \xB7 rapports de caisse et de gestion</p><h1>Rapports financiers</h1></div>
+        <div class="page-actions">${canC ? Object.entries(TYPES).filter(([k2]) => k2 !== "personnalise").map(([k2, t]) => `<button class="btn ${k2 === "quotidien" ? "btn-primary" : "btn-ghost"}" data-new="${k2}"><i class="fa-solid ${t.icon}"></i> ${t.label}</button>`).join("") + '<button class="btn btn-ghost" data-new="personnalise" title="P\xE9riode personnalis\xE9e"><i class="fa-solid fa-sliders"></i></button>' : ""}</div></div>
+      <div class="list-item mb-2" style="background:var(--warning-100);border-color:transparent"><i class="fa-solid fa-lock c-warning"></i>
+        <span class="grow small">R\xE8gle de s\xE9curit\xE9 : <b>un encaissement, un d\xE9caissement ou un pointage ne peut plus \xEAtre modifi\xE9 ni supprim\xE9 6 heures apr\xE8s son enregistrement</b>. En cas d'erreur, enregistrez une op\xE9ration de r\xE9gularisation et mentionnez-la dans les observations du rapport.</span></div>
+      <div class="card solid">
+        <div class="filters mb-2">
+          <div class="segmented" role="tablist"><button data-t="" class="${!state.type ? "active" : ""}">Tous</button>${Object.entries(TYPES).map(([k2, t]) => `<button data-t="${k2}" class="${state.type === k2 ? "active" : ""}">${t.label}</button>`).join("")}</div>
+          <select class="select" id="f-year" aria-label="Ann\xE9e">${years.map((y) => `<option ${y === state.year ? "selected" : ""}>${y}</option>`).join("")}</select>
+          <select class="select" id="f-st" aria-label="Statut"><option value="">Tous les statuts</option><option value="brouillon" ${state.statut === "brouillon" ? "selected" : ""}>Brouillons</option><option value="valide" ${state.statut === "valide" ? "selected" : ""}>Valid\xE9s</option></select>
+        </div>
+        ${rows.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Rapport</th><th>Type</th><th>Site</th><th class="text-right">Encaissements</th><th class="text-right">D\xE9caissements</th><th class="text-right">Solde de cl\xF4ture</th><th>Caisse</th><th>Statut</th><th></th></tr></thead><tbody>
+          ${rows.map((r) => {
+        const t = TYPES[r.type];
+        const editable = r.statut !== "valide" || isSuper();
+        return `<tr><td class="cell-main"><b>${esc(r.titre)}</b><div class="tiny muted">${esc(r.numero || "")} \xB7 ${esc(r.redige_par || "")}</div></td>
+            <td data-label="Type">${badge(t.label, t.tone, true)}</td><td data-label="Site" class="small">${esc(siteLabel(r.site_id))}</td>
+            <td data-label="Encaissements" class="text-right c-success">${num(r.total_encaissements)}</td>
+            <td data-label="D\xE9caissements" class="text-right c-danger">${num(r.total_decaissements)}</td>
+            <td data-label="Solde" class="text-right bold">${num(r.solde_cloture)}</td>
+            <td data-label="Caisse" class="small">${r.especes_comptees != null ? Number(r.ecart) === 0 ? '<span class="c-success"><i class="fa-solid fa-check"></i> Juste</span>' : `<span class="c-danger">\xC9cart ${num(r.ecart)}</span>` : '<span class="muted">Non compt\xE9e</span>'}</td>
+            <td data-label="Statut">${r.statut === "valide" ? `${badge("Valid\xE9", "success")}<div class="tiny muted">${esc(r.valide_par || "")}</div>` : badge("Brouillon", "warning")}</td>
+            <td><div class="actions">
+              <button class="icon-btn sm" data-print="${r.id}" title="Voir / imprimer" aria-label="Imprimer"><i class="fa-solid fa-print"></i></button>
+              ${editable && can("rapports", "u") ? `<button class="icon-btn sm" data-edit="${r.id}" title="Modifier" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ""}
+              ${r.statut !== "valide" && can("rapports", "u") ? `<button class="btn btn-sm btn-soft" data-valid="${r.id}">Valider</button>` : ""}
+              ${r.statut === "valide" && isSuper() ? `<button class="btn btn-sm btn-ghost" data-reopen="${r.id}" title="Repasser en brouillon">Rouvrir</button>` : ""}
+              ${editable && can("rapports", "d") ? `<button class="icon-btn sm" data-del="${r.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}
+            </div></td></tr>`;
+      }).join("")}
+          </tbody></table></div>` : empty("Aucun rapport pour cette s\xE9lection", "fa-file-invoice-dollar", canC ? '<button class="btn btn-primary" data-new="quotidien">Cr\xE9er le rapport du jour</button>' : "")}
+      </div>`;
+      el.querySelectorAll("[data-new]").forEach((b) => b.onclick = () => form({ type: b.dataset.new }));
+      el.querySelectorAll("[data-t]").forEach((b) => b.onclick = () => {
+        state.type = b.dataset.t;
+        draw();
+      });
+      el.querySelector("#f-year").onchange = (e) => {
+        state.year = e.target.value;
+        draw();
+      };
+      el.querySelector("#f-st").onchange = (e) => {
+        state.statut = e.target.value;
+        draw();
+      };
+      const find = (id) => D.rapports.find((r) => r.id === id);
+      el.querySelectorAll("[data-print]").forEach((b) => b.onclick = () => printReport(find(b.dataset.print)));
+      el.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form(find(b.dataset.edit)));
+      el.querySelectorAll("[data-valid]").forEach((b) => b.onclick = () => validate(find(b.dataset.valid)));
+      el.querySelectorAll("[data-reopen]").forEach((b) => b.onclick = async () => {
+        const r = find(b.dataset.reopen);
+        if (!await confirmDialog({ title: "Rouvrir ce rapport ?", message: `<b>${esc(r.titre)}</b> repassera en brouillon et pourra \xEAtre modifi\xE9.`, confirmLabel: "Rouvrir", tone: "warning", icon: "fa-lock-open" })) return;
+        try {
+          await store.update("rapports", r.id, { statut: "brouillon", valide_par: null, valide_le: null }, `Rapport rouvert ${r.numero}`);
+          toast("Rapport rouvert");
+          await load3();
+          draw();
+        } catch (e) {
+          toast(e.message, "error");
+        }
+      });
+      el.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+        const r = find(b.dataset.del);
+        if (!await confirmDialog({ title: "Supprimer ce rapport ?", message: `<b>${esc(r.titre)}</b><br>Les op\xE9rations financi\xE8res ne sont pas affect\xE9es.`, confirmLabel: "Supprimer" })) return;
+        try {
+          await store.remove("rapports", r.id, `Rapport ${r.numero}`, r.site_id);
+          toast("Rapport supprim\xE9");
+          await load3();
+          draw();
+        } catch (e) {
+          toast(e.message, "error");
+        }
+      });
+    }
+    async function validate(r) {
+      if (r.especes_comptees == null && !await confirmDialog({ title: "Caisse non compt\xE9e", message: "Les esp\xE8ces n'ont pas \xE9t\xE9 compt\xE9es pour ce rapport. Valider quand m\xEAme ?", confirmLabel: "Valider", tone: "warning", icon: "fa-triangle-exclamation" })) return;
+      if (!await confirmDialog({ title: "Valider le rapport ?", message: `<b>${esc(r.titre)}</b><br>Une fois valid\xE9, il ne pourra plus \xEAtre modifi\xE9 ni supprim\xE9.`, confirmLabel: "Valider", tone: "primary", icon: "fa-check" })) return;
+      try {
+        await store.update("rapports", r.id, { statut: "valide", valide_par: me().nom_complet, valide_le: (/* @__PURE__ */ new Date()).toISOString() }, `Rapport valid\xE9 ${r.numero}`);
+        toast("Rapport valid\xE9");
+        await load3();
+        draw();
+      } catch (e) {
+        toast(e.message, "error");
+      }
+    }
+    function form(r) {
+      const isNew = !r.id;
+      let type = r.type || "quotidien";
+      let calc = null;
+      const defSite = r.id ? r.site_id : app2.site || mySite || (isSuper() ? "" : siteChoices[0]?.id);
+      formModal({
+        title: isNew ? `<i class="fa-solid ${TYPES[type].icon} c-primary"></i> Nouveau rapport` : `Modifier \u2014 ${esc(r.titre)}`,
+        size: "lg",
+        submitLabel: "Enregistrer",
+        extraFooter: can("rapports", "u") ? '<button class="btn btn-soft" type="button" id="save-valid" style="margin-right:auto"><i class="fa-solid fa-check-double"></i> Enregistrer et valider</button>' : "",
+        body: `<div class="stack">
+        <div class="field"><label>Type de rapport</label><div class="segmented" id="types">${Object.entries(TYPES).map(([k2, t]) => `<button type="button" data-type="${k2}" class="${k2 === type ? "active" : ""}">${t.label}</button>`).join("")}</div></div>
+        <div class="form-grid">
+          <div class="field" id="ref-field"><label for="r-ref">Date de r\xE9f\xE9rence</label><input class="input" type="date" id="r-ref" value="${esc(r.date_debut || iso())}" max="${iso()}"><span class="hint" id="r-period"></span></div>
+          <div class="field hidden" id="from-field"><label for="r-from">Du</label><input class="input" type="date" id="r-from" value="${esc(r.date_debut || iso())}"></div>
+          <div class="field hidden" id="to-field"><label for="r-to">Au</label><input class="input" type="date" id="r-to" value="${esc(r.date_fin || iso())}"></div>
+          <div class="field"><label for="r-site">Site</label><select class="select" id="r-site" ${siteChoices.length === 1 && !isSuper() ? "disabled" : ""}>${isSuper() ? `<option value="">Tous les sites (consolid\xE9)</option>` : ""}${options(siteChoices, defSite)}</select></div>
+        </div>
+        <div id="preview"></div>
+        <div class="form-section"><h4>Arr\xEAt\xE9 de caisse (esp\xE8ces)</h4><div class="form-grid">
+          <div class="field"><label>Esp\xE8ces attendues (mouvements de la p\xE9riode)</label><div class="kpi-value" id="esp-th" style="font-size:1.25rem">\u2014</div><span class="hint">Encaissements en esp\xE8ces \u2212 d\xE9caissements en esp\xE8ces</span></div>
+          <div class="field"><label for="r-esp">Esp\xE8ces compt\xE9es en caisse (FCFA)</label><input class="input" type="number" id="r-esp" min="0" step="5" value="${r.especes_comptees ?? ""}" placeholder="Laisser vide si non compt\xE9es"><span class="hint" id="r-ecart"></span></div>
+        </div></div>
+        <div class="field"><label for="r-obs">Observations</label><textarea class="textarea" id="r-obs" rows="3" placeholder="Incidents, r\xE9gularisations, op\xE9rations \xE0 signaler, remise de fonds\u2026">${esc(r.observations || "")}</textarea></div>
+      </div>`,
+        onMount(fm, m) {
+          const period = () => {
+            if (type === "personnalise") return [fm.querySelector("#r-from").value, fm.querySelector("#r-to").value];
+            return periodFor(type, fm.querySelector("#r-ref").value);
+          };
+          const site = () => (fm.querySelector("#r-site").disabled ? siteChoices[0]?.id : fm.querySelector("#r-site").value) || null;
+          const ecart = () => {
+            const v = fm.querySelector("#r-esp").value;
+            const h = fm.querySelector("#r-ecart");
+            if (v === "" || !calc) {
+              h.textContent = "";
+              return;
+            }
+            const e = Number(v) - calc.especes_theoriques;
+            h.innerHTML = e === 0 ? '<span class="c-success"><i class="fa-solid fa-check"></i> Caisse juste</span>' : `<span class="c-danger">\xC9cart : ${e > 0 ? "+" : ""}${num(e)} FCFA (${e > 0 ? "exc\xE9dent" : "manquant"})</span>`;
+          };
+          const refresh = () => {
+            fm.querySelector("#ref-field").classList.toggle("hidden", type === "personnalise");
+            fm.querySelector("#from-field").classList.toggle("hidden", type !== "personnalise");
+            fm.querySelector("#to-field").classList.toggle("hidden", type !== "personnalise");
+            const [from, to] = period();
+            if (!from || !to || to < from) {
+              fm.querySelector("#preview").innerHTML = '<p class="small c-danger">P\xE9riode invalide.</p>';
+              calc = null;
+              return;
+            }
+            fm.querySelector("#r-period").textContent = `P\xE9riode : ${dmy(from)}${to !== from ? " \u2192 " + dmy(to) : ""}`;
+            calc = compute({ from, to, site_id: site(), type });
+            const d = calc.donnees;
+            const dup = D.rapports.find((x) => x.id !== r.id && x.type === type && x.date_debut === from && x.date_fin === to && (x.site_id || null) === site());
+            fm.querySelector("#preview").innerHTML = `
+            ${dup ? `<div class="list-item mb-1" style="background:var(--warning-100)"><i class="fa-solid fa-triangle-exclamation c-warning"></i><span class="grow small">Un rapport existe d\xE9j\xE0 pour cette p\xE9riode : <b>${esc(dup.titre)}</b> (${dup.statut === "valide" ? "valid\xE9" : "brouillon"}).</span></div>` : ""}
+            <div class="grid grid-4 kpi-grid" style="gap:.75rem">
+              ${mini("Solde d'ouverture", calc.solde_ouverture, "info")}${mini("Encaissements", calc.total_encaissements, "success", `${d.nb_encaissements} op\xE9ration(s)`)}
+              ${mini("D\xE9caissements", calc.total_decaissements, "danger", `${d.nb_decaissements} op\xE9ration(s)`)}${mini("Solde de cl\xF4ture", calc.solde_cloture, "primary")}
+            </div>
+            <p class="tiny muted mt-1"><i class="fa-solid fa-rotate"></i> Chiffres calcul\xE9s le ${(/* @__PURE__ */ new Date()).toLocaleString("fr-FR")} \u2014 ils seront fig\xE9s \xE0 l'enregistrement.</p>`;
+            fm.querySelector("#esp-th").textContent = fcfa(calc.especes_theoriques);
+            ecart();
+          };
+          fm.querySelectorAll("[data-type]").forEach((b) => b.onclick = () => {
+            type = b.dataset.type;
+            fm.querySelectorAll("[data-type]").forEach((x) => x.classList.toggle("active", x === b));
+            m.el.querySelector(".modal-head h3").innerHTML = `<i class="fa-solid ${TYPES[type].icon} c-primary"></i> ${isNew ? "Nouveau rapport" : "Modifier le rapport"}`;
+            refresh();
+          });
+          ["#r-ref", "#r-from", "#r-to", "#r-site"].forEach((s) => fm.querySelector(s).addEventListener("change", refresh));
+          fm.querySelector("#r-esp").addEventListener("input", ecart);
+          m.el.querySelector("#save-valid")?.addEventListener("click", async () => {
+            fm.dataset.valid = "1";
+            m.el.querySelector("[data-submit]").click();
+          });
+          fm._calc = () => calc;
+          fm._period = period;
+          fm._site = site;
+          refresh();
+        },
+        async onSubmit(fm) {
+          const calcNow = fm._calc();
+          if (!calcNow) throw new Error("P\xE9riode invalide.");
+          const [from, to] = fm._period();
+          const site_id = fm._site();
+          const valid = fm.dataset.valid === "1";
+          fm.dataset.valid = "";
+          const esp = fm.querySelector("#r-esp").value;
+          if (!isSuper() && !site_id) throw new Error("Site requis.");
+          const titre = `Rapport ${TYPES[type].label.toLowerCase()} ${periodLabel(type, from, to)} \u2014 ${siteLabel(site_id)}`;
+          const v = {
+            type,
+            date_debut: from,
+            date_fin: to,
+            site_id,
+            titre,
+            ...calcNow,
+            especes_comptees: esp === "" ? null : Number(esp),
+            ecart: esp === "" ? null : Number(esp) - calcNow.especes_theoriques,
+            observations: fm.querySelector("#r-obs").value.trim() || null
+          };
+          if (valid) {
+            if (!await confirmDialog({ title: "Valider le rapport ?", message: "Une fois valid\xE9, il ne pourra plus \xEAtre modifi\xE9 ni supprim\xE9.", confirmLabel: "Valider", tone: "primary", icon: "fa-check" })) throw new Error("Validation annul\xE9e");
+            Object.assign(v, { statut: "valide", valide_par: me().nom_complet, valide_le: (/* @__PURE__ */ new Date()).toISOString() });
+          }
+          let saved;
+          if (isNew) {
+            const y = from.slice(0, 4);
+            const n = D.rapports.filter((x) => (x.numero || "").startsWith(`RAP-${y}-`)).map((x) => parseInt(x.numero.split("-").pop(), 10) || 0).reduce((a, b) => Math.max(a, b), 0) + 1;
+            saved = await store.insert("rapports", { ...v, numero: `RAP-${y}-${String(n).padStart(4, "0")}`, statut: v.statut || "brouillon", redige_par: me().nom_complet, redige_par_id: store.mode === "dev" ? null : me().id }, titre);
+          } else saved = await store.update("rapports", r.id, v, titre);
+          toast(valid ? "Rapport enregistr\xE9 et valid\xE9" : "Rapport enregistr\xE9");
+          await load3();
+          draw();
+          if (await confirmDialog({ title: "Rapport enregistr\xE9", message: "Afficher le rapport pour l'imprimer ?", confirmLabel: "Afficher", cancelLabel: "Plus tard", tone: "success", icon: "fa-file-invoice-dollar" })) printReport(saved);
+        }
+      });
+    }
+    function printReport(r) {
+      const d = r.donnees || {};
+      const t2 = (title2, obj, labels) => {
+        const rows = Object.entries(obj || {}).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
+        const tot = sum(rows, (x) => x[1]);
+        return `<table class="doc-grid"><thead><tr><th>${esc(title2)}</th><th style="width:30mm">Montant</th><th style="width:16mm">%</th></tr></thead><tbody>
+        ${rows.map(([k2, v]) => `<tr><td>${esc(labels(k2))}</td><td class="r">${num(v)}</td><td class="c">${tot ? Math.round(v / tot * 100) : 0}</td></tr>`).join("") || '<tr><td colspan="3" class="c">\u2014</td></tr>'}
+        <tr class="doc-grp"><td>Total</td><td class="r">${num(tot)}</td><td></td></tr></tbody></table>`;
+      };
+      const chron = Object.entries(d.chronologie || {}).sort((a, b) => a[0].localeCompare(b[0]));
+      const showChron = chron.length > 1;
+      const body = `
+      ${r.statut !== "valide" ? '<div class="doc-draft">BROUILLON</div>' : ""}
+      <table class="doc-table doc-id"><tr><th>N\xB0</th><td>${esc(r.numero || "")}</td><th>Site</th><td>${esc(siteLabel(r.site_id))}</td></tr>
+        <tr><th>P\xE9riode</th><td>${dmy(r.date_debut)}${r.date_fin !== r.date_debut ? " \u2192 " + dmy(r.date_fin) : ""}</td><th>Type</th><td>${esc(TYPES[r.type].label)}</td></tr></table>
+      <h4 class="doc-h">Synth\xE8se</h4>
+      <table class="doc-table doc-total"><tr><th>Solde d'ouverture</th><td>${fcfa(r.solde_ouverture)}</td><th>Encaissements</th><td>${fcfa(r.total_encaissements)}</td></tr>
+        <tr><th>D\xE9caissements</th><td>${fcfa(r.total_decaissements)}</td><th>Solde de cl\xF4ture</th><td><b>${fcfa(r.solde_cloture)}</b></td></tr>
+        <tr><th>R\xE9sultat de la p\xE9riode</th><td colspan="3"><b>${fcfa(r.total_encaissements - r.total_decaissements)}</b> (${esc(numberToFrench(Math.abs(r.total_encaissements - r.total_decaissements)))} francs CFA${r.total_encaissements - r.total_decaissements < 0 ? ", d\xE9ficit" : ""})</td></tr></table>
+      <h4 class="doc-h">Arr\xEAt\xE9 de caisse (esp\xE8ces)</h4>
+      <table class="doc-table"><tr><th>Entr\xE9es en esp\xE8ces</th><td>${fcfa(d.especes_entrees || 0)}</td></tr><tr><th>Sorties en esp\xE8ces</th><td>${fcfa(d.especes_sorties || 0)}</td></tr>
+        <tr><th>Esp\xE8ces attendues</th><td><b>${fcfa(r.especes_theoriques || 0)}</b></td></tr>
+        <tr><th>Esp\xE8ces compt\xE9es</th><td>${r.especes_comptees != null ? fcfa(r.especes_comptees) : "Non compt\xE9es"}</td></tr>
+        ${r.especes_comptees != null ? `<tr><th>\xC9cart</th><td><b style="color:${Number(r.ecart) ? "#c00000" : "#007a33"}">${Number(r.ecart) ? `${r.ecart > 0 ? "+" : ""}${fcfa(r.ecart)} (${r.ecart > 0 ? "exc\xE9dent" : "manquant"})` : "Aucun \u2014 caisse juste"}</b></td></tr>` : ""}</table>
+      <div class="doc-2col">
+        <div><h4 class="doc-h">Encaissements par nature</h4>${t2("Nature", d.enc_par_type, (k2) => TYPES_ENCAISSEMENT[k2] || k2)}<h4 class="doc-h">Encaissements par mode</h4>${t2("Mode", d.enc_par_mode, (k2) => MODES_PAIEMENT[k2]?.label || k2)}</div>
+        <div><h4 class="doc-h">D\xE9caissements par cat\xE9gorie</h4>${t2("Cat\xE9gorie", d.dec_par_categorie, (k2) => CATEGORIES_DEPENSE[k2]?.label || k2)}<h4 class="doc-h">D\xE9caissements par mode</h4>${t2("Mode", d.dec_par_mode, (k2) => MODES_PAIEMENT[k2]?.label || k2)}</div>
+      </div>
+      ${d.par_site && Object.keys(d.par_site).length ? `<h4 class="doc-h">Par site</h4><table class="doc-grid"><thead><tr><th>Site</th><th>Encaissements</th><th>D\xE9caissements</th><th>Solde</th></tr></thead><tbody>
+        ${Object.entries(d.par_site).map(([id, v]) => `<tr><td>${esc(siteLabel(id))}</td><td class="r">${num(v.enc)}</td><td class="r">${num(v.dec)}</td><td class="r"><b>${num(v.enc - v.dec)}</b></td></tr>`).join("")}</tbody></table>` : ""}
+      ${showChron ? `<h4 class="doc-h">\xC9volution ${d.chronologie_mois ? "mensuelle" : "journali\xE8re"}</h4><table class="doc-grid"><thead><tr><th>${d.chronologie_mois ? "Mois" : "Jour"}</th><th>Encaissements</th><th>D\xE9caissements</th><th>Solde</th></tr></thead><tbody>
+        ${chron.map(([k2, v]) => `<tr><td style="text-transform:capitalize">${d.chronologie_mois ? `${MONTHS[Number(k2.slice(5)) - 1]} ${k2.slice(0, 4)}` : `${DAYS[parseDate(k2).getDay()].slice(0, 3)}. ${dmy(k2)}`}</td><td class="r">${num(v.enc)}</td><td class="r">${num(v.dec)}</td><td class="r">${num(v.enc - v.dec)}</td></tr>`).join("")}</tbody></table>` : ""}
+      <h4 class="doc-h">Autres indicateurs</h4>
+      <table class="doc-table"><tr><th>Nouveaux inscrits</th><td>${num(d.nouveaux_inscrits || 0)}</td><th>Pointages formateurs</th><td>${num(d.pointages?.nb || 0)} s\xE9ance(s) \xB7 ${fcfa(d.pointages?.montant || 0)} (pay\xE9 : ${fcfa(d.pointages?.paye || 0)})</td></tr></table>
+      ${d.operations ? `<h4 class="doc-h">D\xE9tail des op\xE9rations (${d.operations.length})</h4><table class="doc-grid"><thead><tr><th>Date</th><th>N\xB0 pi\xE8ce</th><th>Tiers</th><th>Objet</th><th>Mode</th><th>Entr\xE9e</th><th>Sortie</th></tr></thead><tbody>
+        ${d.operations.map((o) => `<tr><td class="nowrap">${dmy(o.d)}</td><td>${esc(o.n || "")}</td><td>${esc(o.l || "")}</td><td>${esc(o.o || "")}</td><td>${esc(MODES_PAIEMENT[o.m]?.label || o.m || "")}</td><td class="r">${o.s === "E" ? num(o.v) : ""}</td><td class="r">${o.s === "D" ? num(o.v) : ""}</td></tr>`).join("") || '<tr><td colspan="7" class="c">Aucune op\xE9ration</td></tr>'}
+        </tbody></table>` : d.nb_operations ? `<p class="small">${num(d.nb_operations)} op\xE9rations sur la p\xE9riode (d\xE9tail disponible dans les journaux Encaissements et D\xE9caissements).</p>` : ""}
+      <h4 class="doc-h">Observations</h4><p style="white-space:pre-line;min-height:12mm">${esc(r.observations || "\u2014")}</p>
+      <p class="small">Rapport \xE9tabli par <b>${esc(r.redige_par || "")}</b>${r.statut === "valide" ? ` \xB7 valid\xE9 par <b>${esc(r.valide_par || "")}</b> le ${new Date(r.valide_le).toLocaleString("fr-FR")}` : ""} \xB7 chiffres arr\xEAt\xE9s le ${d.calcule_le ? new Date(d.calcule_le).toLocaleString("fr-FR") : "\u2014"}.</p>
+      <div class="doc-signs" style="gap:6mm"><div><b>Le/La caissier(\xE8re)</b><div class="doc-stamp">Signature</div></div><div><b>Le comptable</b><div class="doc-stamp">Signature</div></div><div><b>Le chef de centre</b><div class="doc-stamp">Visa et cachet</div></div></div>`;
+      const title = `RAPPORT FINANCIER ${TYPES[r.type].label.toUpperCase()}`;
+      printHTML(officialPage({ settings, sites, title, body }), { title: r.titre });
+    }
+    draw();
+  }
+  function mini(label, v, tone, foot = "") {
+    return `<div class="card kpi" style="padding:.85rem;box-shadow:none"><span class="kpi-label">${esc(label)}</span><div class="kpi-value c-${tone}" style="font-size:1.15rem">${num(v)} <small class="muted" style="font-size:.7rem">FCFA</small></div>${foot ? `<div class="kpi-foot">${esc(foot)}</div>` : ""}</div>`;
+  }
+  var TYPES, LIST_LIMIT, addDays2, dmy;
+  var init_rapports = __esm({
+    "public/js/pages/rapports.js"() {
+      init_store();
+      init_auth();
+      init_utils();
+      init_ui();
+      init_docs();
+      init_domain();
+      init_catalog();
+      TYPES = {
+        quotidien: { label: "Quotidien", icon: "fa-calendar-day", tone: "primary" },
+        hebdomadaire: { label: "Hebdomadaire", icon: "fa-calendar-week", tone: "info" },
+        mensuel: { label: "Mensuel", icon: "fa-calendar", tone: "accent" },
+        annuel: { label: "Annuel", icon: "fa-calendar-check", tone: "violet" },
+        personnalise: { label: "Personnalis\xE9", icon: "fa-sliders", tone: "warning" }
+      };
+      LIST_LIMIT = 400;
+      addDays2 = (d, n) => {
+        const x = new Date(d);
+        x.setDate(x.getDate() + n);
+        return x;
+      };
+      dmy = (s) => fdate(s, { day: "2-digit", month: "2-digit", year: "numeric" });
+    }
+  });
+
   // public/js/pages/utilisateurs.js
   var utilisateurs_exports = {};
   __export(utilisateurs_exports, {
     changeOwnPassword: () => changeOwnPassword,
-    render: () => render13
+    render: () => render14
   });
-  async function render13({ el, app: app2 }) {
+  async function render14({ el, app: app2 }) {
     const state = { q: "", role: "" };
     const sites = await store.all("sites");
     const siteName = (id) => sites.find((s) => s.id === id)?.nom || "\u2014";
@@ -5186,9 +5600,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/diplomes.js
   var diplomes_exports = {};
   __export(diplomes_exports, {
-    render: () => render14
+    render: () => render15
   });
-  async function render14({ el, app: app2 }) {
+  async function render15({ el, app: app2 }) {
     let tab = "eligibles", q = "";
     let D;
     const load3 = async () => {
@@ -5348,9 +5762,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/parametres.js
   var parametres_exports = {};
   __export(parametres_exports, {
-    render: () => render15
+    render: () => render16
   });
-  async function render15({ el, app: app2, query }) {
+  async function render16({ el, app: app2, query }) {
     const tabs = [
       ["institut", "fa-building-columns", "Institut", isSuper() || can("parametres", "r")],
       ["sites", "fa-location-dot", "Sites", isSuper() || isAdmin() || can("parametres", "r")],
@@ -5616,9 +6030,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/tv.js
   var tv_exports = {};
   __export(tv_exports, {
-    render: () => render16
+    render: () => render17
   });
-  async function render16({ el, app: app2 }) {
+  async function render17({ el, app: app2 }) {
     const [settings, sites, filieres, secteurs, studentsAll, evaluationsAll, diplomasAll] = await Promise.all([
       store.settings(),
       ...["sites", "filieres", "secteurs", "students", "evaluations", "diplomas"].map((t) => store.all(t))
@@ -5704,9 +6118,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/profil.js
   var profil_exports = {};
   __export(profil_exports, {
-    render: () => render17
+    render: () => render18
   });
-  async function render17({ el, app: app2, query }) {
+  async function render18({ el, app: app2, query }) {
     let tab = ["infos", "apparence", "securite"].includes(query.tab) ? query.tab : "infos";
     const u = () => store.user;
     let draft = { photo: u().photo || null, avatar: u().avatar || (u().photo ? "photo" : null) };
@@ -5976,9 +6390,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/login.js
   var login_exports = {};
   __export(login_exports, {
-    render: () => render18
+    render: () => render19
   });
-  async function render18({ el }) {
+  async function render19({ el }) {
     document.title = "Connexion \xB7 C-Tech MyAdmin";
     el.innerHTML = `
   <div class="auth">
@@ -6107,7 +6521,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     }
     if (!document.querySelector(".app")) await renderShell(root);
     highlightNav(key);
-    const page = document.getElementById("page");
+    const oldPage = document.getElementById("page");
+    const page = oldPage.cloneNode(false);
+    oldPage.replaceWith(page);
     page.innerHTML = '<div class="spinner" role="status" aria-label="Chargement"></div>';
     document.querySelector(".app").classList.remove("drawer-open");
     try {
@@ -6386,6 +6802,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         encaissements: () => Promise.resolve().then(() => (init_encaissements(), encaissements_exports)),
         decaissements: () => Promise.resolve().then(() => (init_decaissements(), decaissements_exports)),
         solde: () => Promise.resolve().then(() => (init_solde(), solde_exports)),
+        rapports: () => Promise.resolve().then(() => (init_rapports(), rapports_exports)),
         utilisateurs: () => Promise.resolve().then(() => (init_utilisateurs(), utilisateurs_exports)),
         diplomes: () => Promise.resolve().then(() => (init_diplomes(), diplomes_exports)),
         parametres: () => Promise.resolve().then(() => (init_parametres(), parametres_exports)),
@@ -6409,6 +6826,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         { route: "encaissements", path: "#/finances/encaissements", icon: "fa-arrow-down-to-line fa-circle-arrow-down", label: "Encaissements", perm: "encaissements" },
         { route: "decaissements", path: "#/finances/decaissements", icon: "fa-circle-arrow-up", label: "D\xE9caissements", perm: "decaissements" },
         { route: "solde", path: "#/finances/solde", icon: "fa-scale-balanced", label: "Solde", perm: "solde" },
+        { route: "rapports", path: "#/finances/rapports", icon: "fa-file-invoice-dollar", label: "Rapports", perm: "rapports" },
         { section: "Administration" },
         { route: "utilisateurs", path: "#/utilisateurs", icon: "fa-users-gear", label: "Utilisateurs", perm: "utilisateurs" },
         { route: "diplomes", path: "#/diplomes", icon: "fa-graduation-cap", label: "Dipl\xF4mes", perm: "diplomes" },
@@ -6427,6 +6845,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         ["#/finances/encaissements", "encaissements"],
         ["#/finances/decaissements", "decaissements"],
         ["#/finances/solde", "solde"],
+        ["#/finances/rapports", "rapports"],
         ["#/utilisateurs", "utilisateurs"],
         ["#/diplomes", "diplomes"],
         ["#/parametres", "parametres"],

@@ -9,6 +9,14 @@ import { INSTITUT, SITES, SECTEURS, FILIERES } from './catalog.js';
 const LS_DB = 'ctech.dev.db';
 const LS_SESSION = 'ctech.dev.session';
 
+// Même règle que la base Supabase : opération financière figée 6 h après sa création
+function lockCheck(table, row, verb, patch) {
+  if (!['payments', 'expenses', 'pointages'].includes(table)) return;
+  if (Date.now() - new Date(row.created_at).getTime() <= 6 * 3600000) return;
+  if (table === 'pointages' && patch && Object.keys(patch).every(k => ['statut', 'expense_id', 'date_paiement', 'updated_at'].includes(k))) return;
+  throw new Error(`Opération verrouillée : enregistrée il y a plus de 6 heures, elle ne peut plus être ${verb}.`);
+}
+
 function initialData() {
   const now = new Date().toISOString();
   return {
@@ -55,12 +63,15 @@ export class DevBackend {
   async update(table, id, patch) {
     const r = this.db[table].find(x => x.id === id);
     if (!r) throw new Error('Enregistrement introuvable');
+    lockCheck(table, r, 'modifié', patch);
     Object.assign(r, patch, { updated_at: new Date().toISOString() }); this.persist(); return structuredClone(r);
   }
   async remove(table, id) {
+    const r0 = this.db[table].find(x => x.id === id); if (r0) lockCheck(table, r0, 'supprimé');
     this.db[table] = this.db[table].filter(x => x.id !== id); this.persist();
   }
   async removeWhere(table, field, value) {
+    this.db[table].filter(x => x[field] === value).forEach(r => lockCheck(table, r, 'supprimé'));
     this.db[table] = this.db[table].filter(x => x[field] !== value); this.persist();
   }
   async createUser({ password, ...profile }) {

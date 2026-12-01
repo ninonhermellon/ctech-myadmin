@@ -2,7 +2,7 @@ import { store } from '../data/store.js';
 import { can, me, isSuper } from '../auth.js';
 import { esc, fcfa, num, iso, fdate, normalize, downloadCSV, formData, options, debounce, numberToFrench, sum } from '../utils.js';
 import { toast, formModal, confirmDialog, avatar, badge, empty, paginate, pager, printHTML } from '../ui.js';
-import { makeCtx, studentBalance, BALANCE_STATES, fullName, studentFees, nextNumber } from '../domain.js';
+import { makeCtx, studentBalance, BALANCE_STATES, fullName, studentFees, nextNumber, lockInfo, lockBadge } from '../domain.js';
 import { MODES_PAIEMENT, TYPES_ENCAISSEMENT } from '../data/catalog.js';
 import { dateRangePicker } from '../daterange.js';
 
@@ -59,8 +59,8 @@ export async function render({ el, app, query }) {
             <td data-label="Mode"><span class="tag"><i class="fa-solid ${MODES_PAIEMENT[x.mode]?.icon || 'fa-money-bill'}"></i>&nbsp;${esc(MODES_PAIEMENT[x.mode]?.label || x.mode)}</span>${x.reference ? `<div class="tiny muted">${esc(x.reference)}</div>` : ''}</td>
             <td data-label="Montant" class="text-right bold c-success nowrap">+ ${num(x.montant)}</td>
             <td><div class="actions"><button class="icon-btn sm" data-print="${x.id}" title="Reçu" aria-label="Imprimer le reçu"><i class="fa-solid fa-print"></i></button>
-              ${can('encaissements', 'u') ? `<button class="icon-btn sm" data-edit="${x.id}" title="Modifier" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ''}
-              ${can('encaissements', 'd') ? `<button class="icon-btn sm" data-del="${x.id}" title="Annuler" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ''}</div></td></tr>`; }).join('')}
+              ${lockInfo(x).locked ? lockBadge(x) : `<span title="${lockInfo(x).label}" style="display:contents">${can('encaissements', 'u') ? `<button class="icon-btn sm" data-edit="${x.id}" title="Modifier" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ''}
+              ${can('encaissements', 'd') ? `<button class="icon-btn sm" data-del="${x.id}" title="Annuler" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ''}</span>`}</div></td></tr>`; }).join('')}
           </tbody></table></div>${pager(p)}` : empty('Aucun encaissement sur cette période', 'fa-wallet')}
       </div>`;
     dateRangePicker(body.querySelector('#drp'), state.range, r => { state.range = r; state.page = 1; drawList(); });

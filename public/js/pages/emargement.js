@@ -5,6 +5,7 @@ import { can, me, isSuper } from '../auth.js';
 import { esc, iso, fdate, fcfa, num, normalize, byId, options, DAYS, parseDate, MONTHS } from '../utils.js';
 import { toast, formModal, confirmDialog, empty, printHTML, modal, dropdown } from '../ui.js';
 import { officialPage, classListDocument } from '../docs.js';
+import { lockInfo } from '../domain.js';
 import { formateurName, formateurShort, filieresChips, filieresSigles, filierePicker, bindPicker, pickedIds, hhmm, dureeMin, fmtDuree, nbSeances, tauxFor } from '../teaching.js';
 import { nbS } from '../teaching.js';
 
@@ -103,6 +104,7 @@ export async function render({ el, app, query }) {
       const e = D.emargements.find(x => x.id === b.dataset.del);
       const p = D.pointages.find(x => x.emargement_id === e.id);
       if (p?.statut === 'paye') return toast('Cette séance a déjà été payée au formateur : suppression impossible.', 'error', 5000);
+      if (p && lockInfo(p).locked) return toast('Le pointage de cette séance est verrouillé (plus de 6 h) : suppression impossible.', 'error', 5000);
       if (!(await confirmDialog({ title: 'Supprimer cette séance ?', message: `${esc(e.module)} — ${fdate(e.date)}${p ? '<br>Le pointage associé sera aussi supprimé.' : ''}`, confirmLabel: 'Supprimer' }))) return;
       try { if (p) await store.remove('pointages', p.id); await store.remove('emargements', e.id, `Émargement ${e.module} ${e.date}`, e.site_id); toast('Séance supprimée'); await load(); draw(); } catch (err) { toast(err.message, 'error'); }
     });

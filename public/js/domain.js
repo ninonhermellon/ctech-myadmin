@@ -75,3 +75,16 @@ export function nextNumber(rows, field, prefix) {
   const max = rows.map(r => parseInt(String(r[field] || '').replace(/\D/g, ''), 10) || 0).reduce((a, b) => Math.max(a, b), 0);
   return prefix + String(max + 1).padStart(6, '0');
 }
+
+/* ------------- Verrouillage des opérations financières (6 heures) ------------- */
+export const LOCK_HOURS = 6;
+/** État de verrouillage d'une opération : modifiable pendant 6 h après sa création */
+export function lockInfo(row) {
+  const t = row?.created_at ? new Date(row.created_at).getTime() : Date.now();
+  const left = t + LOCK_HOURS * 3600000 - Date.now();
+  if (left <= 0) return { locked: true, label: 'Verrouillé (enregistré il y a plus de 6 h)' };
+  const h = Math.floor(left / 3600000), m = Math.ceil((left % 3600000) / 60000);
+  return { locked: false, label: `Modifiable encore ${h ? h + ' h ' : ''}${m} min` };
+}
+/** Bouton « cadenas » affiché à la place des actions sur une opération verrouillée */
+export const lockBadge = row => `<span class="icon-btn sm lock-ico" title="${lockInfo(row).label}" aria-label="${lockInfo(row).label}"><i class="fa-solid fa-lock"></i></span>`;

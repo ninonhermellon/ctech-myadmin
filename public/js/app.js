@@ -18,6 +18,7 @@ const PAGES = {
   encaissements: () => import('./pages/encaissements.js'),
   decaissements: () => import('./pages/decaissements.js'),
   solde: () => import('./pages/solde.js'),
+  rapports: () => import('./pages/rapports.js'),
   utilisateurs: () => import('./pages/utilisateurs.js'),
   diplomes: () => import('./pages/diplomes.js'),
   parametres: () => import('./pages/parametres.js'),
@@ -43,6 +44,7 @@ const NAV = [
   { route: 'encaissements', path: '#/finances/encaissements', icon: 'fa-arrow-down-to-line fa-circle-arrow-down', label: 'Encaissements', perm: 'encaissements' },
   { route: 'decaissements', path: '#/finances/decaissements', icon: 'fa-circle-arrow-up', label: 'Décaissements', perm: 'decaissements' },
   { route: 'solde', path: '#/finances/solde', icon: 'fa-scale-balanced', label: 'Solde', perm: 'solde' },
+  { route: 'rapports', path: '#/finances/rapports', icon: 'fa-file-invoice-dollar', label: 'Rapports', perm: 'rapports' },
   { section: 'Administration' },
   { route: 'utilisateurs', path: '#/utilisateurs', icon: 'fa-users-gear', label: 'Utilisateurs', perm: 'utilisateurs' },
   { route: 'diplomes', path: '#/diplomes', icon: 'fa-graduation-cap', label: 'Diplômes', perm: 'diplomes' },
@@ -52,7 +54,7 @@ const NAV = [
 const ROUTES = [
   ['#/tableau-de-bord', 'dashboard'], ['#/inscription', 'inscriptions'], ['#/scolarite/filieres', 'filieres'],
   ['#/scolarite/emploi-du-temps', 'emploi_temps'], ['#/scolarite/cours', 'cours'], ['#/scolarite/formateurs', 'formateurs'], ['#/scolarite/suivi-des-cours', 'emargement'], ['#/scolarite/pointage', 'pointage'], ['#/scolarite/evaluations', 'evaluations'],
-  ['#/finances/encaissements', 'encaissements'], ['#/finances/decaissements', 'decaissements'], ['#/finances/solde', 'solde'],
+  ['#/finances/encaissements', 'encaissements'], ['#/finances/decaissements', 'decaissements'], ['#/finances/solde', 'solde'], ['#/finances/rapports', 'rapports'],
   ['#/utilisateurs', 'utilisateurs'], ['#/diplomes', 'diplomes'], ['#/parametres', 'parametres'], ['#/tv', 'tv'], ['#/profil', 'profil'], ['#/connexion', 'login'],
 ];
 
@@ -103,7 +105,10 @@ async function route() {
 
   if (!document.querySelector('.app')) await renderShell(root);
   highlightNav(key);
-  const page = document.getElementById('page');
+  // Zone de page neuve à chaque navigation : les écouteurs de la page précédente disparaissent avec elle
+  const oldPage = document.getElementById('page');
+  const page = oldPage.cloneNode(false);
+  oldPage.replaceWith(page);
   page.innerHTML = '<div class="spinner" role="status" aria-label="Chargement"></div>';
   document.querySelector('.app').classList.remove('drawer-open');
   try {

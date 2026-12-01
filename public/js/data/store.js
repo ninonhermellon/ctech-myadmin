@@ -2,9 +2,9 @@
 import { ENV } from '../config.js';
 import { setCurrentUser, siteScope } from '../auth.js';
 
-export const TABLES = ['settings', 'sites', 'secteurs', 'filieres', 'sessions', 'profiles', 'students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity', 'jours_feries', 'formateurs', 'cours', 'emargements', 'pointages'];
+export const TABLES = ['settings', 'sites', 'secteurs', 'filieres', 'sessions', 'profiles', 'students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity', 'jours_feries', 'formateurs', 'cours', 'emargements', 'pointages', 'rapports'];
 // Tables cloisonnées par site
-const SCOPED = new Set(['students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity', 'emargements', 'pointages']);
+const SCOPED = new Set(['students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity', 'emargements', 'pointages', 'rapports']);
 const listeners = new Set();
 const cache = new Map();
 

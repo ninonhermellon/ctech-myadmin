@@ -221,7 +221,7 @@ p { margin: 0; }
 .icon-btn .dot { position: absolute; top: .45rem; right: .5rem; width: .5rem; height: .5rem; border-radius: 50%; background: var(--danger); border: 2px solid var(--surface); }
 
 /* Pills / segmented */
-.segmented { display: inline-flex; padding: .25rem; gap: .2rem; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); }
+.segmented { display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: .25rem; gap: .2rem; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); }
 .segmented button { border: 0; background: transparent; padding: .45rem .95rem; border-radius: 999px; font-size: .82rem; font-weight: 600; color: var(--text-2); cursor: pointer; white-space: nowrap; }
 .segmented button.active { background: var(--text); color: var(--surface); }
 :root[data-theme="dark"] .segmented button.active { background: var(--primary); color: #fff; }
@@ -816,3 +816,12 @@ p { margin: 0; }
 .tt-side-item.active .tag { background: rgba(255,255,255,.25); color: #fff; }
 .tt-fil-select { display: none; max-width: 100%; }
 @media (max-width: 1099px) { .tt-layout { grid-template-columns: 1fr; } .tt-side { display: none; } .tt-fil-select { display: block; } }
+.lock-ico { cursor: help; color: var(--muted); background: var(--surface-2); }
+
+/* ---------- Rapports financiers ---------- */
+.doc-2col { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; }
+.doc-draft { position: fixed; top: 45%; left: 50%; transform: translate(-50%, -50%) rotate(-30deg); font-size: 70pt; font-weight: 900; color: rgba(192, 0, 0, .09); letter-spacing: 6mm; pointer-events: none; z-index: 0; }
+@media (max-width: 767px) { .doc-2col { grid-template-columns: 1fr; } }
+/* Le sélecteur de période passe au-dessus des cartes suivantes */
+.card:has(.drp-panel) { position: relative; z-index: 25; }
+.drp-panel { max-height: min(80vh, 34rem); overflow: auto; }
