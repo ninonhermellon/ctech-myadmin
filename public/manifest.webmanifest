@@ -1,0 +1,27 @@
+{
+  "name": "C-Tech MyAdmin",
+  "short_name": "C-Tech MyAdmin",
+  "description": "C-Tech MyAdmin — gestion de l'Institut Congo Technologie : inscriptions, scolarité, finances, diplômes.",
+  "lang": "fr",
+  "dir": "ltr",
+  "start_url": "./#/tableau-de-bord",
+  "scope": "./",
+  "id": "./",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "fullscreen"],
+  "orientation": "any",
+  "background_color": "#eef2f8",
+  "theme_color": "#1e4fa1",
+  "categories": ["education", "business", "productivity"],
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "assets/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Nouvelle inscription", "url": "./#/inscription?nouveau=1", "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Encaisser", "url": "./#/finances/encaissements?nouveau=1", "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Mode Smart TV", "url": "./#/tv", "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

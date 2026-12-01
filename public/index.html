@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>C-Tech MyAdmin</title>
+  <meta name="description" content="C-Tech MyAdmin — plateforme de gestion de l'Institut Congo Technologie (C-Tech) : étudiants, inscriptions, paiements, scolarité, finances, diplômes — Brazzaville & Pointe-Noire.">
+  <meta name="theme-color" content="#1e4fa1">
+  <meta name="application-name" content="C-Tech MyAdmin">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="C-Tech MyAdmin">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer"
+        onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.2/css/all.min.css'">
+  <link rel="stylesheet" href="css/app.css">
+  <script>
+    // Thème appliqué avant le rendu pour éviter le flash
+    (function () {
+      try {
+        var t = localStorage.getItem('ctech.theme') || 'auto';
+        if (t === 'auto') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', t);
+      } catch (e) { document.documentElement.setAttribute('data-theme', 'light'); }
+    })();
+  </script>
+</head>
+<body>
+  <div id="root">
+    <div class="spinner" role="status" aria-label="Chargement"></div>
+  </div>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <div class="print-area" id="print-area"></div>
+  <noscript>Cette application nécessite JavaScript.</noscript>
+  <script src="js/env.js"></script>
+  <script src="js/app.bundle.js"></script>
+</body>
+</html>

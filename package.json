@@ -1,0 +1,13 @@
+{
+  "name": "ctech-myadmin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "C-Tech MyAdmin — Institut C-Tech — application PWA de gestion de centre de formation (HTML5, CSS3, JS, Supabase)",
+  "type": "module",
+  "scripts": {
+    "dev": "npx --yes serve public -l 5173",
+    "bundle": "npx --yes esbuild@0.24.0 public/js/app.js --bundle --format=iife --target=es2020 --external:https://* --outfile=public/js/app.bundle.js --legal-comments=none",
+    "build": "node scripts/build-env.mjs"
+  },
+  "license": "UNLICENSED"
+}
