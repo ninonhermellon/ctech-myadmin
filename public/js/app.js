@@ -3,6 +3,7 @@ import { store } from './data/store.js';
 import { can, isSuper, ROLES, me } from './auth.js';
 import { esc, ago, debounce, normalize } from './utils.js';
 import { toast, dropdown, avatar, modal, confirmDialog } from './ui.js';
+import { userPic, displayName } from './avatars.js';
 
 const PAGES = {
   dashboard: () => import('./pages/dashboard.js'),
@@ -17,6 +18,7 @@ const PAGES = {
   diplomes: () => import('./pages/diplomes.js'),
   parametres: () => import('./pages/parametres.js'),
   tv: () => import('./pages/tv.js'),
+  profil: () => import('./pages/profil.js'),
   login: () => import('./pages/login.js'),
 };
 
@@ -43,7 +45,7 @@ const ROUTES = [
   ['#/tableau-de-bord', 'dashboard'], ['#/inscription', 'inscriptions'], ['#/scolarite/filieres', 'filieres'],
   ['#/scolarite/emploi-du-temps', 'emploi_temps'], ['#/scolarite/evaluations', 'evaluations'],
   ['#/finances/encaissements', 'encaissements'], ['#/finances/decaissements', 'decaissements'], ['#/finances/solde', 'solde'],
-  ['#/utilisateurs', 'utilisateurs'], ['#/diplomes', 'diplomes'], ['#/parametres', 'parametres'], ['#/tv', 'tv'], ['#/connexion', 'login'],
+  ['#/utilisateurs', 'utilisateurs'], ['#/diplomes', 'diplomes'], ['#/parametres', 'parametres'], ['#/tv', 'tv'], ['#/profil', 'profil'], ['#/connexion', 'login'],
 ];
 
 export const app = {
@@ -89,7 +91,7 @@ async function route() {
     document.querySelector('.app')?.remove();
     return;
   }
-  if (key !== 'parametres' && !can(key, 'r')) { toast('Accès non autorisé à ce module', 'error'); location.replace(firstAllowed()); return; }
+  if (!['parametres', 'profil'].includes(key) && !can(key, 'r')) { toast('Accès non autorisé à ce module', 'error'); location.replace(firstAllowed()); return; }
 
   if (!document.querySelector('.app')) await renderShell(root);
   highlightNav(key);
@@ -112,6 +114,7 @@ function highlightNav(key) {
   document.querySelectorAll('[data-route]').forEach(a => a.classList.toggle('active', a.dataset.route === key));
   const item = NAV.find(n => n.route === key);
   if (item) document.title = `${item.label} · C-Tech MyAdmin`;
+  if (key === 'profil') document.title = 'Profil · C-Tech MyAdmin';
 }
 
 async function renderShell(root) {
@@ -141,7 +144,7 @@ async function renderShell(root) {
     : `<span class="badge tone-primary hide-sm"><i class="fa-solid fa-location-dot"></i> ${esc(mySite?.nom || '')} · ${esc(mySite?.ville || '')}</span>`;
 
   root.innerHTML = `
-  <div class="app ${localStorage.getItem('ctech.collapsed') === '1' ? 'collapsed' : ''}">
+  <div class="app ${sidebarCollapsed() ? 'collapsed' : ''}">
     <aside class="sidebar" aria-label="Navigation principale">
       <a class="brand" href="#/tableau-de-bord">
         <img src="assets/img/logo.png" alt="Logo C-Tech MyAdmin" width="44" height="44">
@@ -149,6 +152,7 @@ async function renderShell(root) {
       </a>
       <nav class="nav">${navHtml}
         <div class="nav-section">Session</div>
+        <a href="#/profil" data-route="profil" title="Profil"><i class="fa-solid fa-circle-user"></i><span>Profil</span></a>
         <a href="#" data-action="logout" title="Déconnexion"><i class="fa-solid fa-right-from-bracket"></i><span>Déconnexion</span></a>
       </nav>
       <div class="sidebar-foot">
@@ -160,7 +164,7 @@ async function renderShell(root) {
     <div class="scrim" data-action="close-drawer"></div>
     <div class="main">
       <header class="topbar">
-        <button class="icon-btn" data-action="toggle-sidebar" aria-label="Menu"><i class="fa-solid fa-bars"></i></button>
+        <button class="icon-btn" data-action="toggle-sidebar" aria-label="Afficher ou réduire le menu" title="Afficher / réduire le menu" aria-expanded="${!sidebarCollapsed()}"><i class="fa-solid fa-bars"></i></button>
         <div class="search">
           <i class="fa-solid fa-magnifying-glass"></i>
           <input class="input" id="global-search" type="search" placeholder="Rechercher un étudiant, un matricule…" autocomplete="off" aria-label="Recherche globale">
@@ -171,8 +175,8 @@ async function renderShell(root) {
           <button class="icon-btn" data-action="theme" title="Thème clair / sombre" aria-label="Changer de thème"><i class="fa-solid fa-circle-half-stroke"></i></button>
           <button class="icon-btn" data-action="notifs" aria-label="Activité récente"><i class="fa-regular fa-bell"></i><span class="dot hidden" id="notif-dot"></span></button>
           <button class="user-chip" data-action="user" aria-label="Mon compte">
-            ${avatar(u.nom_complet, u.photo)}
-            <span class="meta"><b>${esc(u.nom_complet)}</b><span>${esc(u.fonction || role.label)}</span></span>
+            <span id="chip-avatar">${avatar(displayName(u), userPic(u))}</span>
+            <span class="meta"><b id="chip-name">${esc(displayName(u))}</b><span>${esc(u.fonction || role.label)}</span></span>
             <i class="fa-solid fa-chevron-down small muted hide-sm"></i>
           </button>
         </div>
@@ -197,8 +201,8 @@ async function renderShell(root) {
     const act = a.dataset.action;
     if (['logout', 'quick', 'toggle-sidebar'].includes(act)) e.preventDefault();
     if (act === 'toggle-sidebar') {
-      if (innerWidth < 1200) appEl.classList.toggle('drawer-open');
-      else { appEl.classList.toggle('collapsed'); localStorage.setItem('ctech.collapsed', appEl.classList.contains('collapsed') ? '1' : '0'); }
+      if (innerWidth < 768) appEl.classList.toggle('drawer-open');
+      else setSidebarCollapsed(!appEl.classList.contains('collapsed'));
     }
     if (act === 'close-drawer') appEl.classList.remove('drawer-open');
     if (act === 'theme') toggleTheme();
@@ -212,6 +216,17 @@ async function renderShell(root) {
   root.querySelector('.sidebar').addEventListener('click', e => { if (e.target.closest('a[href^="#/"]')) appEl.classList.remove('drawer-open'); });
   setupGlobalSearch(root.querySelector('#global-search'));
   checkNotifDot();
+}
+
+// Menu latéral : déplié par défaut, réductible sur tous les appareils (préférence mémorisée)
+export function sidebarCollapsed() {
+  try { return localStorage.getItem('ctech.sidebar') === 'collapsed'; } catch { return false; }
+}
+export function setSidebarCollapsed(v) {
+  try { localStorage.setItem('ctech.sidebar', v ? 'collapsed' : 'expanded'); } catch { }
+  document.querySelector('.app')?.classList.toggle('collapsed', v);
+  const b = document.querySelector('[data-action=toggle-sidebar]');
+  if (b) b.setAttribute('aria-expanded', String(!v));
 }
 
 function toggleTheme() {
@@ -233,9 +248,11 @@ export async function logout() {
 function userMenu(anchor) {
   const u = me(); const role = ROLES[u.role];
   dropdown(anchor, `
-    <div style="padding:.6rem .75rem"><b>${esc(u.nom_complet)}</b><div class="small muted">${esc(u.email)}</div>
-    <span class="badge tone-${role.tone} mt-1"><i class="fa-solid ${role.icon}"></i> ${role.label}</span></div><hr>
-    <button data-m="password"><i class="fa-solid fa-key"></i> Changer mon mot de passe</button>
+    <a href="#/profil" class="flex" style="padding:.6rem .75rem;gap:.7rem">${avatar(displayName(u), userPic(u))}<span><b>${esc(displayName(u))}</b>${u.username ? `<span class="small muted" style="display:block">@${esc(u.username)}</span>` : ''}<span class="small muted" style="display:block">${esc(u.email)}</span></span></a>
+    <div style="padding:0 .75rem .5rem"><span class="badge tone-${role.tone}"><i class="fa-solid ${role.icon}"></i> ${role.label}</span></div><hr>
+    <a href="#/profil"><i class="fa-solid fa-circle-user"></i> Mon profil</a>
+    <a href="#/profil?tab=apparence"><i class="fa-solid fa-image"></i> Photo & avatar</a>
+    <a href="#/profil?tab=securite"><i class="fa-solid fa-key"></i> Email & mot de passe</a>
     <a href="#/parametres"><i class="fa-solid fa-gear"></i> Paramètres</a>
     <a href="#/tv"><i class="fa-solid fa-tv"></i> Mode Smart TV</a>
     <button data-m="install" class="${window.__deferredInstall ? '' : 'hidden'}"><i class="fa-solid fa-download"></i> Installer l'application</button>
@@ -243,9 +260,15 @@ function userMenu(anchor) {
     .addEventListener('click', e => {
       const m = e.target.closest('[data-m]')?.dataset.m;
       if (m === 'logout') logout();
-      if (m === 'password') import('./pages/utilisateurs.js').then(x => x.changeOwnPassword());
       if (m === 'install') promptInstall();
     });
+}
+
+/** Met à jour l'avatar et le nom de l'en-tête après une modification du profil */
+export function refreshUserChip() {
+  const u = store.user; if (!u) return;
+  const a = document.getElementById('chip-avatar'); if (a) a.innerHTML = avatar(displayName(u), userPic(u));
+  const n = document.getElementById('chip-name'); if (n) n.textContent = displayName(u);
 }
 
 function quickMenu(anchor) {

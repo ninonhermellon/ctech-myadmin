@@ -65,6 +65,14 @@ class LocalBackend {
   async setPassword(id, password) { return this.update('profiles', id, { password }); }
   async deleteUser(id) { return this.remove('profiles', id); }
   async updateOwnPassword(id, password) { return this.update('profiles', id, { password }); }
+  async usernameAvailable(id, username) {
+    return !this.db.profiles.some(p => p.id !== id && (p.username || '').toLowerCase() === username.toLowerCase());
+  }
+  async updateOwnEmail(id, email) {
+    if (this.db.profiles.some(p => p.id !== id && p.email.toLowerCase() === email.toLowerCase())) throw new Error('Cet email est déjà utilisé par un autre compte.');
+    await this.update('profiles', id, { email });
+    return { pending: false };
+  }
   async uploadPhoto(_path, dataUrl) { return dataUrl; }
 }
 
@@ -133,6 +141,17 @@ class SupabaseBackend {
   async updateOwnPassword(_id, password) {
     const { error } = await this.sb.auth.updateUser({ password });
     if (error) throw new Error(error.message);
+  }
+  async usernameAvailable(_id, username) {
+    const { data, error } = await this.sb.rpc('username_available', { u: username });
+    if (error) throw new Error(error.message);
+    return data === true;
+  }
+  async updateOwnEmail(_id, email) {
+    // Supabase envoie un lien de confirmation ; le profil est synchronisé après validation
+    const { error } = await this.sb.auth.updateUser({ email }, { emailRedirectTo: location.origin + location.pathname });
+    if (error) throw new Error(/already/i.test(error.message) ? 'Cet email est déjà utilisé par un autre compte.' : error.message);
+    return { pending: true };
   }
   async uploadPhoto(path, dataUrl) {
     const blob = await (await fetch(dataUrl)).blob();
@@ -221,6 +240,17 @@ export const store = {
   async createUser(p) { const r = await backend.createUser(p); cache.delete('profiles'); emit('profiles'); this.log('création', 'profiles', p.nom_complet, p.site_id).catch(() => {}); return r; },
   async setPassword(id, pw) { return backend.setPassword(id, pw); },
   async updateOwnPassword(pw) { return backend.updateOwnPassword(this.user.id, pw); },
+  async usernameAvailable(username) { return backend.usernameAvailable(this.user.id, username); },
+  async updateOwnEmail(email) { const r = await backend.updateOwnEmail(this.user.id, email); cache.delete('profiles'); await this.refreshUser(); return r; },
+  /** Mise à jour de sa propre fiche (champs personnels uniquement) */
+  async updateOwnProfile(patch) {
+    const allowed = ['prenom', 'nom', 'nom_complet', 'username', 'telephone', 'adresse', 'photo', 'avatar'];
+    const clean = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
+    await backend.update('profiles', this.user.id, clean);
+    cache.delete('profiles'); emit('profiles');
+    await this.refreshUser();
+    return this.user;
+  },
   async deleteUser(id) { await backend.deleteUser(id); cache.delete('profiles'); emit('profiles'); },
   async uploadPhoto(path, dataUrl) { return backend.uploadPhoto(path, dataUrl); },
 

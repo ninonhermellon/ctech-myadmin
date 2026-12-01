@@ -21,8 +21,11 @@ extensible à d'autres sites et d'autres villes.
 | **Utilisateurs** | Comptes, rôles, site d'affectation, matrice d'autorisations par module (voir / créer / modifier / supprimer) |
 | **Diplômes** | Étudiants en fin de formation (moyenne, scolarité soldée), édition des CQP/DQP avec numérotation `CTECH/AAAA/0001`, impression du parchemin, suivi de remise |
 | **Paramètres** | Institut, sites (ouverture de nouveaux sites/villes), sessions, apparence (clair/sombre), sauvegarde JSON |
+| **Profil** | Prénom, nom, nom d'utilisateur (@unique), adresse, email (avec confirmation), téléphone, photo de profil (import ou appareil photo) ou avatar illustré (16 au choix), mot de passe |
 | **Déconnexion** | |
 | *Mode Smart TV* | `#/tv` : diaporama des cérémonies, chiffres clés, prochaines évaluations, bandeau d'annonce — pour l'écran de l'accueil |
+
+Le menu latéral est déplié par défaut ; le bouton ☰ le réduit à ses icônes (PC, tablette) ou ouvre le tiroir (téléphone). Le choix est mémorisé.
 
 ## Rôles
 

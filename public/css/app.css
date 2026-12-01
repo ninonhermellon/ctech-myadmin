@@ -590,16 +590,6 @@ p { margin: 0; }
   .grid-4 { grid-template-columns: repeat(2, minmax(0,1fr)); }
 }
 @media (max-width: 1199px) {
-  .app, .app.collapsed { grid-template-columns: var(--sidebar-w-collapsed) 1fr; }
-  .app .brand-text, .app .nav a span, .app .nav-section, .app .nav a .badge-count, .app .sidebar-card { display: none; }
-  .app .nav a { justify-content: center; padding: .8rem; }
-  .app .brand { justify-content: center; }
-  .app.drawer-open .sidebar { position: fixed; left: 0; width: var(--sidebar-w); box-shadow: var(--shadow-lg); background: var(--glass-strong); }
-  .app.drawer-open .brand-text, .app.drawer-open .nav a span, .app.drawer-open .nav-section, .app.drawer-open .sidebar-card { display: block; }
-  .app.drawer-open .nav a { justify-content: flex-start; padding: .7rem .8rem; }
-  .app.drawer-open .brand { justify-content: flex-start; }
-  .app.drawer-open .nav a .badge-count { display: inline-grid; }
-  .app.drawer-open .scrim { display: block; position: fixed; inset: 0; z-index: 35; background: rgba(15,23,42,.35); }
   .grid-3 { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .span-3 { grid-column: span 2; }
   .user-chip .meta { display: none; }
@@ -613,7 +603,12 @@ p { margin: 0; }
   html { font-size: 14.5px; }
   .app, .app.collapsed { grid-template-columns: 1fr; }
   .sidebar { position: fixed; left: 0; top: 0; width: var(--sidebar-w); transform: translateX(-105%); transition: transform .25s ease; background: var(--glass-strong); }
-  .app.drawer-open .sidebar { transform: none; }
+  .app.drawer-open .sidebar { transform: none; box-shadow: var(--shadow-lg); }
+  .app.drawer-open .scrim { display: block; position: fixed; inset: 0; z-index: 35; background: rgba(15,23,42,.35); }
+  /* sur téléphone, le tiroir affiche toujours le menu complet */
+  .app.collapsed .brand-text, .app.collapsed .nav a span, .app.collapsed .nav-section, .app.collapsed .sidebar-card { display: block; }
+  .app.collapsed .nav a { justify-content: flex-start; padding: .7rem .8rem; }
+  .app.collapsed .brand { justify-content: flex-start; }
   .topbar { padding: 0 1rem; gap: .5rem; }
   .topbar .search, .topbar .hide-sm { display: none; }
   .content { padding: 1rem 1rem 6.5rem; }
@@ -658,4 +653,23 @@ p { margin: 0; }
 
 /* Badge de mode masqué quand la barre latérale est réduite */
 .app.collapsed .sidebar-foot > .badge { display: none; }
-@media (max-width: 1199px) { .app:not(.drawer-open) .sidebar-foot > .badge { display: none; } }
+
+/* ---------- Profil ---------- */
+.avatar.xl { width: 7rem; height: 7rem; font-size: 2.2rem; }
+.profile-grid { grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr); align-items: start; }
+.profile-card { padding: 0 0 1.25rem; overflow: hidden; }
+.profile-card > .list { padding: 0 1.25rem; gap: .55rem; }
+.profile-cover { height: 6.5rem; background: linear-gradient(120deg, var(--primary) 0%, #2a63c4 55%, var(--accent) 130%); }
+.profile-id { text-align: center; margin-top: -3.75rem; padding: 0 1.25rem; }
+.profile-id h2 { font-size: 1.3rem; margin-top: .6rem; }
+.profile-pic { position: relative; width: 7rem; margin: 0 auto; }
+.profile-pic .avatar { border: 4px solid var(--surface); box-shadow: var(--shadow); }
+.profile-pic-edit { position: absolute; right: -.1rem; bottom: .2rem; background: var(--accent); color: #fff; border: 3px solid var(--surface); }
+.profile-pic-edit:hover { background: var(--accent-600); color: #fff; }
+.avatar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr)); gap: .75rem; }
+.avatar-opt { border: 3px solid transparent; border-radius: 50%; padding: 0; background: none; cursor: pointer; aspect-ratio: 1; display: grid; place-items: center; transition: transform .12s, border-color .15s; }
+.avatar-opt img, .avatar-opt .avatar { width: 100%; height: 100%; border-radius: 50%; }
+.avatar-opt .avatar { font-size: 1.3rem; }
+.avatar-opt:hover { transform: scale(1.06); }
+.avatar-opt.on { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
+@media (max-width: 1023px) { .profile-grid { grid-template-columns: 1fr; } }

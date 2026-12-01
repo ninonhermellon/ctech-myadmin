@@ -59,7 +59,17 @@ export function buildSeed() {
     { id: 'u-admin-pnr1', email: 'chef.pnr1@ctech.cg', password: 'demo1234', nom_complet: 'Christelle Tchicaya', telephone: '+242 05 557 58 32', role: 'admin', site_id: 'site-pnr-1', fonction: 'Superviseur', actif: true },
     { id: 'u-std-och', email: 'secretariat.och@ctech.cg', password: 'demo1234', nom_complet: 'Divine Loubaki', telephone: '+242 06 222 33 44', role: 'standard', site_id: 'site-bzv-och', fonction: 'Secrétaire', actif: true, permissions: perm() },
     { id: 'u-std-pnr1', email: 'caisse.pnr1@ctech.cg', password: 'demo1234', nom_complet: 'Gloire Makosso', telephone: '+242 05 333 44 55', role: 'standard', site_id: 'site-pnr-1', fonction: 'Caissier', actif: true, permissions: { dashboard: 'r', encaissements: 'rcu', decaissements: 'rc', solde: 'r', inscriptions: 'r' } },
-  ].map(p => ({ ...p, created_at: now }));
+  ].map(p => {
+    const extra = {
+      'u-super': { prenom: 'Directeur', nom: 'GÉNÉRAL', username: 'dg', adresse: 'Brazzaville', avatar: 'av-16' },
+      'u-admin-och': { prenom: 'Ornella', nom: 'MASSAMBA', username: 'ornella.massamba', adresse: 'OCH, Brazzaville', avatar: 'av-8' },
+      'u-admin-ptp': { prenom: 'Hervé', nom: 'NKOUNKOU', username: 'herve.nkounkou', adresse: 'Poto-Poto, Brazzaville', avatar: 'av-14' },
+      'u-admin-pnr1': { prenom: 'Christelle', nom: 'TCHICAYA', username: 'christelle.tchicaya', adresse: 'Tié-Tié, Pointe-Noire', avatar: 'av-10' },
+      'u-std-och': { prenom: 'Divine', nom: 'LOUBAKI', username: 'divine.loubaki', adresse: 'Moungali, Brazzaville', avatar: 'av-2' },
+      'u-std-pnr1': { prenom: 'Gloire', nom: 'MAKOSSO', username: 'gloire.makosso', adresse: 'Loandjili, Pointe-Noire', avatar: 'av-5' },
+    }[p.id] || {};
+    return { ...p, ...extra, created_at: now };
+  });
 
   // Étudiants
   const fees = f => { const s = db.secteurs.find(x => x.id === f.secteur_id); return { ins: s.frais_inscription, men: s.mensualite }; };

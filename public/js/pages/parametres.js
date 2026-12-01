@@ -1,8 +1,9 @@
 import { store } from '../data/store.js';
 import { can, me, isSuper, isAdmin, ROLES } from '../auth.js';
 import { esc, formData, fdate, iso, addMonths } from '../utils.js';
-import { toast, formModal, confirmDialog, badge, empty } from '../ui.js';
-import { rerenderShell } from '../app.js';
+import { toast, formModal, confirmDialog, badge, empty, avatar } from '../ui.js';
+import { userPic, displayName } from '../avatars.js';
+import { rerenderShell, sidebarCollapsed, setSidebarCollapsed } from '../app.js';
 import { ENV } from '../config.js';
 
 export async function render({ el, app, query }) {
@@ -120,16 +121,15 @@ export async function render({ el, app, query }) {
     const opts = [['light', 'fa-sun', 'Clair'], ['dark', 'fa-moon', 'Sombre'], ['auto', 'fa-circle-half-stroke', 'Automatique']];
     box.innerHTML = `<div class="stack" style="max-width:44rem">
       <div><h4 class="mb-1">Thème</h4><div class="grid grid-3">${opts.map(([k, i, l]) => `<label class="list-item" style="cursor:pointer"><input type="radio" name="theme" value="${k}" ${cur === k ? 'checked' : ''} style="accent-color:var(--primary)"><i class="fa-solid ${i}"></i><b class="small">${l}</b></label>`).join('')}</div></div>
-      <div><h4 class="mb-1">Navigation</h4><label class="list-item"><label class="switch"><input type="checkbox" id="collapse" ${localStorage.getItem('ctech.collapsed') === '1' ? 'checked' : ''}><span></span></label><span class="grow"><b>Menu latéral réduit</b><span>Affiche uniquement les icônes sur grand écran</span></span></label></div>
+      <div><h4 class="mb-1">Navigation</h4><label class="list-item"><label class="switch"><input type="checkbox" id="collapse" ${sidebarCollapsed() ? 'checked' : ''}><span></span></label><span class="grow"><b>Menu latéral réduit</b><span>N'affiche que les icônes (le bouton ☰ bascule à tout moment)</span></span></label></div>
       <div><h4 class="mb-1">Smart TV & affichage public</h4><a class="list-item" href="#/tv"><span class="kpi-icon tone-accent"><i class="fa-solid fa-tv"></i></span><span class="grow"><b>Lancer le mode affichage</b><span>Plein écran : chiffres clés, photos de cérémonie, annonces. Navigable à la télécommande.</span></span><i class="fa-solid fa-chevron-right muted"></i></a></div>
-      <div><h4 class="mb-1">Mon compte</h4><div class="list-item">${badge(ROLES[me().role].label, ROLES[me().role].tone)}<span class="grow"><b>${esc(me().nom_complet)}</b><span>${esc(me().email)}</span></span><button class="btn btn-sm btn-ghost" id="pw"><i class="fa-solid fa-key"></i> Mot de passe</button></div></div></div>`;
+      <div><h4 class="mb-1">Mon compte</h4><a class="list-item" href="#/profil">${avatar(displayName(me()), userPic(me()))}<span class="grow"><b>${esc(displayName(me()))}</b><span>${esc(me().email)}</span></span>${badge(ROLES[me().role].label, ROLES[me().role].tone)}<span class="btn btn-sm btn-ghost"><i class="fa-solid fa-circle-user"></i> Modifier mon profil</span></a></div></div>`;
     box.querySelectorAll('[name=theme]').forEach(r => r.onchange = () => {
       localStorage.setItem('ctech.theme', r.value);
       const t = r.value === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : r.value;
       document.documentElement.setAttribute('data-theme', t);
     });
-    box.querySelector('#collapse').onchange = e => { localStorage.setItem('ctech.collapsed', e.target.checked ? '1' : '0'); document.querySelector('.app')?.classList.toggle('collapsed', e.target.checked); };
-    box.querySelector('#pw').onclick = () => import('./utilisateurs.js').then(m => m.changeOwnPassword());
+    box.querySelector('#collapse').onchange = e => setSidebarCollapsed(e.target.checked);
   }
 
   async function donnees() {

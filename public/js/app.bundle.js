@@ -407,7 +407,17 @@
       { id: "u-admin-pnr1", email: "chef.pnr1@ctech.cg", password: "demo1234", nom_complet: "Christelle Tchicaya", telephone: "+242 05 557 58 32", role: "admin", site_id: "site-pnr-1", fonction: "Superviseur", actif: true },
       { id: "u-std-och", email: "secretariat.och@ctech.cg", password: "demo1234", nom_complet: "Divine Loubaki", telephone: "+242 06 222 33 44", role: "standard", site_id: "site-bzv-och", fonction: "Secr\xE9taire", actif: true, permissions: perm() },
       { id: "u-std-pnr1", email: "caisse.pnr1@ctech.cg", password: "demo1234", nom_complet: "Gloire Makosso", telephone: "+242 05 333 44 55", role: "standard", site_id: "site-pnr-1", fonction: "Caissier", actif: true, permissions: { dashboard: "r", encaissements: "rcu", decaissements: "rc", solde: "r", inscriptions: "r" } }
-    ].map((p) => ({ ...p, created_at: now }));
+    ].map((p) => {
+      const extra2 = {
+        "u-super": { prenom: "Directeur", nom: "G\xC9N\xC9RAL", username: "dg", adresse: "Brazzaville", avatar: "av-16" },
+        "u-admin-och": { prenom: "Ornella", nom: "MASSAMBA", username: "ornella.massamba", adresse: "OCH, Brazzaville", avatar: "av-8" },
+        "u-admin-ptp": { prenom: "Herv\xE9", nom: "NKOUNKOU", username: "herve.nkounkou", adresse: "Poto-Poto, Brazzaville", avatar: "av-14" },
+        "u-admin-pnr1": { prenom: "Christelle", nom: "TCHICAYA", username: "christelle.tchicaya", adresse: "Ti\xE9-Ti\xE9, Pointe-Noire", avatar: "av-10" },
+        "u-std-och": { prenom: "Divine", nom: "LOUBAKI", username: "divine.loubaki", adresse: "Moungali, Brazzaville", avatar: "av-2" },
+        "u-std-pnr1": { prenom: "Gloire", nom: "MAKOSSO", username: "gloire.makosso", adresse: "Loandjili, Pointe-Noire", avatar: "av-5" }
+      }[p.id] || {};
+      return { ...p, ...extra2, created_at: now };
+    });
     const fees = (f) => {
       const s = db.secteurs.find((x) => x.id === f.secteur_id);
       return { ins: s.frais_inscription, men: s.mensualite };
@@ -796,6 +806,14 @@
         async updateOwnPassword(id, password) {
           return this.update("profiles", id, { password });
         }
+        async usernameAvailable(id, username) {
+          return !this.db.profiles.some((p) => p.id !== id && (p.username || "").toLowerCase() === username.toLowerCase());
+        }
+        async updateOwnEmail(id, email) {
+          if (this.db.profiles.some((p) => p.id !== id && p.email.toLowerCase() === email.toLowerCase())) throw new Error("Cet email est d\xE9j\xE0 utilis\xE9 par un autre compte.");
+          await this.update("profiles", id, { email });
+          return { pending: false };
+        }
         async uploadPhoto(_path, dataUrl) {
           return dataUrl;
         }
@@ -884,6 +902,16 @@
         async updateOwnPassword(_id, password) {
           const { error } = await this.sb.auth.updateUser({ password });
           if (error) throw new Error(error.message);
+        }
+        async usernameAvailable(_id, username) {
+          const { data, error } = await this.sb.rpc("username_available", { u: username });
+          if (error) throw new Error(error.message);
+          return data === true;
+        }
+        async updateOwnEmail(_id, email) {
+          const { error } = await this.sb.auth.updateUser({ email }, { emailRedirectTo: location.origin + location.pathname });
+          if (error) throw new Error(/already/i.test(error.message) ? "Cet email est d\xE9j\xE0 utilis\xE9 par un autre compte." : error.message);
+          return { pending: true };
         }
         async uploadPhoto(path, dataUrl) {
           const blob = await (await fetch(dataUrl)).blob();
@@ -1017,6 +1045,25 @@
         },
         async updateOwnPassword(pw) {
           return backend.updateOwnPassword(this.user.id, pw);
+        },
+        async usernameAvailable(username) {
+          return backend.usernameAvailable(this.user.id, username);
+        },
+        async updateOwnEmail(email) {
+          const r = await backend.updateOwnEmail(this.user.id, email);
+          cache.delete("profiles");
+          await this.refreshUser();
+          return r;
+        },
+        /** Mise à jour de sa propre fiche (champs personnels uniquement) */
+        async updateOwnProfile(patch) {
+          const allowed = ["prenom", "nom", "nom_complet", "username", "telephone", "adresse", "photo", "avatar"];
+          const clean = Object.fromEntries(Object.entries(patch).filter(([k2]) => allowed.includes(k2)));
+          await backend.update("profiles", this.user.id, clean);
+          cache.delete("profiles");
+          emit("profiles");
+          await this.refreshUser();
+          return this.user;
         },
         async deleteUser(id) {
           await backend.deleteUser(id);
@@ -1228,6 +1275,106 @@
       init_utils();
       openCount = 0;
       badge = (label, tone = "primary", plain = false) => `<span class="badge tone-${tone} ${plain ? "plain" : ""}">${esc(label)}</span>`;
+    }
+  });
+
+  // public/js/avatars.js
+  function hair(style, c) {
+    switch (style) {
+      case "afro":
+        return `<circle cx="50" cy="38" r="26" fill="${c}"/><circle cx="30" cy="44" r="12" fill="${c}"/><circle cx="70" cy="44" r="12" fill="${c}"/>`;
+      case "braids":
+        return `<path d="M24 44c0-18 11-28 26-28s26 10 26 28v4H24z" fill="${c}"/><path d="M27 46v36M33 48v36M67 48v36M73 46v36" stroke="${c}" stroke-width="5" stroke-linecap="round"/>`;
+      case "short":
+        return `<path d="M27 46c-1-19 10-28 23-28s25 8 23 28c-3-9-10-13-23-13s-20 4-23 13z" fill="${c}"/>`;
+      case "fade":
+        return `<path d="M29 42c0-14 9-22 21-22s21 8 21 22c-5-6-12-8-21-8s-16 2-21 8z" fill="${c}"/>`;
+      case "bun":
+        return `<circle cx="50" cy="15" r="10" fill="${c}"/><path d="M26 46c0-17 10-27 24-27s24 10 24 27c-4-9-12-14-24-14s-20 5-24 14z" fill="${c}"/>`;
+      case "long":
+        return `<path d="M23 50c0-22 11-33 27-33s27 11 27 33v32H66V50H34v32H23z" fill="${c}"/>`;
+      case "headwrap":
+        return `<path d="M24 44c0-18 11-29 26-29s26 11 26 29c-6-4-15-6-26-6s-20 2-26 6z" fill="${c}"/><circle cx="64" cy="18" r="9" fill="${c}"/><path d="M28 40h44" stroke="rgba(255,255,255,.35)" stroke-width="3"/>`;
+      case "cap":
+        return `<path d="M27 40c0-14 10-22 23-22s23 8 23 22z" fill="${c === "#1b1210" ? "#f47a20" : c}"/><path d="M50 38h30c2 0 2 4 0 4H50z" fill="#c2410c"/><path d="M29 44c2-3 5-4 7-4" stroke="#1b1210" stroke-width="3"/>`;
+      case "grad":
+        return `<path d="M50 10 84 22 50 34 16 22z" fill="#0f172a"/><rect x="34" y="24" width="32" height="10" fill="#0f172a"/><path d="M78 24v14" stroke="#f47a20" stroke-width="2.5"/><circle cx="78" cy="40" r="3" fill="#f47a20"/>`;
+      default:
+        return "";
+    }
+  }
+  function extra(acc) {
+    switch (acc) {
+      case "glasses":
+        return `<g fill="none" stroke="#0f172a" stroke-width="2.2"><circle cx="41" cy="49" r="6"/><circle cx="59" cy="49" r="6"/><path d="M47 49h6"/></g>`;
+      case "earrings":
+        return `<circle cx="27" cy="58" r="3" fill="#fbbf24"/><circle cx="73" cy="58" r="3" fill="#fbbf24"/>`;
+      case "beard":
+        return `<path d="M34 56c2 12 8 17 16 17s14-5 16-17c-4 5-9 7-16 7s-12-2-16-7z" fill="#120d0b"/>`;
+      default:
+        return "";
+    }
+  }
+  function svg([b1, b2, skin, style, hairC, shirt, acc], id) {
+    const s = SKIN[skin];
+    const neckline = style === "grad" ? `<path d="M36 80 50 100 64 80" fill="none" stroke="#f47a20" stroke-width="7"/>` : `<path d="M40 79c3 6 7 8 10 8s7-2 10-8" fill="${s}"/>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs><linearGradient id="g${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${b1}"/><stop offset="1" stop-color="${b2}"/></linearGradient></defs>
+<rect width="100" height="100" fill="url(#g${id})"/>
+${style === "long" || style === "braids" ? hair(style, hairC) : ""}
+<path d="M14 100c2-17 17-26 36-26s34 9 36 26z" fill="${shirt}"/>
+${neckline}
+<rect x="43" y="62" width="14" height="14" rx="6" fill="${s}"/>
+<ellipse cx="50" cy="50" rx="21" ry="23" fill="${s}"/>
+<circle cx="28.5" cy="52" r="4" fill="${s}"/><circle cx="71.5" cy="52" r="4" fill="${s}"/>
+${style === "long" || style === "braids" ? `<path d="M27 46c0-17 10-27 23-27s23 10 23 27c-5-8-13-12-23-12s-18 4-23 12z" fill="${hairC}"/>` : hair(style, hairC)}
+<circle cx="42" cy="50" r="2.4" fill="#0f172a"/><circle cx="58" cy="50" r="2.4" fill="#0f172a"/>
+<path d="M43 61c4 4 10 4 14 0" fill="none" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round"/>
+${extra(acc)}
+</svg>`;
+  }
+  function avatarURL(key) {
+    const i = Number(String(key || "").replace("av-", "")) - 1;
+    if (!(i >= 0 && i < DEF.length)) return null;
+    return CACHE[key] || (CACHE[key] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg(DEF[i], i).replace(/\n/g, "")));
+  }
+  function userPic(u) {
+    if (!u) return null;
+    if (u.avatar && u.avatar.startsWith("av-")) return avatarURL(u.avatar);
+    if (u.avatar === "initiales") return null;
+    return u.photo || null;
+  }
+  function displayName(u) {
+    if (!u) return "";
+    const full = [u.prenom, u.nom].filter(Boolean).join(" ").trim();
+    return full || u.nom_complet || u.email || "";
+  }
+  var SKIN, DEF, CACHE, AVATAR_KEYS;
+  var init_avatars = __esm({
+    "public/js/avatars.js"() {
+      SKIN = ["#5b3a29", "#7a4a2f", "#8d5a3b", "#a8714a", "#c68e5e", "#e0ac7e"];
+      DEF = [
+        // [fond1, fond2, peau, coiffure, cheveux, tenue, accessoire]
+        ["#1e4fa1", "#4f86e0", 1, "afro", "#1b1210", "#f47a20", ""],
+        ["#f47a20", "#ffb27a", 0, "braids", "#14100e", "#1e4fa1", ""],
+        ["#7c3aed", "#b794f6", 2, "short", "#1b1210", "#0f172a", "glasses"],
+        ["#0891b2", "#67d6ea", 1, "bun", "#21160f", "#e5484d", "earrings"],
+        ["#16a34a", "#6fd99a", 3, "fade", "#120d0b", "#f8fafc", ""],
+        ["#e5484d", "#ff9a9e", 0, "headwrap", "#f47a20", "#1e4fa1", ""],
+        ["#0f172a", "#334155", 2, "cap", "#1b1210", "#f47a20", ""],
+        ["#d99a06", "#fcd34d", 1, "long", "#1b1210", "#7c3aed", "earrings"],
+        ["#1e4fa1", "#93c5fd", 4, "short", "#3b2414", "#16a34a", ""],
+        ["#db2777", "#f9a8d4", 2, "afro", "#2b1a12", "#0f172a", "earrings"],
+        ["#475569", "#94a3b8", 0, "bald", "#000", "#1e4fa1", "beard"],
+        ["#0891b2", "#a5f3fc", 3, "braids", "#21160f", "#f47a20", "glasses"],
+        ["#16a34a", "#bbf7d0", 5, "long", "#5b3a1e", "#e5484d", ""],
+        ["#7c3aed", "#ddd6fe", 1, "fade", "#120d0b", "#d99a06", "beard"],
+        ["#f47a20", "#fed7aa", 2, "headwrap", "#16a34a", "#f8fafc", "earrings"],
+        ["#1e4fa1", "#f47a20", 0, "grad", "#1b1210", "#1e4fa1", ""]
+        // tenue de diplômé·e C-Tech
+      ];
+      CACHE = {};
+      AVATAR_KEYS = DEF.map((_, i) => `av-${i + 1}`);
     }
   });
 
@@ -3392,7 +3539,7 @@
       if (state.role) users = users.filter((u) => u.role === state.role);
       if (state.q) {
         const q = normalize(state.q);
-        users = users.filter((u) => normalize(`${u.nom_complet} ${u.email} ${u.fonction}`).includes(q));
+        users = users.filter((u) => normalize(`${u.nom_complet} ${u.username || ""} ${u.email} ${u.fonction}`).includes(q));
       }
       const order = { super_admin: 0, admin: 1, standard: 2 };
       users.sort((a, b) => order[a.role] - order[b.role] || a.nom_complet.localeCompare(b.nom_complet));
@@ -3412,7 +3559,7 @@
         const r = ROLES[u.role];
         const manage = canManageUser(u) && u.id !== me().id;
         return `<tr>
-            <td class="cell-main"><div class="person">${avatar(u.nom_complet, u.photo)}<span><b>${esc(u.nom_complet)} ${u.id === me().id ? '<span class="tag">vous</span>' : ""}</b><span>${esc(u.email)}${u.fonction ? " \xB7 " + esc(u.fonction) : ""}</span></span></div></td>
+            <td class="cell-main"><div class="person">${avatar(displayName(u), userPic(u))}<span><b>${esc(displayName(u))} ${u.id === me().id ? '<span class="tag">vous</span>' : ""}</b><span>${u.username ? "@" + esc(u.username) + " \xB7 " : ""}${esc(u.email)}${u.fonction ? " \xB7 " + esc(u.fonction) : ""}</span></span></div></td>
             <td data-label="R\xF4le">${badge(r.label, r.tone)}</td>
             <td data-label="Site" class="nowrap">${u.role === "super_admin" ? '<span class="muted">Tous les sites</span>' : esc(siteName(u.site_id))}</td>
             <td data-label="Acc\xE8s" class="small">${u.role === "standard" ? permSummary(u.permissions) : u.role === "admin" ? "Tous modules (son site)" : "Acc\xE8s total"}</td>
@@ -3528,7 +3675,12 @@
           if (!isNew) {
             for (const [k2, acts] of Object.entries(u.permissions || {})) for (const a of acts) if (!can(k2, a) && !(perms[k2] || "").includes(a)) perms[k2] = (perms[k2] || "") + a;
           }
-          v.permissions = v.role === "standard" ? perms : null;
+          v.permissions = v.role === "standard" ? perms : {};
+          if (isNew || v.nom_complet !== u.nom_complet) {
+            const parts = v.nom_complet.trim().split(/\s+/);
+            v.prenom = parts.shift() || null;
+            v.nom = parts.join(" ") || null;
+          }
           if (isNew) {
             v.email = v.email.toLowerCase();
             await store.createUser(v);
@@ -3577,6 +3729,7 @@
       init_auth();
       init_utils();
       init_ui();
+      init_avatars();
     }
   });
 
@@ -3897,19 +4050,15 @@
       const opts = [["light", "fa-sun", "Clair"], ["dark", "fa-moon", "Sombre"], ["auto", "fa-circle-half-stroke", "Automatique"]];
       box.innerHTML = `<div class="stack" style="max-width:44rem">
       <div><h4 class="mb-1">Th\xE8me</h4><div class="grid grid-3">${opts.map(([k2, i, l]) => `<label class="list-item" style="cursor:pointer"><input type="radio" name="theme" value="${k2}" ${cur === k2 ? "checked" : ""} style="accent-color:var(--primary)"><i class="fa-solid ${i}"></i><b class="small">${l}</b></label>`).join("")}</div></div>
-      <div><h4 class="mb-1">Navigation</h4><label class="list-item"><label class="switch"><input type="checkbox" id="collapse" ${localStorage.getItem("ctech.collapsed") === "1" ? "checked" : ""}><span></span></label><span class="grow"><b>Menu lat\xE9ral r\xE9duit</b><span>Affiche uniquement les ic\xF4nes sur grand \xE9cran</span></span></label></div>
+      <div><h4 class="mb-1">Navigation</h4><label class="list-item"><label class="switch"><input type="checkbox" id="collapse" ${sidebarCollapsed() ? "checked" : ""}><span></span></label><span class="grow"><b>Menu lat\xE9ral r\xE9duit</b><span>N'affiche que les ic\xF4nes (le bouton \u2630 bascule \xE0 tout moment)</span></span></label></div>
       <div><h4 class="mb-1">Smart TV & affichage public</h4><a class="list-item" href="#/tv"><span class="kpi-icon tone-accent"><i class="fa-solid fa-tv"></i></span><span class="grow"><b>Lancer le mode affichage</b><span>Plein \xE9cran : chiffres cl\xE9s, photos de c\xE9r\xE9monie, annonces. Navigable \xE0 la t\xE9l\xE9commande.</span></span><i class="fa-solid fa-chevron-right muted"></i></a></div>
-      <div><h4 class="mb-1">Mon compte</h4><div class="list-item">${badge(ROLES[me().role].label, ROLES[me().role].tone)}<span class="grow"><b>${esc(me().nom_complet)}</b><span>${esc(me().email)}</span></span><button class="btn btn-sm btn-ghost" id="pw"><i class="fa-solid fa-key"></i> Mot de passe</button></div></div></div>`;
+      <div><h4 class="mb-1">Mon compte</h4><a class="list-item" href="#/profil">${avatar(displayName(me()), userPic(me()))}<span class="grow"><b>${esc(displayName(me()))}</b><span>${esc(me().email)}</span></span>${badge(ROLES[me().role].label, ROLES[me().role].tone)}<span class="btn btn-sm btn-ghost"><i class="fa-solid fa-circle-user"></i> Modifier mon profil</span></a></div></div>`;
       box.querySelectorAll("[name=theme]").forEach((r) => r.onchange = () => {
         localStorage.setItem("ctech.theme", r.value);
         const t = r.value === "auto" ? matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" : r.value;
         document.documentElement.setAttribute("data-theme", t);
       });
-      box.querySelector("#collapse").onchange = (e) => {
-        localStorage.setItem("ctech.collapsed", e.target.checked ? "1" : "0");
-        document.querySelector(".app")?.classList.toggle("collapsed", e.target.checked);
-      };
-      box.querySelector("#pw").onclick = () => Promise.resolve().then(() => (init_utilisateurs(), utilisateurs_exports)).then((m) => m.changeOwnPassword());
+      box.querySelector("#collapse").onchange = (e) => setSidebarCollapsed(e.target.checked);
     }
     async function donnees() {
       box.innerHTML = `<div class="stack" style="max-width:48rem">
@@ -3961,6 +4110,7 @@
       init_auth();
       init_utils();
       init_ui();
+      init_avatars();
       init_app();
       init_config();
     }
@@ -4054,12 +4204,284 @@
     }
   });
 
+  // public/js/pages/profil.js
+  var profil_exports = {};
+  __export(profil_exports, {
+    render: () => render13
+  });
+  async function render13({ el, app: app2, query }) {
+    let tab = ["infos", "apparence", "securite"].includes(query.tab) ? query.tab : "infos";
+    const u = () => store.user;
+    let draft = { photo: u().photo || null, avatar: u().avatar || (u().photo ? "photo" : null) };
+    function splitName(p) {
+      if (p.prenom || p.nom) return [p.prenom || "", p.nom || ""];
+      const parts = (p.nom_complet || "").trim().split(/\s+/);
+      return [parts.shift() || "", parts.join(" ")];
+    }
+    function header() {
+      const p = u();
+      const r = ROLES[p.role];
+      const site = app2.sites.find((s) => s.id === p.site_id);
+      return `<div class="card profile-card">
+      <div class="profile-cover"></div>
+      <div class="profile-id">
+        <div class="profile-pic">${avatar(displayName(p), userPic(p), "xl")}
+          <button class="icon-btn sm profile-pic-edit" data-goto="apparence" aria-label="Changer la photo ou l'avatar" title="Changer la photo ou l'avatar"><i class="fa-solid fa-camera"></i></button></div>
+        <h2>${esc(displayName(p))}</h2>
+        <p class="muted">${p.username ? "@" + esc(p.username) : `<span class="small">Aucun nom d'utilisateur</span>`}</p>
+        <div class="flex mt-1" style="justify-content:center;flex-wrap:wrap;gap:.4rem">${badge(r.label, r.tone)}${p.fonction ? `<span class="tag">${esc(p.fonction)}</span>` : ""}</div>
+      </div>
+      <div class="list mt-2">
+        <div class="flex small"><i class="fa-regular fa-envelope muted" style="width:1.2rem"></i><span class="truncate">${esc(p.email)}</span></div>
+        <div class="flex small"><i class="fa-solid fa-phone muted" style="width:1.2rem"></i><span>${esc(p.telephone || "\u2014")}</span></div>
+        <div class="flex small"><i class="fa-solid fa-location-dot muted" style="width:1.2rem"></i><span>${esc(p.adresse || "\u2014")}</span></div>
+        <div class="flex small"><i class="fa-solid fa-building muted" style="width:1.2rem"></i><span>${p.role === "super_admin" ? "Tous les sites" : esc(site ? `${site.nom} \u2014 ${site.ville}` : "\u2014")}</span></div>
+        <div class="flex small"><i class="fa-regular fa-calendar muted" style="width:1.2rem"></i><span>Membre depuis ${fdate(p.created_at, { month: "long", year: "numeric" })}</span></div>
+      </div>
+    </div>`;
+    }
+    function infosTab() {
+      const p = u();
+      const [prenom, nom] = splitName(p);
+      return `<form id="f-infos" class="stack" novalidate>
+      <div class="form-section"><h4>Identit\xE9</h4><div class="form-grid">
+        <div class="field"><label for="p-prenom">Pr\xE9nom *</label><input class="input" id="p-prenom" name="prenom" required maxlength="60" value="${esc(prenom)}" autocomplete="given-name"></div>
+        <div class="field"><label for="p-nom">Nom *</label><input class="input" id="p-nom" name="nom" required maxlength="60" value="${esc(nom)}" autocomplete="family-name"></div>
+        <div class="field full"><label for="p-user">Nom d'utilisateur</label>
+          <div style="position:relative"><span style="position:absolute;left:1rem;top:50%;transform:translateY(-50%);color:var(--muted);font-weight:600">@</span>
+          <input class="input" id="p-user" name="username" maxlength="30" value="${esc(p.username || "")}" autocomplete="username" placeholder="prenom.nom" style="padding-left:2rem" spellcheck="false" autocapitalize="off"></div>
+          <span class="hint" id="user-hint">3 \xE0 30 caract\xE8res : lettres minuscules, chiffres, point, tiret ou tiret bas. Unique dans tout l'institut.</span></div>
+      </div></div>
+      <div class="form-section"><h4>Coordonn\xE9es</h4><div class="form-grid">
+        <div class="field"><label for="p-tel">T\xE9l\xE9phone</label><input class="input" id="p-tel" name="telephone" type="tel" maxlength="30" value="${esc(p.telephone || "")}" autocomplete="tel" placeholder="+242 06 000 00 00"></div>
+        <div class="field"><label>Email</label><div class="flex"><input class="input" value="${esc(p.email)}" readonly aria-label="Email actuel"><button type="button" class="btn btn-ghost btn-sm" data-goto="securite">Modifier</button></div></div>
+        <div class="field full"><label for="p-adr">Adresse</label><textarea class="textarea" id="p-adr" name="adresse" maxlength="250" rows="2" placeholder="Quartier, rue, ville" autocomplete="street-address">${esc(p.adresse || "")}</textarea></div>
+      </div></div>
+      <div class="flex" style="justify-content:flex-end"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-check"></i> Enregistrer</button></div>
+    </form>`;
+    }
+    function apparenceTab() {
+      const current2 = userPic({ ...u(), ...draft });
+      return `<div class="stack">
+      <div class="form-section"><h4>Aper\xE7u</h4>
+        <div class="flex flex-wrap" style="gap:1.25rem">${avatar(displayName(u()), current2, "xl")}
+          <div class="grow"><b>${esc(displayName(u()))}</b><p class="small muted">${draft.avatar && draft.avatar.startsWith("av-") ? "Avatar illustr\xE9" : draft.avatar === "initiales" || !current2 ? "Initiales" : "Photo de profil"}</p></div></div></div>
+      <div class="form-section"><h4>Photo de profil</h4>
+        <div class="flex flex-wrap">
+          <label class="btn btn-soft" style="cursor:pointer"><i class="fa-solid fa-upload"></i> Importer une photo<input type="file" accept="image/*" id="ph-file" hidden></label>
+          <label class="btn btn-ghost" style="cursor:pointer"><i class="fa-solid fa-camera"></i> Prendre une photo<input type="file" accept="image/*" capture="user" id="ph-cam" hidden></label>
+          ${draft.photo ? `<button type="button" class="btn ${draft.avatar === "photo" || !draft.avatar && draft.photo ? "btn-dark" : "btn-ghost"}" data-use="photo"><i class="fa-solid fa-image"></i> Utiliser ma photo</button>
+          <button type="button" class="btn btn-ghost" data-rm-photo><i class="fa-regular fa-trash-can c-danger"></i> Supprimer la photo</button>` : ""}
+        </div><p class="hint small muted mt-1">JPG ou PNG. L'image est recadr\xE9e et compress\xE9e automatiquement.</p></div>
+      <div class="form-section"><h4>Avatars</h4>
+        <div class="avatar-grid" role="radiogroup" aria-label="Choisir un avatar">
+          <button type="button" class="avatar-opt ${draft.avatar === "initiales" || !draft.avatar && !draft.photo ? "on" : ""}" data-use="initiales" role="radio" aria-checked="${draft.avatar === "initiales"}" title="Initiales">${avatar(displayName(u()), null, "lg")}</button>
+          ${AVATAR_KEYS.map((k2) => `<button type="button" class="avatar-opt ${draft.avatar === k2 ? "on" : ""}" data-use="${k2}" role="radio" aria-checked="${draft.avatar === k2}" aria-label="Avatar ${k2.slice(3)}"><img src="${avatarURL(k2)}" alt=""></button>`).join("")}
+        </div></div>
+      <div class="flex" style="justify-content:flex-end"><button class="btn btn-ghost" data-reset type="button">Annuler</button><button class="btn btn-primary" data-save-pic type="button"><i class="fa-solid fa-check"></i> Enregistrer</button></div>
+    </div>`;
+    }
+    function securiteTab() {
+      const p = u();
+      const perms = p.role === "standard" ? MODULES.filter((m) => p.permissions?.[m.key]) : [];
+      return `<div class="stack">
+      <form id="f-email" class="form-section" novalidate><h4>Adresse email</h4>
+        <p class="small muted mb-2">C'est votre identifiant de connexion.${store.mode === "supabase" ? " Un lien de confirmation sera envoy\xE9 \xE0 la nouvelle adresse : le changement prend effet apr\xE8s validation." : ""}</p>
+        <div class="form-grid"><div class="field"><label for="e-new">Nouvel email *</label><input class="input" id="e-new" name="email" type="email" required autocomplete="email" placeholder="${esc(p.email)}"></div>
+        <div class="field" style="justify-content:flex-end"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-envelope"></i> Changer l'email</button></div></div></form>
+      <form id="f-pw" class="form-section" novalidate><h4>Mot de passe</h4><div class="form-grid">
+        <div class="field"><label for="pw1">Nouveau mot de passe *</label><input class="input" id="pw1" name="p1" type="password" required minlength="8" autocomplete="new-password"></div>
+        <div class="field"><label for="pw2">Confirmer *</label><input class="input" id="pw2" name="p2" type="password" required minlength="8" autocomplete="new-password"></div>
+        <div class="full"><div class="progress"><span id="pw-meter" style="width:0"></span></div><span class="hint small muted" id="pw-hint">8 caract\xE8res minimum. M\xE9langez majuscules, chiffres et symboles.</span></div>
+        </div><div class="flex mt-2" style="justify-content:flex-end"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-key"></i> Mettre \xE0 jour</button></div></form>
+      <div class="form-section"><h4>Mes acc\xE8s</h4>
+        <p class="small">${esc(ROLES[p.role].label)} \u2014 ${esc(ROLES[p.role].desc)}.</p>
+        ${p.role === "standard" ? perms.length ? `<div class="flex flex-wrap mt-1" style="gap:.35rem">${perms.map((m) => `<span class="tag" title="${[...p.permissions[m.key]].map((a) => ACTIONS[a]).join(", ")}">${esc(m.label)} \xB7 ${esc(p.permissions[m.key].toUpperCase())}</span>`).join("")}</div>` : '<p class="small muted">Aucun module autoris\xE9.</p>' : ""}
+        <p class="tiny muted mt-1">Seul un administrateur peut modifier votre r\xF4le, votre site et vos autorisations.</p></div>
+    </div>`;
+    }
+    function draw() {
+      el.innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Mon compte</p><h1>Profil</h1></div></div>
+      <div class="grid profile-grid">
+        <div>${header()}</div>
+        <div class="card solid">
+          <div class="tabs" role="tablist">${[["infos", "fa-id-card", "Informations"], ["apparence", "fa-image", "Photo & avatar"], ["securite", "fa-shield-halved", "S\xE9curit\xE9"]].map(([k2, i, l]) => `<button role="tab" aria-selected="${tab === k2}" data-tab="${k2}" class="${tab === k2 ? "active" : ""}"><i class="fa-solid ${i}"></i> ${l}</button>`).join("")}</div>
+          <div id="tab">${tab === "infos" ? infosTab() : tab === "apparence" ? apparenceTab() : securiteTab()}</div>
+        </div>
+      </div>`;
+      bind();
+    }
+    const go = (t) => {
+      tab = t;
+      history.replaceState(null, "", `#/profil?tab=${t}`);
+      draw();
+    };
+    function bind() {
+      el.querySelectorAll("[data-tab],[data-goto]").forEach((b) => b.onclick = () => go(b.dataset.tab || b.dataset.goto));
+      const fi = el.querySelector("#f-infos");
+      if (fi) {
+        const uIn = fi.querySelector("#p-user"), hint = fi.querySelector("#user-hint");
+        uIn.addEventListener("input", () => {
+          const v = uIn.value = uIn.value.toLowerCase().replace(/\s+/g, ".").normalize("NFD").replace(/[̀-ͯ]/g, "");
+          const ok = !v || USERNAME_RE.test(v);
+          uIn.setCustomValidity(ok ? "" : "Format invalide");
+          hint.classList.toggle("c-danger", !ok);
+        });
+        fi.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          if (!fi.reportValidity()) return;
+          const btn = fi.querySelector("[type=submit]");
+          btn.disabled = true;
+          try {
+            const prenom = fi.prenom.value.trim(), nom = fi.nom.value.trim().toUpperCase();
+            const username = fi.username.value.trim() || null;
+            if (username && username !== (u().username || "") && !await store.usernameAvailable(username)) {
+              uIn.setCustomValidity("Ce nom d'utilisateur est d\xE9j\xE0 pris");
+              fi.reportValidity();
+              uIn.setCustomValidity("");
+              throw new Error(`Le nom d'utilisateur \xAB ${username} \xBB est d\xE9j\xE0 pris.`);
+            }
+            await store.updateOwnProfile({
+              prenom,
+              nom,
+              nom_complet: `${prenom} ${nom}`.trim(),
+              username,
+              telephone: fi.telephone.value.trim() || null,
+              adresse: fi.adresse.value.trim() || null
+            });
+            store.log("modification", "profiles", "Profil mis \xE0 jour").catch(() => {
+            });
+            refreshUserChip();
+            toast("Profil mis \xE0 jour");
+            draw();
+          } catch (err) {
+            toast(friendly(err), "error", 5e3);
+            btn.disabled = false;
+          }
+        });
+      }
+      const onFile = async (e) => {
+        const f = e.target.files[0];
+        if (!f) return;
+        if (!f.type.startsWith("image/")) return toast("Choisissez une image", "error");
+        try {
+          draft.photo = await readFileAsDataURL(f, 512);
+          draft.avatar = "photo";
+          draw();
+        } catch {
+          toast("Impossible de lire cette image", "error");
+        }
+      };
+      el.querySelector("#ph-file")?.addEventListener("change", onFile);
+      el.querySelector("#ph-cam")?.addEventListener("change", onFile);
+      el.querySelectorAll("[data-use]").forEach((b) => b.onclick = () => {
+        draft.avatar = b.dataset.use;
+        draw();
+      });
+      el.querySelector("[data-rm-photo]")?.addEventListener("click", async () => {
+        if (!await confirmDialog({ title: "Supprimer la photo ?", message: "Vos initiales ou votre avatar seront affich\xE9s \xE0 la place.", confirmLabel: "Supprimer" })) return;
+        draft.photo = null;
+        if (draft.avatar === "photo") draft.avatar = "initiales";
+        draw();
+      });
+      el.querySelector("[data-reset]")?.addEventListener("click", () => {
+        draft = { photo: u().photo || null, avatar: u().avatar || (u().photo ? "photo" : null) };
+        draw();
+      });
+      el.querySelector("[data-save-pic]")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Enregistrement\u2026';
+        try {
+          let photo = draft.photo;
+          if (photo && photo.startsWith("data:")) photo = await store.uploadPhoto(`profils/${u().id}.jpg`, photo);
+          await store.updateOwnProfile({ photo, avatar: draft.avatar || (photo ? "photo" : "initiales") });
+          draft = { photo: u().photo || null, avatar: u().avatar };
+          refreshUserChip();
+          toast("Photo de profil mise \xE0 jour");
+          draw();
+        } catch (err) {
+          toast(friendly(err), "error", 5e3);
+          btn.disabled = false;
+        }
+      });
+      el.querySelector("#f-email")?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const f = e.currentTarget;
+        if (!f.reportValidity()) return;
+        const email = f.email.value.trim().toLowerCase();
+        if (email === u().email.toLowerCase()) return toast("C'est d\xE9j\xE0 votre adresse actuelle", "info");
+        if (!await confirmDialog({ title: "Changer d'adresse email ?", message: `Votre identifiant de connexion deviendra <b>${esc(email)}</b>.`, confirmLabel: "Confirmer", tone: "primary", icon: "fa-envelope" })) return;
+        try {
+          const r = await store.updateOwnEmail(email);
+          refreshUserChip();
+          toast(r.pending ? `Lien de confirmation envoy\xE9 \xE0 ${email}. Le changement sera effectif apr\xE8s validation.` : "Adresse email modifi\xE9e", "success", 7e3);
+          f.reset();
+          if (!r.pending) draw();
+        } catch (err) {
+          toast(friendly(err), "error", 6e3);
+        }
+      });
+      const pw = el.querySelector("#f-pw");
+      if (pw) {
+        pw.p1.addEventListener("input", () => {
+          const v = pw.p1.value;
+          let sc = 0;
+          if (v.length >= 8) sc++;
+          if (v.length >= 12) sc++;
+          if (/[A-Z]/.test(v) && /[a-z]/.test(v)) sc++;
+          if (/\d/.test(v)) sc++;
+          if (/[^\w]/.test(v)) sc++;
+          const m = pw.querySelector("#pw-meter");
+          m.style.width = sc / 5 * 100 + "%";
+          m.style.background = sc < 2 ? "var(--danger)" : sc < 4 ? "var(--warning)" : "var(--success)";
+          pw.querySelector("#pw-hint").textContent = ["Trop court", "Faible", "Moyen", "Correct", "Fort", "Tr\xE8s fort"][sc];
+        });
+        pw.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          if (!pw.reportValidity()) return;
+          if (pw.p1.value !== pw.p2.value) return toast("Les mots de passe ne correspondent pas", "error");
+          try {
+            await store.updateOwnPassword(pw.p1.value);
+            toast("Mot de passe modifi\xE9");
+            pw.reset();
+            pw.querySelector("#pw-meter").style.width = "0";
+          } catch (err) {
+            toast(friendly(err), "error", 5e3);
+          }
+        });
+      }
+    }
+    draw();
+  }
+  function friendly(err) {
+    const m = String(err?.message || err);
+    if (/profiles_username_key|duplicate key/i.test(m)) return "Ce nom d'utilisateur est d\xE9j\xE0 pris.";
+    if (/username_format/i.test(m)) return "Nom d'utilisateur invalide (3 \xE0 30 caract\xE8res : a-z, 0-9, . _ -).";
+    if (/same.*password|should be different/i.test(m)) return "Le nouveau mot de passe doit \xEAtre diff\xE9rent de l'ancien.";
+    if (/weak|at least/i.test(m)) return "Mot de passe trop faible : 8 caract\xE8res minimum, avec chiffres et lettres.";
+    return m;
+  }
+  var USERNAME_RE;
+  var init_profil = __esm({
+    "public/js/pages/profil.js"() {
+      init_store();
+      init_auth();
+      init_utils();
+      init_ui();
+      init_avatars();
+      init_app();
+      USERNAME_RE = /^[a-z0-9._-]{3,30}$/;
+    }
+  });
+
   // public/js/pages/login.js
   var login_exports = {};
   __export(login_exports, {
-    render: () => render13
+    render: () => render14
   });
-  async function render13({ el }) {
+  async function render14({ el }) {
     document.title = "Connexion \xB7 C-Tech MyAdmin";
     const demo = store.mode === "demo";
     el.innerHTML = `
@@ -4200,7 +4622,7 @@
       document.querySelector(".app")?.remove();
       return;
     }
-    if (key !== "parametres" && !can(key, "r")) {
+    if (!["parametres", "profil"].includes(key) && !can(key, "r")) {
       toast("Acc\xE8s non autoris\xE9 \xE0 ce module", "error");
       location.replace(firstAllowed());
       return;
@@ -4225,6 +4647,7 @@
     document.querySelectorAll("[data-route]").forEach((a) => a.classList.toggle("active", a.dataset.route === key));
     const item = NAV.find((n) => n.route === key);
     if (item) document.title = `${item.label} \xB7 C-Tech MyAdmin`;
+    if (key === "profil") document.title = "Profil \xB7 C-Tech MyAdmin";
   }
   async function renderShell(root) {
     const u = store.user;
@@ -4250,7 +4673,7 @@
     }).join("")}
       </select>` : `<span class="badge tone-primary hide-sm"><i class="fa-solid fa-location-dot"></i> ${esc(mySite?.nom || "")} \xB7 ${esc(mySite?.ville || "")}</span>`;
     root.innerHTML = `
-  <div class="app ${localStorage.getItem("ctech.collapsed") === "1" ? "collapsed" : ""}">
+  <div class="app ${sidebarCollapsed() ? "collapsed" : ""}">
     <aside class="sidebar" aria-label="Navigation principale">
       <a class="brand" href="#/tableau-de-bord">
         <img src="assets/img/logo.png" alt="Logo C-Tech MyAdmin" width="44" height="44">
@@ -4258,6 +4681,7 @@
       </a>
       <nav class="nav">${navHtml}
         <div class="nav-section">Session</div>
+        <a href="#/profil" data-route="profil" title="Profil"><i class="fa-solid fa-circle-user"></i><span>Profil</span></a>
         <a href="#" data-action="logout" title="D\xE9connexion"><i class="fa-solid fa-right-from-bracket"></i><span>D\xE9connexion</span></a>
       </nav>
       <div class="sidebar-foot">
@@ -4269,7 +4693,7 @@
     <div class="scrim" data-action="close-drawer"></div>
     <div class="main">
       <header class="topbar">
-        <button class="icon-btn" data-action="toggle-sidebar" aria-label="Menu"><i class="fa-solid fa-bars"></i></button>
+        <button class="icon-btn" data-action="toggle-sidebar" aria-label="Afficher ou r\xE9duire le menu" title="Afficher / r\xE9duire le menu" aria-expanded="${!sidebarCollapsed()}"><i class="fa-solid fa-bars"></i></button>
         <div class="search">
           <i class="fa-solid fa-magnifying-glass"></i>
           <input class="input" id="global-search" type="search" placeholder="Rechercher un \xE9tudiant, un matricule\u2026" autocomplete="off" aria-label="Recherche globale">
@@ -4280,8 +4704,8 @@
           <button class="icon-btn" data-action="theme" title="Th\xE8me clair / sombre" aria-label="Changer de th\xE8me"><i class="fa-solid fa-circle-half-stroke"></i></button>
           <button class="icon-btn" data-action="notifs" aria-label="Activit\xE9 r\xE9cente"><i class="fa-regular fa-bell"></i><span class="dot hidden" id="notif-dot"></span></button>
           <button class="user-chip" data-action="user" aria-label="Mon compte">
-            ${avatar(u.nom_complet, u.photo)}
-            <span class="meta"><b>${esc(u.nom_complet)}</b><span>${esc(u.fonction || role.label)}</span></span>
+            <span id="chip-avatar">${avatar(displayName(u), userPic(u))}</span>
+            <span class="meta"><b id="chip-name">${esc(displayName(u))}</b><span>${esc(u.fonction || role.label)}</span></span>
             <i class="fa-solid fa-chevron-down small muted hide-sm"></i>
           </button>
         </div>
@@ -4308,11 +4732,8 @@
       const act = a.dataset.action;
       if (["logout", "quick", "toggle-sidebar"].includes(act)) e.preventDefault();
       if (act === "toggle-sidebar") {
-        if (innerWidth < 1200) appEl.classList.toggle("drawer-open");
-        else {
-          appEl.classList.toggle("collapsed");
-          localStorage.setItem("ctech.collapsed", appEl.classList.contains("collapsed") ? "1" : "0");
-        }
+        if (innerWidth < 768) appEl.classList.toggle("drawer-open");
+        else setSidebarCollapsed(!appEl.classList.contains("collapsed"));
       }
       if (act === "close-drawer") appEl.classList.remove("drawer-open");
       if (act === "theme") toggleTheme();
@@ -4327,6 +4748,22 @@
     });
     setupGlobalSearch(root.querySelector("#global-search"));
     checkNotifDot();
+  }
+  function sidebarCollapsed() {
+    try {
+      return localStorage.getItem("ctech.sidebar") === "collapsed";
+    } catch {
+      return false;
+    }
+  }
+  function setSidebarCollapsed(v) {
+    try {
+      localStorage.setItem("ctech.sidebar", v ? "collapsed" : "expanded");
+    } catch {
+    }
+    document.querySelector(".app")?.classList.toggle("collapsed", v);
+    const b = document.querySelector("[data-action=toggle-sidebar]");
+    if (b) b.setAttribute("aria-expanded", String(!v));
   }
   function toggleTheme() {
     const cur = document.documentElement.getAttribute("data-theme");
@@ -4349,18 +4786,27 @@
     const u = me();
     const role = ROLES[u.role];
     dropdown(anchor, `
-    <div style="padding:.6rem .75rem"><b>${esc(u.nom_complet)}</b><div class="small muted">${esc(u.email)}</div>
-    <span class="badge tone-${role.tone} mt-1"><i class="fa-solid ${role.icon}"></i> ${role.label}</span></div><hr>
-    <button data-m="password"><i class="fa-solid fa-key"></i> Changer mon mot de passe</button>
+    <a href="#/profil" class="flex" style="padding:.6rem .75rem;gap:.7rem">${avatar(displayName(u), userPic(u))}<span><b>${esc(displayName(u))}</b>${u.username ? `<span class="small muted" style="display:block">@${esc(u.username)}</span>` : ""}<span class="small muted" style="display:block">${esc(u.email)}</span></span></a>
+    <div style="padding:0 .75rem .5rem"><span class="badge tone-${role.tone}"><i class="fa-solid ${role.icon}"></i> ${role.label}</span></div><hr>
+    <a href="#/profil"><i class="fa-solid fa-circle-user"></i> Mon profil</a>
+    <a href="#/profil?tab=apparence"><i class="fa-solid fa-image"></i> Photo & avatar</a>
+    <a href="#/profil?tab=securite"><i class="fa-solid fa-key"></i> Email & mot de passe</a>
     <a href="#/parametres"><i class="fa-solid fa-gear"></i> Param\xE8tres</a>
     <a href="#/tv"><i class="fa-solid fa-tv"></i> Mode Smart TV</a>
     <button data-m="install" class="${window.__deferredInstall ? "" : "hidden"}"><i class="fa-solid fa-download"></i> Installer l'application</button>
     <hr><button data-m="logout" style="color:var(--danger)"><i class="fa-solid fa-right-from-bracket"></i> D\xE9connexion</button>`).addEventListener("click", (e) => {
       const m = e.target.closest("[data-m]")?.dataset.m;
       if (m === "logout") logout();
-      if (m === "password") Promise.resolve().then(() => (init_utilisateurs(), utilisateurs_exports)).then((x) => x.changeOwnPassword());
       if (m === "install") promptInstall();
     });
+  }
+  function refreshUserChip() {
+    const u = store.user;
+    if (!u) return;
+    const a = document.getElementById("chip-avatar");
+    if (a) a.innerHTML = avatar(displayName(u), userPic(u));
+    const n = document.getElementById("chip-name");
+    if (n) n.textContent = displayName(u);
   }
   function quickMenu(anchor) {
     const items = [
@@ -4448,6 +4894,7 @@
       init_auth();
       init_utils();
       init_ui();
+      init_avatars();
       PAGES = {
         dashboard: () => Promise.resolve().then(() => (init_dashboard(), dashboard_exports)),
         inscriptions: () => Promise.resolve().then(() => (init_inscriptions(), inscriptions_exports)),
@@ -4461,6 +4908,7 @@
         diplomes: () => Promise.resolve().then(() => (init_diplomes(), diplomes_exports)),
         parametres: () => Promise.resolve().then(() => (init_parametres(), parametres_exports)),
         tv: () => Promise.resolve().then(() => (init_tv(), tv_exports)),
+        profil: () => Promise.resolve().then(() => (init_profil(), profil_exports)),
         login: () => Promise.resolve().then(() => (init_login(), login_exports))
       };
       NAV = [
@@ -4493,6 +4941,7 @@
         ["#/diplomes", "diplomes"],
         ["#/parametres", "parametres"],
         ["#/tv", "tv"],
+        ["#/profil", "profil"],
         ["#/connexion", "login"]
       ];
       app = {

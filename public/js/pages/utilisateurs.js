@@ -2,6 +2,7 @@ import { store } from '../data/store.js';
 import { can, me, isSuper, ROLES, MODULES, ACTIONS, canManageUser, assignableRoles, DEFAULT_STANDARD_PERMS } from '../auth.js';
 import { esc, formData, options, normalize, ago } from '../utils.js';
 import { toast, formModal, confirmDialog, avatar, badge, empty } from '../ui.js';
+import { userPic, displayName } from '../avatars.js';
 
 export async function render({ el, app }) {
   const state = { q: '', role: '' };
@@ -12,7 +13,7 @@ export async function render({ el, app }) {
     const [all, activity] = await store.many('profiles', 'activity');
     let users = app.site ? all.filter(u => u.site_id === app.site || u.role === 'super_admin') : all;
     if (state.role) users = users.filter(u => u.role === state.role);
-    if (state.q) { const q = normalize(state.q); users = users.filter(u => normalize(`${u.nom_complet} ${u.email} ${u.fonction}`).includes(q)); }
+    if (state.q) { const q = normalize(state.q); users = users.filter(u => normalize(`${u.nom_complet} ${u.username || ''} ${u.email} ${u.fonction}`).includes(q)); }
     const order = { super_admin: 0, admin: 1, standard: 2 };
     users.sort((a, b) => order[a.role] - order[b.role] || a.nom_complet.localeCompare(b.nom_complet));
     const lastSeen = id => activity.filter(a => a.user_id === id && a.action === 'connexion').sort((a, b) => b.created_at.localeCompare(a.created_at))[0]?.created_at;
@@ -29,7 +30,7 @@ export async function render({ el, app }) {
           <select class="select" id="f-role"><option value="">Tous les rôles</option>${Object.entries(ROLES).map(([k, r]) => `<option value="${k}" ${state.role === k ? 'selected' : ''}>${r.label}</option>`).join('')}</select></div>
         ${users.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Utilisateur</th><th>Rôle</th><th>Site</th><th>Accès</th><th>Dernière connexion</th><th>Statut</th><th></th></tr></thead><tbody>
           ${users.map(u => { const r = ROLES[u.role]; const manage = canManageUser(u) && u.id !== me().id; return `<tr>
-            <td class="cell-main"><div class="person">${avatar(u.nom_complet, u.photo)}<span><b>${esc(u.nom_complet)} ${u.id === me().id ? '<span class="tag">vous</span>' : ''}</b><span>${esc(u.email)}${u.fonction ? ' · ' + esc(u.fonction) : ''}</span></span></div></td>
+            <td class="cell-main"><div class="person">${avatar(displayName(u), userPic(u))}<span><b>${esc(displayName(u))} ${u.id === me().id ? '<span class="tag">vous</span>' : ''}</b><span>${u.username ? '@' + esc(u.username) + ' · ' : ''}${esc(u.email)}${u.fonction ? ' · ' + esc(u.fonction) : ''}</span></span></div></td>
             <td data-label="Rôle">${badge(r.label, r.tone)}</td>
             <td data-label="Site" class="nowrap">${u.role === 'super_admin' ? '<span class="muted">Tous les sites</span>' : esc(siteName(u.site_id))}</td>
             <td data-label="Accès" class="small">${u.role === 'standard' ? permSummary(u.permissions) : u.role === 'admin' ? 'Tous modules (son site)' : 'Accès total'}</td>
@@ -114,7 +115,8 @@ export async function render({ el, app }) {
         form.querySelectorAll('[data-perm]:checked').forEach(c => { perms[c.dataset.perm] = (perms[c.dataset.perm] || '') + c.dataset.act; });
         // conserver les droits existants que l'éditeur ne peut pas accorder
         if (!isNew) for (const [k, acts] of Object.entries(u.permissions || {})) for (const a of acts) if (!can(k, a) && !(perms[k] || '').includes(a)) perms[k] = (perms[k] || '') + a;
-        v.permissions = v.role === 'standard' ? perms : null;
+        v.permissions = v.role === 'standard' ? perms : {};
+        if (isNew || v.nom_complet !== u.nom_complet) { const parts = v.nom_complet.trim().split(/\s+/); v.prenom = parts.shift() || null; v.nom = parts.join(' ') || null; }
         if (isNew) {
           v.email = v.email.toLowerCase();
           await store.createUser(v); toast('Compte créé — communiquez l\'identifiant et le mot de passe à l\'utilisateur', 'success', 5000);
