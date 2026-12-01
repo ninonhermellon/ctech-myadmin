@@ -44,7 +44,7 @@
   });
 
   // public/js/data/catalog.js
-  var INSTITUT, SITES, SECTEURS, F, FILIERES, DIPLOMES, STATUTS_ETUDIANT, MODES_PAIEMENT, TYPES_ENCAISSEMENT, CATEGORIES_DEPENSE, TYPES_EVALUATION, MENTIONS;
+  var INSTITUT, SITES, SECTEURS, F, SIGLES, FILIERES, DIPLOMES, STATUTS_ETUDIANT, MODES_PAIEMENT, TYPES_ENCAISSEMENT, CATEGORIES_DEPENSE, TYPES_EVALUATION, MENTIONS;
   var init_catalog = __esm({
     "public/js/data/catalog.js"() {
       INSTITUT = {
@@ -55,13 +55,16 @@
         telephones: "+242 06 497 03 01 \xB7 05 079 57 58 \xB7 +242 05 557 58 32 \xB7 05 020 74 94",
         email: "contact@ctech.cg",
         devise: "FCFA",
-        directeur: "Directeur G\xE9n\xE9ral"
+        directeur: "Directeur G\xE9n\xE9ral",
+        ministere: "Minist\xE8re de l'Enseignement Technique et Professionnel",
+        facebook: "C-Tech",
+        note_emploi_temps: "Pour des raisons organisationnelles, cet emploi du temps peut \xEAtre modifi\xE9.\nL'acc\xE8s \xE0 la salle est interdit 30 minutes apr\xE8s le d\xE9but du cours."
       };
       SITES = [
-        { id: "site-bzv-och", code: "BZV-OCH", nom: "Site OCH", ville: "Brazzaville", adresse: "233 rue de la Lib\xE9ration OCH (entre la poissonnerie du rail et le commissariat de l'OCH)", telephone: "+242 06 497 03 01", actif: true },
-        { id: "site-bzv-ptp", code: "BZV-PTP", nom: "Site Poto-Poto", ville: "Brazzaville", adresse: "22 rue Likouala, Immeuble Dabo, en face de la BCH Rond-Point Poto-Poto", telephone: "+242 05 079 57 58", actif: true },
-        { id: "site-pnr-1", code: "PNR-1", nom: "Site Pointe-Noire 1", ville: "Pointe-Noire", adresse: "Adresse \xE0 compl\xE9ter", telephone: "+242 05 557 58 32", actif: true },
-        { id: "site-pnr-2", code: "PNR-2", nom: "Site Pointe-Noire 2", ville: "Pointe-Noire", adresse: "Adresse \xE0 compl\xE9ter", telephone: "+242 05 020 74 94", actif: true },
+        { id: "site-bzv-och", code: "BZV-OCH", nom: "Site OCH", ville: "Brazzaville", adresse: "233, Rue de la Lib\xE9ration, Quartier OCH Moungali III, entre l'\xE9cole Pilote et la Poissonnerie du Rail", telephone: "+242 06 497 03 01", actif: true },
+        { id: "site-bzv-ptp", code: "BZV-PTP", nom: "Site Poto-Poto", ville: "Brazzaville", adresse: "Immeuble Dabo, n\xB022 rue Likouala, R\xE9f. en face de la BCH Poto-Poto (c\xF4t\xE9 \xE0 c\xF4t\xE9 avec la Commune)", telephone: "+242 05 079 57 58", actif: true },
+        { id: "site-pnr-1", code: "PNR-1", nom: "Site Pointe-Noire 1", ville: "Pointe-Noire", adresse: "82, Av Nelson MANDELA, Quartier SOCOPRISE, entre le rond-point ILAMA et la station PUMA (Arr\xEAt OCI)", telephone: "+242 05 557 58 32", actif: true },
+        { id: "site-pnr-2", code: "PNR-2", nom: "Site Pointe-Noire 2", ville: "Pointe-Noire", adresse: "Av. Marien Ngouabi (bord-bord), Quartier OCH, entre les arr\xEAts de bus 2 palmiers et la pharmacie La Grande", telephone: "+242 05 020 74 94", actif: true },
         { id: "site-pnr-3", code: "PNR-3", nom: "Site Pointe-Noire 3", ville: "Pointe-Noire", adresse: "Adresse \xE0 compl\xE9ter", telephone: "+242 05 020 74 94", actif: true }
       ];
       SECTEURS = [
@@ -70,7 +73,28 @@
         { id: "sec-numerique", nom: "Secteur Num\xE9rique", icone: "fa-pen-nib", couleur: "#7c3aed", frais_inscription: 15e3, mensualite: 25e3, ordre: 3 },
         { id: "sec-genie-civil", nom: "Secteur G\xE9nie Civil", icone: "fa-helmet-safety", couleur: "#0891b2", frais_inscription: 15e3, mensualite: 25e3, ordre: 4 }
       ];
-      F = (id, secteur_id, nom, duree = 6) => ({ id, secteur_id, nom, duree_mois: duree, actif: true });
+      F = (id, secteur_id, nom, duree = 6) => ({ id, secteur_id, nom, sigle: SIGLES[id] || null, duree_mois: duree, actif: true });
+      SIGLES = {
+        "fil-assist-direction": "AD",
+        "fil-secretariat": "SB",
+        "fil-assist-rh": "ARH",
+        "fil-commerce-intl": "CIT",
+        "fil-gestion-compta": "GC",
+        "fil-caisse": "OGC",
+        "fil-logistique": "LGS",
+        "fil-pharmacie": "VP",
+        "fil-delegation-med": "DM",
+        "fil-reseaux-sys": "ARS",
+        "fil-bdd": "ABD",
+        "fil-maintenance": "MRI",
+        "fil-design": "DG",
+        "fil-dev-web": "DW",
+        "fil-video": "CMV",
+        "fil-architecture": "ARCH",
+        "fil-topographie": "TOPO",
+        "fil-geotechnique": "GEO",
+        "fil-structure": "STR"
+      };
       FILIERES = [
         F("fil-assist-direction", "sec-tertiaire", "Assistanat de Direction"),
         F("fil-assist-rh", "sec-tertiaire", "Assistanat des Ressources Humaines"),
@@ -397,8 +421,10 @@
       date_debut: iso(d),
       date_fin: iso(addMonths(d, 10)),
       statut: i === 0 ? "cloturee" : i === 3 ? "planifiee" : "en_cours",
-      created_at: now
+      created_at: now,
+      calendrier: sessionCalendar(d)
     }));
+    db.jours_feries = joursFeries(today.getFullYear() - 1, today.getFullYear() + 1);
     const perm = (site) => ({ ...DEFAULT_STANDARD_PERMS });
     db.profiles = [
       { id: "u-super", email: "dg@ctech.cg", password: "demo1234", nom_complet: "Directeur G\xE9n\xE9ral", telephone: "+242 06 497 03 01", role: "super_admin", site_id: null, fonction: "Directeur G\xE9n\xE9ral", actif: true },
@@ -590,21 +616,44 @@
           db.grades.push({ id: `gr-${gr++}`, evaluation_id: e.id, student_id: st.id, site_id, note: Math.min(20, Math.round((base + (r() - 0.4) * 4) * 4) / 4), appreciation: null, created_at: now });
         }
       }
-      if (ses.statut === "en_cours" && elapsed <= fil.duree_mois) {
-        const days = [1, 2, 3, 4, 5, 6].sort(() => r() - 0.5).slice(0, between(2, 3));
-        const morning = r() < 0.5;
-        for (const jour of days) {
+    }
+    const holidays = new Set(db.jours_feries.map((j) => j.date));
+    const grpDone = /* @__PURE__ */ new Set();
+    for (const [key] of Object.entries(groups)) {
+      const [site_id, filiere_id, session_id] = key.split("|");
+      const ses = db.sessions.find((s) => s.id === session_id);
+      if (ses.statut !== "en_cours") continue;
+      const fil = db.filieres.find((f) => f.id === filiere_id);
+      const ids = ["fil-assist-direction", "fil-secretariat"].includes(filiere_id) ? ["fil-assist-direction", "fil-secretariat"] : [filiere_id];
+      const gk = `${site_id}|${session_id}|${ids.join("+")}`;
+      if (grpDone.has(gk)) continue;
+      grpDone.add(gk);
+      const mods = MODULES_FIL[fil.secteur_id];
+      const slots = [1, 2, 3, 4, 5, 6].sort(() => r() - 0.5).slice(0, between(2, 4)).map((jour) => ({ jour, cr: pick(CRENEAUX), prof: pick(FORMATEURS), mod: between(0, mods.length - 1), salle: `Salle ${between(1, 6)}` }));
+      const start = new Date(Math.max(new Date(ses.date_debut), addMonths(today, -1)));
+      const end = new Date(Math.min(new Date(ses.calendrier.fin_cours || ses.date_fin), addMonths(today, 2)));
+      const mon0 = new Date(start);
+      mon0.setDate(mon0.getDate() - (mon0.getDay() + 6) % 7);
+      let week = 0;
+      for (let mon = new Date(mon0); mon <= end; mon.setDate(mon.getDate() + 7), week++) {
+        for (const sl of slots) {
+          const d = new Date(mon);
+          d.setDate(d.getDate() + sl.jour - 1);
+          const ds = iso(d);
+          if (d < start || d > end || holidays.has(ds) || inBreak(ses.calendrier, ds)) continue;
           db.schedules.push({
             id: `sch-${sc++}`,
             site_id,
-            filiere_id,
+            filiere_id: ids[0],
+            filiere_ids: ids,
             session_id,
-            jour,
-            heure_debut: morning ? "08:00" : "14:00",
-            heure_fin: morning ? "11:00" : "17:00",
-            module: pick(mods),
-            formateur: pick(FORMATEURS),
-            salle: `Salle ${between(1, 6)}`,
+            date: ds,
+            jour: sl.jour,
+            heure_debut: sl.cr[0],
+            heure_fin: sl.cr[1],
+            module: mods[(sl.mod + Math.floor(week / 2)) % mods.length],
+            formateur: sl.prof,
+            salle: sl.salle,
             created_at: now
           });
         }
@@ -678,7 +727,52 @@
     db.activity = [];
     return db;
   }
-  var PRENOMS_F, PRENOMS_H, NOMS, QUARTIERS, MODULES_FIL, FORMATEURS;
+  function shift(d, days) {
+    const x = new Date(d);
+    x.setDate(x.getDate() + days);
+    return x;
+  }
+  function sessionCalendar(start) {
+    const lancement = start, debut = shift(start, 1);
+    const p1fin = shift(start, 7 * 14 - 2);
+    const congeMi = [shift(p1fin, 2), shift(p1fin, 7)];
+    const evalMi = [shift(p1fin, 9), shift(p1fin, 14)];
+    const reprise = shift(p1fin, 16);
+    const finCours = shift(reprise, 7 * 11 - 2);
+    const congeFin = [shift(finCours, 2), shift(finCours, 7)];
+    const evalFin = [shift(finCours, 9), shift(finCours, 14)];
+    const expose = [shift(finCours, 16), shift(finCours, 21)];
+    const D = (x) => iso(x), R = (a) => a.map(iso);
+    return { lancement: D(lancement), debut_cours: D(debut), phase1_fin: D(p1fin), conge_mi: R(congeMi), eval_mi: R(evalMi), reprise: D(reprise), fin_cours: D(finCours), conge_fin: R(congeFin), eval_fin: R(evalFin), expose: R(expose), publication: D(shift(expose[1], 31)), ceremonie: null };
+  }
+  function inBreak(c, ds) {
+    return ["conge_mi", "eval_mi", "conge_fin", "eval_fin", "expose"].some((k2) => Array.isArray(c?.[k2]) && ds >= c[k2][0] && ds <= c[k2][1]);
+  }
+  function easter(y) {
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+    const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k2 = c % 4, l = (32 + 2 * e + 2 * i - h - k2) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+    return new Date(y, Math.floor((h + l - 7 * m + 114) / 31) - 1, (h + l - 7 * m + 114) % 31 + 1);
+  }
+  function joursFeries(from, to) {
+    const out = [];
+    for (let y = from; y <= to; y++) {
+      const e = easter(y);
+      [
+        [`${y}-01-01`, "Jour de l'an"],
+        [iso(shift(e, 1)), "Lundi de P\xE2ques"],
+        [`${y}-05-01`, "F\xEAte du Travail"],
+        [iso(shift(e, 39)), "Ascension"],
+        [iso(shift(e, 50)), "Lundi de Pentec\xF4te"],
+        [`${y}-06-10`, "F\xEAte de la R\xE9conciliation"],
+        [`${y}-08-15`, "F\xEAte de l'Ind\xE9pendance"],
+        [`${y}-11-01`, "Toussaint"],
+        [`${y}-11-28`, "F\xEAte de la R\xE9publique"],
+        [`${y}-12-25`, "No\xEBl"]
+      ].forEach(([date, libelle]) => out.push({ id: `jf-${date}`, date, libelle, type: "ferie", site_id: null }));
+    }
+    return out;
+  }
+  var PRENOMS_F, PRENOMS_H, NOMS, QUARTIERS, MODULES_FIL, FORMATEURS, CRENEAUX;
   var init_seed = __esm({
     "public/js/data/seed.js"() {
       init_catalog();
@@ -695,7 +789,8 @@
         "sec-numerique": ["Photoshop", "Illustrator", "HTML/CSS", "JavaScript", "Premiere Pro", "Prise de vue"],
         "sec-genie-civil": ["AutoCAD", "Dessin technique", "Topom\xE9trie", "R\xE9sistance des mat\xE9riaux", "M\xE9canique des sols", "B\xE9ton arm\xE9"]
       };
-      FORMATEURS = ["M. Okemba", "Mme Bouanga", "M. Ibara", "Mme Malonga", "M. Mpika", "Mme Tchicaya", "M. Ngoma", "Mme Itoua", "M. Poaty", "Mme Elenga", "M. Makosso", "Mme Kouka"];
+      FORMATEURS = ["M. BAKA", "Mme ABARAKA", "M. MOUANDA", "M. MABIALA", "M. BOUEYA", "M. NGOBOU", "Mme BILONGO", "M. YOKA", "M. OKIEROU", "M. MOUYOLOLO", "M. KAMGNA", "Mme ITOUA"];
+      CRENEAUX = [["08:00", "10:00"], ["08:00", "10:30"], ["08:00", "11:00"], ["09:00", "12:00"], ["10:00", "12:00"], ["10:00", "13:00"], ["10:30", "13:00"], ["12:00", "15:00"]];
     }
   });
 
@@ -716,9 +811,9 @@
       init_seed();
       init_utils();
       init_auth();
-      TABLES = ["settings", "sites", "secteurs", "filieres", "sessions", "profiles", "students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "activity"];
+      TABLES = ["settings", "sites", "secteurs", "filieres", "sessions", "profiles", "students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "activity", "jours_feries"];
       SCOPED = /* @__PURE__ */ new Set(["students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "activity"]);
-      LS_DB = "ctech.db.v3";
+      LS_DB = "ctech.db.v4";
       LS_SESSION = "ctech.session.v1";
       listeners = /* @__PURE__ */ new Set();
       cache = /* @__PURE__ */ new Map();
@@ -2734,7 +2829,7 @@ ${extra(acc)}
           const fe = feesFor(f, s);
           const custom = f.frais_inscription != null || f.mensualite != null;
           return `<li style="${f.actif === false ? "opacity:.5" : ""}">
-            <span class="grow"><b style="font-weight:600">${esc(f.nom)}</b><br><span class="tiny muted">${f.duree_mois} mois \xB7 ${f.duree_mois >= 10 ? "DQP" : "CQP"}${custom ? ` \xB7 ${num(fe.ins)} / ${num(fe.men)} FCFA` : ""}${f.actif === false ? " \xB7 inactive" : ""}</span></span>
+            <span class="grow"><b style="font-weight:600">${esc(f.nom)}</b>${f.sigle ? ` <span class="tag">${esc(f.sigle)}</span>` : ""}<br><span class="tiny muted">${f.duree_mois} mois \xB7 ${f.duree_mois >= 10 ? "DQP" : "CQP"}${custom ? ` \xB7 ${num(fe.ins)} / ${num(fe.men)} FCFA` : ""}${f.actif === false ? " \xB7 inactive" : ""}</span></span>
             <span class="tag">${count(f.id)} <i class="fa-solid fa-user-graduate" style="margin-left:.3rem"></i></span>
             ${can("filieres", "u") ? `<button class="icon-btn sm" data-efil="${f.id}" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ""}
             ${can("filieres", "d") ? `<button class="icon-btn sm" data-dfil="${f.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}</li>`;
@@ -2805,7 +2900,8 @@ ${extra(acc)}
       formModal({
         title: isNew ? "Nouvelle fili\xE8re" : `Modifier \u2014 ${esc(f.nom)}`,
         body: `<div class="form-grid">
-        <div class="field full"><label>Nom de la fili\xE8re *</label><input class="input" name="nom" required value="${esc(f.nom || "")}"></div>
+        <div class="field"><label>Nom de la fili\xE8re *</label><input class="input" name="nom" required value="${esc(f.nom || "")}"></div>
+        <div class="field"><label>Sigle</label><input class="input" name="sigle" maxlength="10" value="${esc(f.sigle || "")}" placeholder="Ex. AD, OGC, VP" style="text-transform:uppercase"><span class="hint">Utilis\xE9 dans les emplois du temps (\xAB AD &amp; SB \xBB)</span></div>
         <div class="field"><label>Secteur *</label><select class="select" name="secteur_id" required>${options(secteurs, f.secteur_id)}</select></div>
         <div class="field"><label>Dur\xE9e *</label><select class="select" name="duree_mois"><option value="6" ${f.duree_mois == 6 ? "selected" : ""}>6 mois \u2014 CQP</option><option value="10" ${f.duree_mois == 10 ? "selected" : ""}>10 mois \u2014 DQP</option></select></div>
         <div class="field"><label>Frais d'inscription sp\xE9cifiques</label><input class="input" type="number" min="0" name="frais_inscription" value="${f.frais_inscription ?? ""}" placeholder="Tarif du secteur"><span class="hint">Laisser vide pour appliquer le tarif du secteur</span></div>
@@ -2815,6 +2911,7 @@ ${extra(acc)}
         async onSubmit(form) {
           const v = formData(form);
           v.duree_mois = Number(v.duree_mois);
+          v.sigle = v.sigle ? v.sigle.toUpperCase() : null;
           if (isNew) await store.insert("filieres", v, `Fili\xE8re ${v.nom}`);
           else await store.update("filieres", f.id, v, `Fili\xE8re ${v.nom}`);
           toast("Fili\xE8re enregistr\xE9e");
@@ -2837,142 +2934,616 @@ ${extra(acc)}
     }
   });
 
+  // public/js/print.js
+  function docHeader(s = {}) {
+    const tel = (s.telephones || "").replace(/\s*·\s*/g, " / ");
+    return `<div class="od-head">
+    <img src="assets/img/logo.png" alt="" class="od-logo">
+    <div class="od-head-txt">
+      <div class="od-rep">R\xC9PUBLIQUE DU CONGO</div>
+      <div class="od-min">${esc((s.ministere || "Minist\xE8re de l'Enseignement Technique et Professionnel").toUpperCase())}</div>
+      <div class="od-inst"><span>I</span>NSTITUT <span>C</span>ONGO-<span>T</span>ECHNOLOGIE</div>
+      <div class="od-agr">AGR\xC9MENT D\xC9FINITIF ${esc(s.agrement || "N\xB0 0360/METP-CAB/DGAS/DEPETP")}</div>
+      <div class="od-contact">T\xE9l : ${esc(tel)}${s.facebook ? ` \u2013 Facebook : ${esc(s.facebook)}` : ""}</div>
+      ${s.email ? `<div class="od-contact">Mail : <u>${esc(s.email)}</u></div>` : ""}
+    </div>
+  </div><div class="od-rule"></div>`;
+  }
+  function docFooter(sites = []) {
+    const byCity = {};
+    sites.filter((s) => s.actif !== false && s.adresse && !/à compléter/i.test(s.adresse)).sort((a, b) => a.ville.localeCompare(b.ville) || a.code.localeCompare(b.code)).forEach((s) => {
+      var _a;
+      return (byCity[_a = s.ville] || (byCity[_a] = [])).push(s);
+    });
+    return `<div class="od-foot">${Object.entries(byCity).map(([v, list]) => list.map((s, i) => `<div>${i === 0 ? `<u>${esc(v)}</u> : ` : ""}<b>Site ${i + 1}</b> : ${esc(s.adresse)}</div>`).join("")).join("")}
+    <div><u>R\xE9publique du Congo</u></div></div>`;
+  }
+  function sessionTitle(nom = "") {
+    const rest = nom.replace(/^session\s+/i, "").trim();
+    if (!rest) return "SESSION";
+    const elide = /^[aeiouyàâéèêîôûh]/i.test(rest);
+    return `SESSION ${elide ? "D'" : "DE "}${rest}`.toUpperCase();
+  }
+  var init_print = __esm({
+    "public/js/print.js"() {
+      init_utils();
+    }
+  });
+
+  // public/js/calendar.js
+  function sessionPeriods(ses) {
+    const c = ses?.calendrier || {};
+    const out = [];
+    for (const f of CAL_FIELDS) {
+      if (f.kind !== "range" || !Array.isArray(c[f.key]) || !c[f.key][0]) continue;
+      out.push({ from: c[f.key][0], to: c[f.key][1] || c[f.key][0], label: f.label, tone: f.tone });
+    }
+    if (c.lancement) out.push({ from: c.lancement, to: c.lancement, label: "Lancement de la formation", tone: "evenement" });
+    return out;
+  }
+  function dayStatus(date, feries, periods, siteId) {
+    const f = feries.find((j) => j.date === date && (!j.site_id || j.site_id === siteId));
+    if (f) return { label: f.type === "ferie" ? `F\xE9ri\xE9
+${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenement" };
+    const p = periods.find((x) => date >= x.from && date <= x.to);
+    if (p) return { label: p.label, tone: p.tone, blocking: p.tone === "conge" };
+    return null;
+  }
+  function calendarHTML(ses, settings, sites) {
+    const c = ses.calendrier || {};
+    const colors = { conge: ["#c00000", "#fff"], eval: ["#00b050", "#000"], expose: ["#000", "#fff"] };
+    const row = (f, shade) => {
+      const v = c[f.key];
+      let val = rowValue(f, v);
+      if (f.key === "phase1_fin" && c.debut_cours && v) val = `Du ${d2(c.debut_cours)} au ${d2(v)}`;
+      if (f.key === "fin_cours" && v) val = `Le ${d2(v)}`;
+      const [bg, fg] = colors[f.tone] || [shade, "#000"];
+      const label = f.key === "phase1_fin" ? "D\xE9roulement des cours" : f.label;
+      return `<tr style="background:${bg};color:${fg}"><td style="padding:2.2mm 3mm;border:1px solid #fff">${esc(label)}</td><td style="padding:2.2mm 3mm;border:1px solid #fff">${esc(val || "\u2014")}</td></tr>`;
+    };
+    const p1 = CAL_FIELDS.filter((f) => f.phase === 1), p2 = CAL_FIELDS.filter((f) => f.phase === 2);
+    const extra2 = c.reprise && c.fin_cours ? `<tr style="background:#bfbfbf"><td style="padding:2.2mm 3mm;border:1px solid #fff">D\xE9roulement des cours</td><td style="padding:2.2mm 3mm;border:1px solid #fff">Du ${esc(d2(c.reprise))} au ${esc(d2(c.fin_cours))}</td></tr>` : "";
+    const phaseRows = (list, n) => list.map((f, i) => {
+      let html = row(f, i % 2 ? "#bfbfbf" : "#ddd9c4");
+      if (n === 2 && f.key === "reprise") html += extra2;
+      if (n === 2 && f.key === "fin_cours") html = html.replace(/background:[^;]+;color:[^"]+/, "background:#000;color:#fff");
+      return html;
+    });
+    const block = (n, list) => {
+      const rows = phaseRows(list, n);
+      const span = rows.length + (n === 2 && extra2 ? 1 : 0);
+      return rows.map((r, i) => i === 0 ? r.replace("<td", `<td rowspan="${span}" style="width:13mm;background:#002060;color:#fff;text-align:center;font-weight:800;font-size:13pt;border:1px solid #fff"><div style="writing-mode:vertical-rl;transform:rotate(180deg);margin:auto">${n}<sup>${n === 1 ? "\xE8re" : "\xE8me"}</sup> PHASE</div></td><td`) : r).join("");
+    };
+    return `<div class="od-page">
+    ${docHeader(settings)}
+    <div class="od-band" style="background:#002060;color:#fff;font-style:italic">CALENDRIER DE FORMATION PROFESSIONNELLE</div>
+    <table style="width:100%;border-collapse:collapse;margin:3mm 0 6mm;font-size:11pt">
+      <tr><td style="background:#7f7f7f;color:#fff;font-weight:700;padding:1.5mm 3mm;width:45mm">Session :</td><td style="background:#dce6f1;font-weight:700;padding:1.5mm 3mm">${esc(ses.nom.replace(/^Session\s+/i, ""))}</td></tr>
+      <tr><td style="background:#7f7f7f;color:#fff;font-weight:700;padding:1.5mm 3mm">P\xE9riode :</td><td style="background:#dce6f1;font-weight:700;padding:1.5mm 3mm">Du ${esc(d2(ses.date_debut))} au ${esc(d2(ses.date_fin || ses.date_debut))}</td></tr>
+    </table>
+    <table style="width:100%;border-collapse:collapse;font-size:10.5pt;border:2px solid #002060">
+      <tr style="background:#002060;color:#fff;font-weight:700;font-size:12pt"><td colspan="2" style="padding:4mm;text-align:center;border:1px solid #fff">Lancement de la formation</td><td style="padding:4mm;text-align:center;border:1px solid #fff">${esc(c.lancement ? `Le ${d2(c.lancement)}` : "\u2014")}</td></tr>
+      ${block(1, p1)}${block(2, p2)}
+      <tr style="background:#002060;color:#fff;font-weight:700"><td colspan="2" style="padding:4mm;border:1px solid #fff">C\xE9r\xE9monie de remise des certificats</td><td style="padding:4mm;text-align:center;border:1px solid #fff">${esc(c.ceremonie ? `Le ${d2(c.ceremonie)}` : "----------------------------------------")}</td></tr>
+    </table>
+    ${docFooter(sites)}
+  </div>`;
+  }
+  var CAL_FIELDS, PERIOD_TONES, d2, rowValue;
+  var init_calendar = __esm({
+    "public/js/calendar.js"() {
+      init_utils();
+      init_print();
+      CAL_FIELDS = [
+        { key: "lancement", label: "Lancement de la formation", kind: "date" },
+        { key: "debut_cours", label: "D\xE9but des cours", kind: "date", phase: 1 },
+        { key: "phase1_fin", label: "Fin du d\xE9roulement des cours (1\u02B3\u1D49 phase)", kind: "date", phase: 1 },
+        { key: "conge_mi", label: "Cong\xE9 de mi-parcours", kind: "range", phase: 1, tone: "conge" },
+        { key: "eval_mi", label: "\xC9valuation \xE0 mi-parcours", kind: "range", phase: 1, tone: "eval" },
+        { key: "reprise", label: "Reprise des cours", kind: "date", phase: 2 },
+        { key: "fin_cours", label: "Fin des cours", kind: "date", phase: 2 },
+        { key: "conge_fin", label: "Cong\xE9 de fin de formation", kind: "range", phase: 2, tone: "conge" },
+        { key: "eval_fin", label: "\xC9valuation de fin de formation", kind: "range", phase: 2, tone: "eval" },
+        { key: "expose", label: "Expos\xE9 de fin de formation", kind: "range", phase: 2, tone: "expose" },
+        { key: "publication", label: "Publication des r\xE9sultats", kind: "date", phase: 2 },
+        { key: "ceremonie", label: "C\xE9r\xE9monie de remise des certificats", kind: "date" }
+      ];
+      PERIOD_TONES = {
+        conge: { bg: "#c00000", fg: "#fff", screen: "var(--danger)" },
+        eval: { bg: "#00b050", fg: "#fff", screen: "var(--success)" },
+        expose: { bg: "#000000", fg: "#fff", screen: "#0f172a" },
+        ferie: { bg: "#ffc000", fg: "#111", screen: "#f5a300" },
+        evenement: { bg: "#8db3e2", fg: "#111", screen: "var(--info)" },
+        fermeture: { bg: "#7f7f7f", fg: "#fff", screen: "#64748b" }
+      };
+      d2 = (s) => fdate(s, { day: "2-digit", month: "long", year: "numeric" });
+      rowValue = (f, v) => {
+        if (f.kind === "range") return Array.isArray(v) && v[0] ? `Du ${d2(v[0])} au ${d2(v[1] || v[0])}` : "";
+        return v ? `Le ${d2(v)}` : "";
+      };
+    }
+  });
+
   // public/js/pages/planning.js
   var planning_exports = {};
   __export(planning_exports, {
     render: () => render5
   });
-  async function render5({ el, app: app2 }) {
-    const state = { filiere: "", session: "", formateur: "", site: "" };
+  function weeksOfMonth(year, month) {
+    const first = new Date(year, month, 1), last = new Date(year, month + 1, 0);
+    const out = [];
+    for (let m = addDays(mondayOf(first), -7); m <= last; m = addDays(m, 7)) {
+      let n = 0;
+      for (let i = 0; i < 6; i++) if (addDays(m, i).getMonth() === month) n++;
+      if (n >= 4 || n === 3 && addDays(m, 5).getMonth() === month) out.push(m);
+    }
+    return out;
+  }
+  async function render5({ el, app: app2, query }) {
     const [sites, secteurs, filieres, sessions] = await store.many("sites", "secteurs", "filieres", "sessions");
     const F2 = byId(filieres), S = byId(secteurs);
     const visibleSites = app2.site ? sites.filter((s) => s.id === app2.site) : isSuper() ? sites : sites.filter((s) => s.id === me().site_id);
-    state.site = visibleSites.length === 1 ? visibleSites[0].id : visibleSites[0]?.id || "";
-    const curSessions = sessions.filter((s) => s.statut !== "cloturee").sort((a, b) => b.date_debut.localeCompare(a.date_debut));
-    async function draw() {
-      const all = await store.all("schedules");
-      let rows = all.filter((r) => r.site_id === state.site);
-      if (state.filiere) rows = rows.filter((r) => r.filiere_id === state.filiere);
-      if (state.session) rows = rows.filter((r) => r.session_id === state.session);
-      if (state.formateur) rows = rows.filter((r) => r.formateur === state.formateur);
-      const formateurs = [...new Set(all.filter((r) => r.site_id === state.site).map((r) => r.formateur).filter(Boolean))].sort();
-      const usedFil = [...new Set(all.filter((r) => r.site_id === state.site).map((r) => r.filiere_id))].map((id) => F2[id]).filter(Boolean).sort((a, b) => a.nom.localeCompare(b.nom));
-      const today = (/* @__PURE__ */ new Date()).getDay();
+    const sortedSessions = [...sessions].sort((a, b) => b.date_debut.localeCompare(a.date_debut));
+    const today = /* @__PURE__ */ new Date();
+    const defaultSession = sortedSessions.find((s) => s.statut === "en_cours" && s.date_debut <= iso() && (!s.date_fin || s.date_fin >= iso())) || sortedSessions.find((s) => s.statut === "en_cours") || sortedSessions[0];
+    const state = {
+      site: visibleSites[0]?.id || "",
+      session: defaultSession?.id || "",
+      group: localStorage.getItem("ctech.tt.group") || "",
+      formateur: "",
+      month: query.mois || `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`
+    };
+    const label = (ids) => {
+      const fs = (ids || []).map((id) => F2[id]).filter(Boolean);
+      if (!fs.length) return "\u2014";
+      const names = fs.map((f) => f.nom).join(" & ");
+      const sig2 = fs.map((f) => f.sigle).filter(Boolean).join(" & ");
+      return sig2 ? `${names} (${sig2})` : names;
+    };
+    const sig = (ids) => (ids || []).map((id) => F2[id]?.sigle || F2[id]?.nom || "?").join(" & ");
+    const isGreen = (ids) => (ids || []).some((id) => (F2[id]?.duree_mois || 6) >= 10);
+    let all = [], feries = [];
+    const load3 = async () => {
+      [all, feries] = await store.many("schedules", "jours_feries");
+    };
+    await load3();
+    const scoped = () => all.filter((r) => r.date && r.site_id === state.site && (!state.session || r.session_id === state.session));
+    function groups() {
+      const map = /* @__PURE__ */ new Map();
+      for (const r of scoped()) {
+        const ids = idsOf(r);
+        map.set(groupKey(ids), ids);
+      }
+      const list = [...map.entries()].map(([key, ids]) => ({ key, ids, label: label(ids), used: true }));
+      for (const f of filieres.filter((f2) => f2.actif !== false)) if (!map.has(f.id)) list.push({ key: f.id, ids: [f.id], label: label([f.id]), used: false });
+      return list.sort((a, b) => b.used - a.used || a.label.localeCompare(b.label));
+    }
+    function rowsFor(groupIds, formateur) {
+      const rows = scoped();
+      if (formateur) return rows.filter((r) => (r.formateur || "").toLowerCase() === formateur.toLowerCase());
+      if (!groupIds?.length) return rows;
+      return rows.filter((r) => idsOf(r).some((id) => groupIds.includes(id)));
+    }
+    function draw() {
+      const gl = groups();
+      if (!gl.some((g2) => g2.key === state.group)) state.group = gl.find((g2) => g2.used)?.key || gl[0]?.key || "";
+      const g = gl.find((x) => x.key === state.group);
+      const [y, m] = state.month.split("-").map(Number);
+      const weeks = weeksOfMonth(y, m - 1);
+      const ses = sessions.find((s) => s.id === state.session);
+      const periods = sessionPeriods(ses);
+      const rows = rowsFor(g?.ids, state.formateur);
+      const formateurs = [...new Set(scoped().map((r) => r.formateur).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+      const green = !state.formateur && isGreen(g?.ids);
+      const canC = can("emploi_temps", "c");
+      const monthRows = rows.filter((r) => r.date.startsWith(state.month));
+      const hours = monthRows.reduce((a, r) => a + Math.max(0, (toMin(r.heure_fin) - toMin(r.heure_debut)) / 60), 0);
+      const monthName = MONTHS[m - 1];
       el.innerHTML = `
-      <div class="page-head"><div><p class="eyebrow">Scolarit\xE9 \xB7 planning hebdomadaire des cours</p><h1>Emploi du temps</h1></div>
-        <div class="page-actions"><button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Imprimer</button>
-        ${can("emploi_temps", "c") ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-plus"></i> Ajouter un cours</button>' : ""}</div></div>
+      <div class="page-head"><div><p class="eyebrow">Scolarit\xE9 \xB7 ${esc(ses?.nom || "Aucune session")}</p><h1>Emploi du temps</h1></div>
+        <div class="page-actions">
+          <button class="btn btn-ghost" id="feries"><i class="fa-solid fa-umbrella-beach"></i> Jours f\xE9ri\xE9s</button>
+          <button class="btn btn-ghost" id="cal"><i class="fa-solid fa-calendar-days"></i> Calendrier de formation</button>
+          <button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Imprimer</button>
+          ${canC ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-plus"></i> Ajouter un cours</button>' : ""}
+        </div></div>
       <div class="card solid">
         <div class="filters mb-2">
           ${visibleSites.length > 1 ? `<select class="select" id="f-site" aria-label="Site">${options(visibleSites, state.site, { label: (s) => `${s.nom} \u2014 ${s.ville}` })}</select>` : `<span class="badge tone-primary"><i class="fa-solid fa-location-dot"></i> ${esc(visibleSites[0]?.nom || "")}</span>`}
-          <select class="select" id="f-session" aria-label="Session"><option value="">Toutes sessions</option>${options(curSessions, state.session)}</select>
-          <select class="select" id="f-fil" aria-label="Fili\xE8re"><option value="">Toutes les fili\xE8res</option>${options(usedFil, state.filiere)}</select>
-          <select class="select" id="f-form" aria-label="Formateur"><option value="">Tous les formateurs</option>${formateurs.map((f) => `<option ${state.formateur === f ? "selected" : ""}>${esc(f)}</option>`).join("")}</select>
-          <span class="small muted">${rows.length} cours / semaine</span>
+          <select class="select" id="f-session" aria-label="Session">${options(sortedSessions, state.session)}</select>
+          <select class="select" id="f-group" aria-label="Groupe ou fili\xE8re" ${state.formateur ? "disabled" : ""} style="max-width:24rem">
+            ${gl.some((x) => x.used) ? `<optgroup label="Groupes ayant des cours">${gl.filter((x) => x.used).map((x) => `<option value="${esc(x.key)}" ${x.key === state.group ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</optgroup>` : ""}
+            <optgroup label="Autres fili\xE8res">${gl.filter((x) => !x.used).map((x) => `<option value="${esc(x.key)}" ${x.key === state.group ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</optgroup>
+          </select>
+          <select class="select" id="f-form" aria-label="Formateur"><option value="">Vue par groupe</option>${formateurs.map((f) => `<option ${state.formateur === f ? "selected" : ""} value="${esc(f)}">Formateur : ${esc(f)}</option>`).join("")}</select>
         </div>
-        <div class="week-grid">${JOURS.map((j) => {
-        const list = rows.filter((r) => Number(r.jour) === j).sort((a, b) => a.heure_debut.localeCompare(b.heure_debut));
-        return `<div class="day-col" style="${j === today ? "border-color:var(--primary);background:var(--primary-50)" : ""}"><h4>${DAYS[j]} <span class="tag">${list.length}</span></h4>
-            ${list.map((r) => {
-          const f = F2[r.filiere_id];
-          const c = S[f?.secteur_id]?.couleur || "var(--primary)";
-          return `<div class="slot" style="border-left-color:${c}" data-id="${r.id}" tabindex="0" role="button">
-              <span class="time"><i class="fa-regular fa-clock"></i> ${esc(r.heure_debut)} \u2013 ${esc(r.heure_fin)}</span><b>${esc(r.module)}</b><span>${esc(f?.nom || "")}</span>
-              <span><i class="fa-solid fa-chalkboard-user"></i> ${esc(r.formateur || "\u2014")} \xB7 ${esc(r.salle || "")}</span></div>`;
-        }).join("") || '<p class="tiny muted">Aucun cours</p>'}
-            ${can("emploi_temps", "c") ? `<button class="btn btn-sm btn-ghost btn-block" data-addday="${j}"><i class="fa-solid fa-plus"></i></button>` : ""}</div>`;
-      }).join("")}</div>
+        <div class="tt-monthbar">
+          <button class="icon-btn" data-month="-1" aria-label="Mois pr\xE9c\xE9dent"><i class="fa-solid fa-chevron-left"></i></button>
+          <div class="tt-title ${green ? "green" : ""}">
+            <b>EMPLOIS DU TEMPS ${esc(sessionTitle(ses?.nom))}</b>
+            <span>${esc(state.formateur ? `FORMATEUR : ${state.formateur.toUpperCase()}` : (g?.label || "").toUpperCase())}</span>
+          </div>
+          <button class="icon-btn" data-month="1" aria-label="Mois suivant"><i class="fa-solid fa-chevron-right"></i></button>
+        </div>
+        <div class="flex between flex-wrap mb-2 small muted">
+          <span><b style="color:var(--text)">Mois ${/^[aeiou]/i.test(monthName) ? "d'" : "de "}${monthName} ${y}</b> \xB7 ${monthRows.length} cours \xB7 ${Math.round(hours)} h</span>
+          <span class="tt-legend"><i style="background:#0f172a"></i>Pas de cours <i style="background:${PERIOD_TONES.ferie.screen}"></i>F\xE9ri\xE9 <i style="background:${PERIOD_TONES.conge.screen}"></i>Cong\xE9 <i style="background:${PERIOD_TONES.eval.screen}"></i>\xC9valuation</span>
+        </div>
+        ${weeks.map((w) => weekHTML(w, rows, periods, m - 1, canC, green)).join("")}
+        ${!rows.length ? `<p class="small muted mt-2"><i class="fa-solid fa-circle-info"></i> Aucun cours pour ce groupe sur cette session.${canC ? " Cliquez sur un jour pour ajouter un cours." : ""}</p>` : ""}
       </div>`;
+      bind(g);
+    }
+    function weekHTML(monday, rows, periods, mo, canC, green) {
+      const sat = addDays(monday, 5);
+      return `<div class="tt-week">
+      <div class="tt-weekbar"><span>SEMAINE DU ${ddmm(monday)} AU ${ddmm(sat)}/${sat.getFullYear()}</span>
+        ${canC && !state.formateur ? `<button class="tt-copy" data-copy="${iso(monday)}" title="Recopier les cours de la semaine pr\xE9c\xE9dente"><i class="fa-regular fa-copy"></i> Copier la semaine pr\xE9c\xE9dente</button>` : ""}</div>
+      <div class="tt-grid ${green ? "green" : ""}">${JOURS.map((j) => `<div class="tt-dayhead">${DAYS[j].toUpperCase()}<small>${ddmm(addDays(monday, j - 1))}</small></div>`).join("")}
+      ${JOURS.map((j) => {
+        const d = addDays(monday, j - 1), ds = iso(d);
+        const out = d.getMonth() !== mo;
+        const st = dayStatus(ds, feries, periods, state.site);
+        const list = rows.filter((r) => r.date === ds).sort((a, b) => a.heure_debut.localeCompare(b.heure_debut));
+        const tone = st ? PERIOD_TONES[st.tone] : null;
+        if (st && st.blocking && !list.length) return `<div class="tt-cell status ${out ? "out" : ""}" style="background:${tone.screen};color:${tone.fg}">${esc(st.label).replace(/\n/g, "<br>")}</div>`;
+        return `<div class="tt-cell ${list.length ? "" : "none"} ${out ? "out" : ""}" data-day="${ds}" ${canC && !list.length ? `role="button" tabindex="0" aria-label="Ajouter un cours le ${ds}"` : ""}>
+          ${st ? `<div class="tt-tag" style="background:${tone.screen};color:${tone.fg}">${esc(st.label.replace("\n", " \u2014 "))}</div>` : ""}
+          ${list.map((r) => `<button class="tt-course" data-id="${r.id}">
+              <b>${esc(r.module)}</b><span class="tt-time">${hh(r.heure_debut)}-${hh(r.heure_fin)}</span>
+              <span class="tt-prof">${esc(r.formateur || "")}</span>
+              ${state.formateur || idsOf(r).length > 1 ? `<span class="tt-grp">${esc(sig(idsOf(r)))}</span>` : ""}
+              ${r.salle ? `<span class="tt-room">${esc(r.salle)}</span>` : ""}</button>`).join("")}
+          ${canC && list.length ? `<button class="tt-plus" data-add-day="${ds}" aria-label="Ajouter un cours"><i class="fa-solid fa-plus"></i></button>` : ""}
+        </div>`;
+      }).join("")}</div></div>`;
+    }
+    function bind(g) {
       el.querySelector("#f-site")?.addEventListener("change", (e) => {
         state.site = e.target.value;
-        state.filiere = "";
-        state.formateur = "";
         draw();
       });
       el.querySelector("#f-session").onchange = (e) => {
         state.session = e.target.value;
+        const s = sessions.find((x) => x.id === state.session);
+        if (s && (state.month < s.date_debut.slice(0, 7) || s.date_fin && state.month > s.date_fin.slice(0, 7))) state.month = s.date_debut.slice(0, 7);
         draw();
       };
-      el.querySelector("#f-fil").onchange = (e) => {
-        state.filiere = e.target.value;
+      el.querySelector("#f-group").onchange = (e) => {
+        state.group = e.target.value;
+        localStorage.setItem("ctech.tt.group", state.group);
         draw();
       };
       el.querySelector("#f-form").onchange = (e) => {
         state.formateur = e.target.value;
         draw();
       };
-      el.querySelector("#add")?.addEventListener("click", () => slotForm(null, all));
-      el.querySelectorAll("[data-addday]").forEach((b) => b.onclick = () => slotForm({ jour: Number(b.dataset.addday) }, all));
-      el.querySelectorAll(".slot").forEach((s) => {
-        const open = () => slotForm(all.find((r) => r.id === s.dataset.id), all);
-        s.onclick = open;
-        s.onkeydown = (e) => {
+      el.querySelectorAll("[data-month]").forEach((b) => b.onclick = () => {
+        const [y, m] = state.month.split("-").map(Number);
+        const d = addMonths(new Date(y, m - 1, 1), Number(b.dataset.month));
+        state.month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+        draw();
+      });
+      el.querySelector("#add")?.addEventListener("click", () => courseForm({ date: firstWorkingDay() }, g));
+      if (can("emploi_temps", "c")) el.querySelectorAll(".tt-cell.none[data-day]").forEach((c) => {
+        const open = () => courseForm({ date: c.dataset.day }, g);
+        c.onclick = open;
+        c.onkeydown = (e) => {
           if (e.key === "Enter") open();
         };
       });
-      el.querySelector("#print").onclick = () => printHTML(`<div class="doc" style="padding:6mm"><div style="display:flex;gap:4mm;align-items:center;margin-bottom:4mm"><img src="assets/img/logo.png" style="width:16mm"><div><b style="font-size:14pt;color:#1e4fa1">INSTITUT C-TECH \u2014 Emploi du temps</b><br>${esc(sites.find((s) => s.id === state.site)?.nom || "")} ${state.filiere ? "\xB7 " + esc(F2[state.filiere]?.nom) : ""}</div></div>
-      <table style="width:100%;border-collapse:collapse;font-size:8.5pt"><tr>${JOURS.map((j) => `<th style="border:1px solid #ccc;padding:2mm;background:#eef4fd">${DAYS[j]}</th>`).join("")}</tr><tr>${JOURS.map((j) => `<td style="border:1px solid #ccc;vertical-align:top;padding:1.5mm;width:16.6%">${rows.filter((r) => Number(r.jour) === j).sort((a, b) => a.heure_debut.localeCompare(b.heure_debut)).map((r) => `<div style="border-left:3px solid #1e4fa1;padding:1mm 2mm;margin-bottom:2mm"><b>${r.heure_debut}\u2013${r.heure_fin}</b><br>${esc(r.module)}<br><i>${esc(F2[r.filiere_id]?.nom || "")}</i><br>${esc(r.formateur || "")} \xB7 ${esc(r.salle || "")}</div>`).join("")}</td>`).join("")}</tr></table></div>`, { landscape: true });
+      el.querySelectorAll("[data-add-day]").forEach((b) => b.onclick = (e) => {
+        e.stopPropagation();
+        courseForm({ date: b.dataset.addDay }, g);
+      });
+      el.querySelectorAll(".tt-course").forEach((b) => b.onclick = (e) => {
+        e.stopPropagation();
+        courseForm(all.find((r) => r.id === b.dataset.id), g);
+      });
+      el.querySelectorAll("[data-copy]").forEach((b) => b.onclick = () => copyPrevWeek(parseDate(b.dataset.copy), g));
+      el.querySelector("#print").onclick = (e) => printMenu(e.currentTarget, g);
+      el.querySelector("#cal").onclick = showCalendar;
+      el.querySelector("#feries").onclick = feriesModal;
     }
-    function slotForm(r, all) {
+    function firstWorkingDay() {
+      const [y, m] = state.month.split("-").map(Number);
+      const t = /* @__PURE__ */ new Date();
+      if (t.getFullYear() === y && t.getMonth() === m - 1 && t.getDay() !== 0) return iso(t);
+      const d = new Date(y, m - 1, 1);
+      while (d.getDay() === 0) d.setDate(d.getDate() + 1);
+      return iso(d);
+    }
+    function courseForm(r, g) {
       const isNew = !r?.id;
-      r = { heure_debut: "08:00", heure_fin: "11:00", site_id: state.site, session_id: state.session || curSessions.find((s) => s.statut === "en_cours")?.id, filiere_id: state.filiere, ...r };
-      const canEdit = isNew ? can("emploi_temps", "c") : can("emploi_temps", "u");
+      const editable = isNew ? can("emploi_temps", "c") : can("emploi_temps", "u");
+      const ids = r.id ? idsOf(r) : g?.ids || [];
+      r = { heure_debut: "08:00", heure_fin: "10:00", site_id: state.site, session_id: state.session, ...r };
+      const dayName = (d) => DAYS[parseDate(d).getDay()];
+      const sesList = sortedSessions.filter((s) => s.statut !== "cloturee" || s.id === r.session_id);
+      const knownModules = [...new Set(all.map((x) => x.module).filter(Boolean))].sort();
+      const knownProfs = [...new Set(all.map((x) => x.formateur).filter(Boolean))].sort();
+      const fils = [...filieres].filter((f) => f.actif !== false || ids.includes(f.id)).sort((a, b) => (S[a.secteur_id]?.ordre || 9) - (S[b.secteur_id]?.ordre || 9) || a.nom.localeCompare(b.nom));
+      const ses = sessions.find((s) => s.id === r.session_id);
+      const defaultUntil = ses?.calendrier?.fin_cours || ses?.date_fin || iso(addMonths(parseDate(r.date), 1));
       formModal({
-        title: isNew ? "Ajouter un cours" : canEdit ? "Modifier le cours" : "D\xE9tail du cours",
-        submitLabel: "Enregistrer",
-        extraFooter: !isNew && can("emploi_temps", "d") ? '<button class="btn btn-ghost c-danger" type="button" id="del" style="margin-right:auto"><i class="fa-regular fa-trash-can"></i> Supprimer</button>' : "",
-        body: `<fieldset ${canEdit ? "" : "disabled"} style="border:0;padding:0;margin:0"><div class="form-grid">
-        <div class="field full"><label>Module / mati\xE8re *</label><input class="input" name="module" required value="${esc(r.module || "")}"></div>
-        <div class="field"><label>Fili\xE8re *</label><select class="select" name="filiere_id" required>${options([...filieres].sort((a, b) => a.nom.localeCompare(b.nom)), r.filiere_id, { empty: "Choisir\u2026" })}</select></div>
-        <div class="field"><label>Session *</label><select class="select" name="session_id" required>${options(curSessions, r.session_id)}</select></div>
-        <div class="field"><label>Jour *</label><select class="select" name="jour">${JOURS.map((j) => `<option value="${j}" ${Number(r.jour) === j ? "selected" : ""}>${DAYS[j]}</option>`).join("")}</select></div>
-        <div class="field"><label>Site *</label><select class="select" name="site_id" ${visibleSites.length === 1 ? "disabled" : ""}>${options(visibleSites, r.site_id)}</select></div>
-        <div class="field"><label>D\xE9but *</label><input class="input" type="time" name="heure_debut" required value="${esc(r.heure_debut)}"></div>
-        <div class="field"><label>Fin *</label><input class="input" type="time" name="heure_fin" required value="${esc(r.heure_fin)}"></div>
-        <div class="field"><label>Formateur</label><input class="input" name="formateur" value="${esc(r.formateur || "")}" list="formateurs"><datalist id="formateurs">${[...new Set(all.map((x) => x.formateur).filter(Boolean))].map((f) => `<option value="${esc(f)}">`).join("")}</datalist></div>
-        <div class="field"><label>Salle</label><input class="input" name="salle" value="${esc(r.salle || "")}"></div>
-      </div></fieldset>`,
+        title: isNew ? '<i class="fa-solid fa-calendar-plus c-primary"></i> Ajouter un cours' : editable ? "Modifier le cours" : "D\xE9tail du cours",
+        size: "lg",
+        submitLabel: isNew ? "Ajouter" : "Enregistrer",
+        extraFooter: !isNew && can("emploi_temps", "d") ? '<button class="btn btn-ghost" type="button" id="del" style="margin-right:auto;color:var(--danger)"><i class="fa-regular fa-trash-can"></i> Supprimer</button>' : "",
+        body: `<fieldset ${editable ? "" : "disabled"} style="border:0;padding:0;margin:0" class="stack">
+        <div class="form-grid">
+          <div class="field full"><label for="c-mod">Module / mati\xE8re *</label><input class="input" id="c-mod" name="module" required maxlength="120" value="${esc(r.module || "")}" list="dl-mod" placeholder="Ex. Microsoft Word"><datalist id="dl-mod">${knownModules.map((x) => `<option value="${esc(x)}">`).join("")}</datalist></div>
+          <div class="field"><label for="c-date">Date *</label><input class="input" type="date" name="date" id="c-date" required value="${esc(r.date)}"><span class="hint" id="c-day">${r.date ? dayName(r.date) : ""}</span></div>
+          <div class="field"><label for="c-prof">Formateur *</label><input class="input" id="c-prof" name="formateur" required maxlength="80" value="${esc(r.formateur || "")}" list="dl-prof" placeholder="Ex. M. BAKA, Mme ABARAKA"><datalist id="dl-prof">${knownProfs.map((x) => `<option value="${esc(x)}">`).join("")}</datalist></div>
+          <div class="field"><label for="c-hd">D\xE9but *</label><input class="input" type="time" id="c-hd" name="heure_debut" required step="900" value="${esc(String(r.heure_debut).slice(0, 5))}"></div>
+          <div class="field"><label for="c-hf">Fin *</label><input class="input" type="time" id="c-hf" name="heure_fin" required step="900" value="${esc(String(r.heure_fin).slice(0, 5))}"></div>
+          <div class="field"><label for="c-salle">Salle</label><input class="input" id="c-salle" name="salle" maxlength="60" value="${esc(r.salle || "")}"></div>
+          <div class="field"><label for="c-ses">Session *</label><select class="select" id="c-ses" name="session_id" required>${options(sesList, r.session_id)}</select></div>
+          ${visibleSites.length > 1 ? `<div class="field"><label for="c-site">Site *</label><select class="select" id="c-site" name="site_id">${options(visibleSites, r.site_id)}</select></div>` : ""}
+        </div>
+        <div class="field"><label>Fili\xE8re(s) concern\xE9e(s) * <span class="hint">\u2014 cochez plusieurs fili\xE8res pour un cours commun (ex. AD &amp; SB)</span></label>
+          <div class="fil-picker">${fils.map((f) => `<label class="chip-check ${ids.includes(f.id) ? "on" : ""}" title="${esc(f.nom)}"><input type="checkbox" name="fil" value="${f.id}" ${ids.includes(f.id) ? "checked" : ""}> ${esc(f.sigle || f.nom)}</label>`).join("")}</div></div>
+        ${isNew ? `<div class="form-section"><h4>R\xE9p\xE9tition</h4>
+          <label class="flex"><span class="switch"><input type="checkbox" id="rep"><span></span></span><span class="small bold">R\xE9p\xE9ter chaque semaine (m\xEAme jour, m\xEAme horaire)</span></label>
+          <div class="form-grid mt-1 hidden" id="rep-box"><div class="field"><label for="rep-until">Jusqu'au</label><input class="input" type="date" id="rep-until" value="${esc(defaultUntil)}"></div>
+          <p class="small muted" style="align-self:center">Les jours f\xE9ri\xE9s et les cong\xE9s de la session sont saut\xE9s automatiquement.</p></div></div>` : `<label class="flex small"><input type="checkbox" id="apply-next"> Appliquer aussi aux cours identiques des semaines suivantes (m\xEAme module, m\xEAme jour, m\xEAme groupe)</label>`}
+      </fieldset>`,
         onMount(form, m) {
-          if (!canEdit) m.el.querySelector("[data-submit]").remove();
+          if (!editable) m.el.querySelector("[data-submit]").remove();
+          form.querySelector("#c-date").oninput = (e) => {
+            form.querySelector("#c-day").textContent = e.target.value ? dayName(e.target.value) : "";
+          };
+          form.querySelector("#rep")?.addEventListener("change", (e) => form.querySelector("#rep-box").classList.toggle("hidden", !e.target.checked));
+          form.querySelectorAll("[name=fil]").forEach((c) => c.onchange = () => c.parentElement.classList.toggle("on", c.checked));
           m.el.querySelector("#del")?.addEventListener("click", async () => {
-            if (await confirmDialog({ title: "Supprimer ce cours ?", message: `${esc(r.module)} \u2014 ${DAYS[r.jour]} ${esc(r.heure_debut)}`, confirmLabel: "Supprimer" })) {
-              await store.remove("schedules", r.id, `Cours ${r.module}`, r.site_id);
+            const same = similar(r);
+            let scope = "one";
+            if (same.length) {
+              const ok = await confirmDialog({ title: "Supprimer ce cours ?", message: `${esc(r.module)} \u2014 ${esc(dayName(r.date))} ${hh(r.heure_debut)}.<br>${same.length} cours identique(s) les semaines suivantes.`, confirmLabel: "Celui-ci et les suivants", cancelLabel: "Seulement celui-ci" });
+              scope = ok ? "all" : "one";
+            } else if (!await confirmDialog({ title: "Supprimer ce cours ?", message: `${esc(r.module)} \u2014 ${esc(dayName(r.date))} ${hh(r.heure_debut)}`, confirmLabel: "Supprimer" })) return;
+            try {
+              for (const x of [r, ...scope === "all" ? same : []]) await store.remove("schedules", x.id);
+              store.log("suppression", "schedules", `Cours ${r.module} (${scope === "all" ? same.length + 1 : 1})`, r.site_id).catch(() => {
+              });
               m.close();
               toast("Cours supprim\xE9");
+              await load3();
               draw();
+            } catch (err) {
+              toast(err.message, "error");
             }
           });
         },
         async onSubmit(form) {
-          const v = formData(form);
-          v.jour = Number(v.jour);
-          if (visibleSites.length === 1) v.site_id = visibleSites[0].id;
+          const fd = new FormData(form);
+          const filIds = fd.getAll("fil");
+          if (!filIds.length) throw new Error("Cochez au moins une fili\xE8re.");
+          const v = {
+            module: fd.get("module").trim(),
+            date: fd.get("date"),
+            formateur: fd.get("formateur").trim(),
+            salle: (fd.get("salle") || "").trim() || null,
+            heure_debut: fd.get("heure_debut"),
+            heure_fin: fd.get("heure_fin"),
+            session_id: fd.get("session_id"),
+            site_id: fd.get("site_id") || state.site,
+            filiere_ids: filIds,
+            filiere_id: filIds[0]
+          };
           if (v.heure_fin <= v.heure_debut) throw new Error("L'heure de fin doit \xEAtre apr\xE8s l'heure de d\xE9but.");
-          const overlap = all.filter((x) => x.id !== r.id && x.site_id === v.site_id && Number(x.jour) === v.jour && x.heure_debut < v.heure_fin && v.heure_debut < x.heure_fin);
-          const room = v.salle && overlap.find((x) => x.salle?.toLowerCase() === v.salle.toLowerCase());
-          const trainer = v.formateur && overlap.find((x) => x.formateur?.toLowerCase() === v.formateur.toLowerCase());
-          if (room || trainer) {
-            const c = room || trainer;
-            const ok = await confirmDialog({ title: "Conflit d\xE9tect\xE9", message: `${room ? `La <b>${esc(v.salle)}</b>` : `<b>${esc(v.formateur)}</b>`} est d\xE9j\xE0 occup\xE9(e) : ${esc(c.module)} (${c.heure_debut}\u2013${c.heure_fin}).<br>Enregistrer quand m\xEAme ?`, confirmLabel: "Enregistrer", tone: "warning", icon: "fa-triangle-exclamation" });
-            if (!ok) throw new Error("Enregistrement annul\xE9");
+          v.jour = parseDate(v.date).getDay();
+          if (v.jour === 0) throw new Error("Pas de cours le dimanche.");
+          const periods = sessionPeriods(sessions.find((s) => s.id === v.session_id));
+          let dates = [v.date];
+          if (isNew && form.querySelector("#rep")?.checked) {
+            const until = form.querySelector("#rep-until").value;
+            if (!until || until < v.date) throw new Error("Date de fin de r\xE9p\xE9tition invalide.");
+            dates = [];
+            for (let d = parseDate(v.date); iso(d) <= until; d = addDays(d, 7)) if (!dayStatus(iso(d), feries, periods, v.site_id)?.blocking) dates.push(iso(d));
+            if (!dates.length) throw new Error("Aucune date disponible sur cette p\xE9riode.");
+          } else {
+            const st = dayStatus(v.date, feries, periods, v.site_id);
+            if (st?.blocking && !await confirmDialog({ title: "Jour non ouvr\xE9", message: `Le ${esc(v.date.split("-").reverse().join("/"))} : <b>${esc(st.label.replace("\n", " \u2014 "))}</b>.<br>Ajouter le cours quand m\xEAme ?`, confirmLabel: "Ajouter", tone: "warning", icon: "fa-triangle-exclamation" })) throw new Error("Enregistrement annul\xE9");
           }
-          if (isNew) await store.insert("schedules", v, `Cours ${v.module}`);
-          else await store.update("schedules", r.id, v, `Cours ${v.module}`);
-          toast("Emploi du temps mis \xE0 jour");
+          const clash = all.find((x) => x.id !== r.id && dates.includes(x.date) && x.heure_debut < v.heure_fin && v.heure_debut < x.heure_fin && (v.formateur && x.formateur?.toLowerCase() === v.formateur.toLowerCase() || v.salle && x.site_id === v.site_id && x.salle?.toLowerCase() === v.salle.toLowerCase()));
+          if (clash) {
+            const who = clash.formateur?.toLowerCase() === v.formateur.toLowerCase() ? v.formateur : `La salle ${v.salle}`;
+            if (!await confirmDialog({ title: "Conflit d\xE9tect\xE9", message: `${esc(who)} est d\xE9j\xE0 pris(e) le ${esc(clash.date.split("-").reverse().join("/"))} : <b>${esc(clash.module)}</b> (${hh(clash.heure_debut)}-${hh(clash.heure_fin)}, ${esc(sig(idsOf(clash)))}).<br>Enregistrer quand m\xEAme ?`, confirmLabel: "Enregistrer", tone: "warning", icon: "fa-triangle-exclamation" })) throw new Error("Enregistrement annul\xE9");
+          }
+          if (isNew) {
+            if (dates.length === 1) await store.insert("schedules", v, `Cours ${v.module} \u2014 ${v.date}`);
+            else {
+              await store.insertMany("schedules", dates.map((date) => ({ ...v, date, jour: parseDate(date).getDay() })));
+              store.log("cr\xE9ation", "schedules", `Cours ${v.module} \xD7 ${dates.length}`, v.site_id).catch(() => {
+              });
+            }
+            toast(dates.length > 1 ? `${dates.length} cours ajout\xE9s` : "Cours ajout\xE9");
+          } else {
+            const same = form.querySelector("#apply-next")?.checked ? similar(r) : [];
+            await store.update("schedules", r.id, v, `Cours ${v.module} \u2014 ${v.date}`);
+            const shift2 = Math.round((parseDate(v.date) - parseDate(r.date)) / 864e5);
+            const { date: _d, ...rest } = v;
+            for (const x of same) {
+              const nd = iso(addDays(parseDate(x.date), shift2));
+              await store.update("schedules", x.id, { ...rest, date: nd, jour: parseDate(nd).getDay() });
+            }
+            toast(same.length ? `${same.length + 1} cours modifi\xE9s` : "Cours modifi\xE9");
+          }
+          state.group = groupKey(v.filiere_ids);
+          localStorage.setItem("ctech.tt.group", state.group);
+          state.site = v.site_id;
+          state.session = v.session_id;
+          state.month = v.date.slice(0, 7);
+          await load3();
           draw();
         }
       });
     }
-    await draw();
+    function similar(r) {
+      const k2 = groupKey(idsOf(r));
+      return all.filter((x) => x.id !== r.id && x.date > r.date && x.site_id === r.site_id && x.session_id === r.session_id && x.module === r.module && x.heure_debut === r.heure_debut && parseDate(x.date).getDay() === parseDate(r.date).getDay() && groupKey(idsOf(x)) === k2);
+    }
+    async function copyPrevWeek(monday, g) {
+      const prevMon = addDays(monday, -7);
+      const src = rowsFor(g?.ids).filter((r) => r.date >= iso(prevMon) && r.date <= iso(addDays(prevMon, 5)));
+      if (!src.length) return toast("La semaine pr\xE9c\xE9dente ne contient aucun cours pour ce groupe", "info");
+      const periods = sessionPeriods(sessions.find((s) => s.id === state.session));
+      const existing = new Set(scoped().map((r) => `${r.date}|${r.heure_debut}|${r.module}|${groupKey(idsOf(r))}`));
+      const toCreate = src.map((r) => ({ ...r, date: iso(addDays(parseDate(r.date), 7)) })).filter((r) => !existing.has(`${r.date}|${r.heure_debut}|${r.module}|${groupKey(idsOf(r))}`) && !dayStatus(r.date, feries, periods, r.site_id)?.blocking).map(({ id, created_at, updated_at, ...rest }) => rest);
+      if (!toCreate.length) return toast("Rien \xE0 copier (cours d\xE9j\xE0 pr\xE9sents ou jours f\xE9ri\xE9s)", "info");
+      if (!await confirmDialog({ title: "Copier la semaine pr\xE9c\xE9dente ?", message: `${toCreate.length} cours seront ajout\xE9s \xE0 la semaine du ${ddmm(monday)}.`, confirmLabel: "Copier", tone: "primary", icon: "fa-copy" })) return;
+      try {
+        await store.insertMany("schedules", toCreate);
+        store.log("cr\xE9ation", "schedules", `Copie de semaine (${toCreate.length} cours)`, state.site).catch(() => {
+        });
+        toast(`${toCreate.length} cours copi\xE9s`);
+        await load3();
+        draw();
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    }
+    function printMenu(anchor, g) {
+      const dd = dropdown(anchor, `<button data-p="one"><i class="fa-solid fa-file"></i> ${state.formateur ? "Ce formateur" : "Ce groupe"} \u2014 ce mois</button>
+      <button data-p="all"><i class="fa-solid fa-copy"></i> Tous les groupes du site \u2014 ce mois</button>
+      <button data-p="cal"><i class="fa-solid fa-calendar-days"></i> Calendrier de formation de la session</button>`);
+      dd.addEventListener("click", async (e) => {
+        const p = e.target.closest("[data-p]")?.dataset.p;
+        if (!p) return;
+        const settings = await store.settings();
+        const ses = sessions.find((s) => s.id === state.session);
+        if (p === "cal") return printHTML(calendarHTML(ses, settings, sites));
+        const list = p === "one" ? [state.formateur ? { ids: null, label: `Formateur : ${state.formateur}`, formateur: state.formateur } : g] : groups().filter((x) => x.used && rowsFor(x.ids).some((r) => r.date.startsWith(state.month)));
+        if (!list.length || !list[0]) return toast("Aucun cours \xE0 imprimer ce mois-ci", "info");
+        printHTML(list.map((x) => monthDoc(x, ses, settings)).join(""));
+      });
+    }
+    function monthDoc(g, ses, settings) {
+      const [y, m] = state.month.split("-").map(Number);
+      const rows = rowsFor(g.ids, g.formateur);
+      const periods = sessionPeriods(ses);
+      const green = !g.formateur && isGreen(g.ids);
+      const notes = (settings.note_emploi_temps || "Pour des raisons organisationnelles, cet emploi du temps peut \xEAtre modifi\xE9.").split("\n").filter(Boolean);
+      const wk = weeksOfMonth(y, m - 1);
+      return `<div class="od-page tt-doc ${green ? "green" : ""} ${wk.length > 4 ? "w5" : ""}">
+      ${docHeader(settings)}
+      <div class="od-title"><div class="od-title-main">EMPLOIS DU TEMPS ${esc(sessionTitle(ses?.nom))}</div><div class="od-title-sub">${esc((g.label || "").toUpperCase())}</div></div>
+      ${wk.map((w) => {
+        const sat = addDays(w, 5);
+        return `<div class="od-week"><div class="od-weekbar">SEMAINE DU ${ddmm(w)} AU ${ddmm(sat)}/${sat.getFullYear()}</div>
+          <table class="od-tt"><thead><tr>${JOURS.map((j) => `<th>${DAYS[j].toUpperCase()}</th>`).join("")}</tr></thead><tbody><tr>
+          ${JOURS.map((j) => {
+          const ds = iso(addDays(w, j - 1));
+          const list = rows.filter((r) => r.date === ds).sort((a, b) => a.heure_debut.localeCompare(b.heure_debut));
+          const st = dayStatus(ds, feries, periods, state.site);
+          if (st && !list.length) {
+            const t = PERIOD_TONES[st.tone];
+            return `<td class="st" style="background:${t.bg};color:${t.fg}">${esc(st.label).replace(/\n/g, "<br>")}</td>`;
+          }
+          if (!list.length) return '<td class="off"></td>';
+          return `<td class="${list.length > 1 ? "multi" : ""}">${list.map((r) => `<div class="od-c"><div class="od-mod">${esc(r.module)}</div><div class="od-h"><span>${hh(r.heure_debut)}-${hh(r.heure_fin)}</span></div><div class="od-prof">${esc(r.formateur || "")}</div>${g.formateur ? `<div class="od-grp">${esc(sig(idsOf(r)))}</div>` : ""}</div>`).join("")}</td>`;
+        }).join("")}</tr></tbody></table></div>`;
+      }).join("")}
+      <div class="od-nb"><u>N.B</u> :<ul>${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></div>
+      ${docFooter(sites)}
+    </div>`;
+    }
+    async function showCalendar() {
+      const ses = sessions.find((s) => s.id === state.session);
+      if (!ses) return toast("Choisissez une session", "info");
+      const settings = await store.settings();
+      const has = Object.values(ses.calendrier || {}).some(Boolean);
+      const m = modal({
+        title: `<i class="fa-solid fa-calendar-days c-primary"></i> Calendrier \u2014 ${esc(ses.nom)}`,
+        size: "lg",
+        body: has ? `<div class="cal-preview">${calendarHTML(ses, settings, sites)}</div>` : empty("Le calendrier de cette session n'est pas encore renseign\xE9.", "fa-calendar-xmark"),
+        footer: `<button class="btn btn-ghost" data-close>Fermer</button>${isSuper() ? '<a class="btn btn-ghost" href="#/parametres?tab=sessions"><i class="fa-solid fa-pen"></i> Modifier dans Param\xE8tres</a>' : ""}${has ? '<button class="btn btn-primary" id="pcal"><i class="fa-solid fa-print"></i> Imprimer</button>' : ""}`
+      });
+      m.el.querySelector("#pcal")?.addEventListener("click", () => printHTML(calendarHTML(ses, settings, sites)));
+      m.el.querySelectorAll('a[href^="#/"]').forEach((a) => a.addEventListener("click", () => m.close()));
+    }
+    function feriesModal() {
+      const canAdd = isSuper() || can("emploi_temps", "c");
+      const year = Number(state.month.slice(0, 4));
+      const typeLabel = { ferie: "Jour f\xE9ri\xE9", evenement: "\xC9v\xE9nement", fermeture: "Fermeture du centre" };
+      const m = modal({ title: '<i class="fa-solid fa-umbrella-beach c-accent"></i> Jours f\xE9ri\xE9s & fermetures', size: "lg", body: "", footer: '<button class="btn btn-ghost" data-close>Fermer</button>' });
+      const paint = () => {
+        const list = feries.filter((f) => Number(f.date.slice(0, 4)) >= year - 1 && Number(f.date.slice(0, 4)) <= year + 1).sort((a, b) => a.date.localeCompare(b.date));
+        m.body.innerHTML = `<p class="small muted mb-2">Ces journ\xE9es apparaissent dans tous les emplois du temps et sont saut\xE9es lors des r\xE9p\xE9titions de cours.${isSuper() ? "" : " Vous pouvez ajouter des \xE9v\xE9nements ou fermetures pour votre site."}</p>
+        ${canAdd ? `<form id="jf" class="jf-form mb-2">
+          <div class="field"><label for="jf-d">Date</label><input class="input" id="jf-d" type="date" name="date" required></div>
+          <div class="field"><label for="jf-l">Libell\xE9</label><input class="input" id="jf-l" name="libelle" required maxlength="80" placeholder="Ex. F\xEAte de la R\xE9publique"></div>
+          <div class="field"><label for="jf-t">Type</label><select class="select" id="jf-t" name="type">${Object.entries(typeLabel).map(([k2, v]) => `<option value="${k2}">${v}</option>`).join("")}</select></div>
+          ${isSuper() ? `<div class="field"><label for="jf-s">Port\xE9e</label><select class="select" id="jf-s" name="site"><option value="">Tous les sites</option>${options(sites, "")}</select></div>` : ""}
+          <button class="btn btn-primary" type="submit" aria-label="Ajouter"><i class="fa-solid fa-plus"></i> Ajouter</button></form>` : ""}
+        <div class="list">${list.map((f) => {
+          const d = parseDate(f.date);
+          const t = PERIOD_TONES[f.type || "ferie"];
+          const canDel = isSuper() || f.site_id && f.site_id === me().site_id && can("emploi_temps", "d");
+          return `<div class="list-item"><span class="kpi-icon" style="background:${t.screen};color:#fff;flex-direction:column;line-height:1"><b>${d.getDate()}</b><span class="tiny">${MONTHS[d.getMonth()].slice(0, 4)}</span></span>
+            <span class="grow"><b>${esc(f.libelle)}</b><span>${DAYS[d.getDay()]} ${esc(f.date.split("-").reverse().join("/"))} \xB7 ${typeLabel[f.type || "ferie"]} \xB7 ${f.site_id ? esc(app2.siteName(f.site_id)) : "Tous les sites"}</span></span>
+            ${canDel ? `<button class="icon-btn sm" data-jfdel="${f.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}</div>`;
+        }).join("") || empty("Aucun jour f\xE9ri\xE9")}</div>`;
+        m.body.querySelector("#jf")?.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const f = e.currentTarget;
+          try {
+            const site_id = isSuper() ? f.site?.value || null : me().site_id;
+            await store.insert("jours_feries", { date: f.date.value, libelle: f.libelle.value.trim(), type: f.type.value, site_id }, `Jour f\xE9ri\xE9 ${f.libelle.value}`);
+            await load3();
+            paint();
+            draw();
+            toast("Ajout\xE9");
+          } catch (err) {
+            toast(err.message, "error");
+          }
+        });
+        m.body.querySelectorAll("[data-jfdel]").forEach((b) => b.onclick = async () => {
+          if (!await confirmDialog({ title: "Supprimer cette journ\xE9e ?", confirmLabel: "Supprimer" })) return;
+          try {
+            await store.remove("jours_feries", b.dataset.jfdel);
+            await load3();
+            paint();
+            draw();
+            toast("Supprim\xE9");
+          } catch (err) {
+            toast(err.message, "error");
+          }
+        });
+      };
+      paint();
+    }
+    draw();
   }
-  var JOURS;
+  var JOURS, ddmm, hh, addDays, mondayOf, toMin, groupKey, idsOf;
   var init_planning = __esm({
     "public/js/pages/planning.js"() {
       init_store();
       init_auth();
       init_utils();
       init_ui();
+      init_print();
+      init_calendar();
       JOURS = [1, 2, 3, 4, 5, 6];
+      ddmm = (d) => `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
+      hh = (t) => String(t || "").slice(0, 5).replace(":", "H");
+      addDays = (d, n) => {
+        const x = new Date(d);
+        x.setDate(x.getDate() + n);
+        return x;
+      };
+      mondayOf = (d) => {
+        const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        x.setDate(x.getDate() - (x.getDay() + 6) % 7);
+        return x;
+      };
+      toMin = (t) => {
+        const [h, m] = String(t || "0:0").split(":").map(Number);
+        return h * 60 + (m || 0);
+      };
+      groupKey = (ids) => [...new Set(ids || [])].sort().join("+");
+      idsOf = (r) => (r.filiere_ids?.length ? r.filiere_ids : [r.filiere_id]).filter(Boolean);
     }
   });
 
@@ -3851,7 +4422,7 @@ ${extra(acc)}
         </div>`,
         async onSubmit(form) {
           const v = { numero: form.numero.value.trim(), type: form.type.value, moyenne: Number(form.moyenne.value), date_delivrance: form.date_delivrance.value, student_id: s.id, site_id: s.site_id, statut: "edite" };
-          if (D.allDiplomas.some((d2) => d2.numero === v.numero)) throw new Error("Ce num\xE9ro de dipl\xF4me existe d\xE9j\xE0.");
+          if (D.allDiplomas.some((d3) => d3.numero === v.numero)) throw new Error("Ce num\xE9ro de dipl\xF4me existe d\xE9j\xE0.");
           v.mention = MENTIONS(v.moyenne);
           const d = await store.insert("diplomas", v, `Dipl\xF4me ${v.numero} \u2014 ${fullName(s)}`);
           if (s.statut !== "diplome") await store.update("students", s.id, { statut: "diplome" });
@@ -3934,6 +4505,9 @@ ${extra(acc)}
         <div class="field"><label>Email de contact</label><input class="input" type="email" name="email" value="${esc(s.email || "")}"></div>
         <div class="field full"><label>T\xE9l\xE9phones</label><input class="input" name="telephones" value="${esc(s.telephones || "")}"></div>
         <div class="field full"><label>Slogan</label><input class="input" name="slogan" value="${esc(s.slogan || "")}"></div>
+        <div class="field full"><label>Minist\xE8re de tutelle (en-t\xEAte des documents)</label><input class="input" name="ministere" value="${esc(s.ministere || "")}"></div>
+        <div class="field"><label>Page Facebook</label><input class="input" name="facebook" value="${esc(s.facebook || "")}"></div>
+        <div class="field full"><label>Notes \xAB N.B \xBB des emplois du temps (une par ligne)</label><textarea class="textarea" name="note_emploi_temps">${esc(s.note_emploi_temps || "")}</textarea></div>
         <div class="field full"><label>Message d\xE9filant (mode Smart TV)</label><textarea class="textarea" name="annonce_tv">${esc(s.annonce_tv || "")}</textarea></div>
       </div></fieldset>
       ${editable ? '<div><button class="btn btn-primary"><i class="fa-solid fa-check"></i> Enregistrer</button></div>' : '<p class="small muted"><i class="fa-solid fa-lock"></i> Seul le Super Administrateur peut modifier ces informations.</p>'}</form>`;
@@ -3998,36 +4572,65 @@ ${extra(acc)}
       });
     }
     async function sessions() {
-      const [list, students] = await store.many("sessions", "students");
+      const [list, students, sites2] = await store.many("sessions", "students", "sites");
       const st = { planifiee: ["Planifi\xE9e", "info"], en_cours: ["En cours", "success"], cloturee: ["Cl\xF4tur\xE9e", "danger"] };
-      box.innerHTML = `<div class="flex between mb-2"><p class="small muted">Les sessions (rentr\xE9es) regroupent les \xE9tudiants et d\xE9terminent le calendrier des mensualit\xE9s.</p>
+      box.innerHTML = `<div class="flex between mb-2 flex-wrap"><p class="small muted">Les sessions (rentr\xE9es) regroupent les \xE9tudiants, fixent le calendrier des mensualit\xE9s et le calendrier de formation (phases, cong\xE9s, \xE9valuations) repris dans les emplois du temps.</p>
       ${isSuper() ? '<button class="btn btn-primary btn-sm" id="add"><i class="fa-solid fa-plus"></i> Nouvelle session</button>' : ""}</div>
-      ${list.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Session</th><th>D\xE9but</th><th>Fin pr\xE9vue</th><th>\xC9tudiants</th><th>Statut</th><th></th></tr></thead><tbody>
-      ${[...list].sort((a, b) => b.date_debut.localeCompare(a.date_debut)).map((s) => `<tr><td class="cell-main"><b>${esc(s.nom)}</b></td><td data-label="D\xE9but">${fdate(s.date_debut)}</td><td data-label="Fin">${fdate(s.date_fin)}</td>
+      ${list.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Session</th><th>P\xE9riode</th><th>Calendrier</th><th>\xC9tudiants</th><th>Statut</th><th></th></tr></thead><tbody>
+      ${[...list].sort((a, b) => b.date_debut.localeCompare(a.date_debut)).map((s) => {
+        const c = s.calendrier || {};
+        const filled = CAL_FIELDS.filter((f) => f.kind === "range" ? c[f.key]?.[0] : c[f.key]).length;
+        return `<tr><td class="cell-main"><b>${esc(s.nom)}</b></td><td data-label="P\xE9riode" class="small">${fdate(s.date_debut)} \u2192 ${fdate(s.date_fin)}</td>
+        <td data-label="Calendrier">${filled ? `<button class="btn btn-sm btn-soft" data-cal="${s.id}"><i class="fa-solid fa-calendar-days"></i> ${filled}/${CAL_FIELDS.length} \xE9tapes</button>` : '<span class="small muted">Non renseign\xE9</span>'}</td>
         <td data-label="\xC9tudiants">${students.filter((x) => x.session_id === s.id).length}</td><td data-label="Statut">${badge(...st[s.statut] || st.planifiee)}</td>
-        <td><div class="actions">${isSuper() ? `<button class="icon-btn sm" data-edit="${s.id}" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>${!students.some((x) => x.session_id === s.id) ? `<button class="icon-btn sm" data-del="${s.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}` : ""}</div></td></tr>`).join("")}
+        <td><div class="actions">${isSuper() ? `<button class="icon-btn sm" data-edit="${s.id}" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>${!students.some((x) => x.session_id === s.id) ? `<button class="icon-btn sm" data-del="${s.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}` : ""}</div></td></tr>`;
+      }).join("")}
       </tbody></table></div>` : empty("Aucune session")}`;
+      const calInputs = (c) => CAL_FIELDS.map((f) => f.kind === "range" ? `<div class="field"><label>${esc(f.label)}</label><div class="flex" style="gap:.4rem"><input class="input" type="date" name="cal_${f.key}_0" value="${esc(c[f.key]?.[0] || "")}" aria-label="${esc(f.label)} \u2014 d\xE9but"><span class="muted">\u2192</span><input class="input" type="date" name="cal_${f.key}_1" value="${esc(c[f.key]?.[1] || "")}" aria-label="${esc(f.label)} \u2014 fin"></div></div>` : `<div class="field"><label for="cal_${f.key}">${esc(f.label)}</label><input class="input" type="date" id="cal_${f.key}" name="cal_${f.key}" value="${esc(c[f.key] || "")}"></div>`).join("");
       const form = (s) => {
         const isNew = !s;
         const d = /* @__PURE__ */ new Date();
-        s = s || { date_debut: iso(new Date(d.getFullYear(), d.getMonth() + 1, 1)), statut: "planifiee" };
+        s = s || { date_debut: iso(new Date(d.getFullYear(), d.getMonth() + 1, 1)), statut: "planifiee", calendrier: {} };
         formModal({
-          title: isNew ? "Nouvelle session" : "Modifier la session",
-          body: `<div class="form-grid"><div class="field full"><label>Nom *</label><input class="input" name="nom" required value="${esc(s.nom || "")}" placeholder="Session Avril 2027"></div>
+          title: isNew ? "Nouvelle session" : `Modifier \u2014 ${esc(s.nom)}`,
+          size: "lg",
+          body: `<div class="stack"><div class="form-grid"><div class="field full"><label>Nom *</label><input class="input" name="nom" required value="${esc(s.nom || "")}" placeholder="Session Octobre 2026"></div>
           <div class="field"><label>Date de d\xE9but *</label><input class="input" type="date" name="date_debut" id="dd" required value="${esc(s.date_debut)}"></div>
-          <div class="field"><label>Date de fin pr\xE9vue</label><input class="input" type="date" name="date_fin" id="df" value="${esc(s.date_fin || "")}"></div>
-          <div class="field"><label>Statut</label><select class="select" name="statut">${Object.entries(st).map(([k2, v]) => `<option value="${k2}" ${s.statut === k2 ? "selected" : ""}>${v[0]}</option>`).join("")}</select></div></div>`,
+          <div class="field"><label>Date de fin</label><input class="input" type="date" name="date_fin" id="df" value="${esc(s.date_fin || "")}"></div>
+          <div class="field"><label>Statut</label><select class="select" name="statut">${Object.entries(st).map(([k2, v]) => `<option value="${k2}" ${s.statut === k2 ? "selected" : ""}>${v[0]}</option>`).join("")}</select></div></div>
+          <div class="form-section"><h4>Calendrier de formation professionnelle</h4>
+            <div class="flex mb-2"><button type="button" class="btn btn-sm btn-ghost" id="autocal"><i class="fa-solid fa-wand-magic-sparkles"></i> Proposer \xE0 partir de la date de d\xE9but</button><span class="small muted">Mod\xE8le : 2 phases, cong\xE9s et \xE9valuations d'une semaine.</span></div>
+            <div class="form-grid">${calInputs(s.calendrier || {})}</div></div></div>`,
           onMount(f) {
             f.querySelector("#dd").onchange = (e) => {
-              if (!f.querySelector("#df").value) f.querySelector("#df").value = iso(addMonths(e.target.value, 10));
               if (!f.nom.value) {
                 const x = new Date(e.target.value);
                 f.nom.value = "Session " + x.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }).replace(/^./, (c) => c.toUpperCase());
               }
             };
+            f.querySelector("#autocal").onclick = () => {
+              if (!f.date_debut.value) return toast("Indiquez la date de d\xE9but", "info");
+              const c = proposeCalendar(f.date_debut.value);
+              for (const k2 of CAL_FIELDS) {
+                if (k2.kind === "range") {
+                  f[`cal_${k2.key}_0`].value = c[k2.key]?.[0] || "";
+                  f[`cal_${k2.key}_1`].value = c[k2.key]?.[1] || "";
+                } else f[`cal_${k2.key}`].value = c[k2.key] || "";
+              }
+              if (!f.date_fin.value) f.date_fin.value = c.expose[0];
+              toast("Calendrier propos\xE9 \u2014 ajustez si besoin", "info");
+            };
           },
           async onSubmit(f) {
-            const v = formData(f);
+            const v = { nom: f.nom.value.trim(), date_debut: f.date_debut.value, date_fin: f.date_fin.value || null, statut: f.statut.value, calendrier: {} };
+            for (const k2 of CAL_FIELDS) {
+              if (k2.kind === "range") {
+                const a = f[`cal_${k2.key}_0`].value, b = f[`cal_${k2.key}_1`].value;
+                v.calendrier[k2.key] = a ? [a, b || a] : null;
+                if (a && b && b < a) throw new Error(`${k2.label} : la fin est avant le d\xE9but.`);
+              } else v.calendrier[k2.key] = f[`cal_${k2.key}`].value || null;
+            }
+            if (v.date_fin && v.date_fin < v.date_debut) throw new Error("La date de fin est avant la date de d\xE9but.");
             if (isNew) await store.insert("sessions", v, v.nom);
             else await store.update("sessions", s.id, v, v.nom);
             toast("Session enregistr\xE9e");
@@ -4037,6 +4640,7 @@ ${extra(acc)}
       };
       box.querySelector("#add")?.addEventListener("click", () => form());
       box.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form(list.find((s) => s.id === b.dataset.edit)));
+      box.querySelectorAll("[data-cal]").forEach((b) => b.onclick = async () => printHTML(calendarHTML(list.find((s) => s.id === b.dataset.cal), await store.settings(), sites2)));
       box.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
         if (await confirmDialog({ title: "Supprimer la session ?", confirmLabel: "Supprimer" })) {
           await store.remove("sessions", b.dataset.del);
@@ -4104,12 +4708,37 @@ ${extra(acc)}
     }
     draw();
   }
+  function proposeCalendar(start) {
+    const sh = (d, n) => {
+      const x = new Date(d);
+      x.setDate(x.getDate() + n);
+      return iso(x);
+    };
+    const d0 = new Date(start);
+    const p1fin = sh(d0, 7 * 14 - 2), reprise = sh(d0, 7 * 14 + 14);
+    const fin = sh(reprise, 7 * 11 - 2);
+    return {
+      lancement: iso(d0),
+      debut_cours: sh(d0, 1),
+      phase1_fin: p1fin,
+      conge_mi: [sh(p1fin, 2), sh(p1fin, 7)],
+      eval_mi: [sh(p1fin, 9), sh(p1fin, 14)],
+      reprise,
+      fin_cours: fin,
+      conge_fin: [sh(fin, 2), sh(fin, 7)],
+      eval_fin: [sh(fin, 9), sh(fin, 14)],
+      expose: [sh(fin, 16), sh(fin, 21)],
+      publication: sh(fin, 52),
+      ceremonie: null
+    };
+  }
   var init_parametres = __esm({
     "public/js/pages/parametres.js"() {
       init_store();
       init_auth();
       init_utils();
       init_ui();
+      init_calendar();
       init_avatars();
       init_app();
       init_config();

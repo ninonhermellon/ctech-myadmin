@@ -1,7 +1,7 @@
 // Service worker — C-Tech MyAdmin
 // Stratégie : coquille de l'application en cache (stale-while-revalidate),
 // API Supabase toujours en réseau.
-const VERSION = 'ctech-myadmin-v1.3.0';
+const VERSION = 'ctech-myadmin-v1.4.0';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/env.js', 'js/app.bundle.js',
   'assets/img/logo.png', 'assets/icons/icon-192.png', 'assets/icons/icon-512.png',

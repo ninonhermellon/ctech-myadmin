@@ -35,7 +35,7 @@ export async function render({ el, app }) {
             ${can('filieres', 'u') ? `<div class="flex" style="gap:.3rem"><button class="icon-btn sm" data-esec="${s.id}" aria-label="Modifier le secteur"><i class="fa-solid fa-pen"></i></button>${can('filieres', 'd') ? `<button class="icon-btn sm" data-dsec="${s.id}" aria-label="Supprimer le secteur"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ''}</div>` : ''}</div>
           <div class="price-row mt-2"><div class="price-pill"><span>Inscription</span><b>${fcfa(s.frais_inscription)}</b></div><div class="price-pill"><span>Mensualité</span><b>${fcfa(s.mensualite)}</b></div></div>
           <ul>${list.map(f => { const fe = feesFor(f, s); const custom = f.frais_inscription != null || f.mensualite != null; return `<li style="${f.actif === false ? 'opacity:.5' : ''}">
-            <span class="grow"><b style="font-weight:600">${esc(f.nom)}</b><br><span class="tiny muted">${f.duree_mois} mois · ${f.duree_mois >= 10 ? 'DQP' : 'CQP'}${custom ? ` · ${num(fe.ins)} / ${num(fe.men)} FCFA` : ''}${f.actif === false ? ' · inactive' : ''}</span></span>
+            <span class="grow"><b style="font-weight:600">${esc(f.nom)}</b>${f.sigle ? ` <span class="tag">${esc(f.sigle)}</span>` : ''}<br><span class="tiny muted">${f.duree_mois} mois · ${f.duree_mois >= 10 ? 'DQP' : 'CQP'}${custom ? ` · ${num(fe.ins)} / ${num(fe.men)} FCFA` : ''}${f.actif === false ? ' · inactive' : ''}</span></span>
             <span class="tag">${count(f.id)} <i class="fa-solid fa-user-graduate" style="margin-left:.3rem"></i></span>
             ${can('filieres', 'u') ? `<button class="icon-btn sm" data-efil="${f.id}" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ''}
             ${can('filieres', 'd') ? `<button class="icon-btn sm" data-dfil="${f.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ''}</li>`; }).join('') || '<li class="muted">Aucune filière</li>'}</ul>
@@ -88,7 +88,8 @@ export async function render({ el, app }) {
     formModal({
       title: isNew ? 'Nouvelle filière' : `Modifier — ${esc(f.nom)}`,
       body: `<div class="form-grid">
-        <div class="field full"><label>Nom de la filière *</label><input class="input" name="nom" required value="${esc(f.nom || '')}"></div>
+        <div class="field"><label>Nom de la filière *</label><input class="input" name="nom" required value="${esc(f.nom || '')}"></div>
+        <div class="field"><label>Sigle</label><input class="input" name="sigle" maxlength="10" value="${esc(f.sigle || '')}" placeholder="Ex. AD, OGC, VP" style="text-transform:uppercase"><span class="hint">Utilisé dans les emplois du temps (« AD &amp; SB »)</span></div>
         <div class="field"><label>Secteur *</label><select class="select" name="secteur_id" required>${options(secteurs, f.secteur_id)}</select></div>
         <div class="field"><label>Durée *</label><select class="select" name="duree_mois"><option value="6" ${f.duree_mois == 6 ? 'selected' : ''}>6 mois — CQP</option><option value="10" ${f.duree_mois == 10 ? 'selected' : ''}>10 mois — DQP</option></select></div>
         <div class="field"><label>Frais d'inscription spécifiques</label><input class="input" type="number" min="0" name="frais_inscription" value="${f.frais_inscription ?? ''}" placeholder="Tarif du secteur"><span class="hint">Laisser vide pour appliquer le tarif du secteur</span></div>
@@ -96,7 +97,7 @@ export async function render({ el, app }) {
         <div class="field full flex"><label class="switch"><input type="checkbox" name="actif" ${f.actif !== false ? 'checked' : ''}><span></span></label><span class="small bold">Filière ouverte aux inscriptions</span></div>
       </div>`,
       async onSubmit(form) {
-        const v = formData(form); v.duree_mois = Number(v.duree_mois);
+        const v = formData(form); v.duree_mois = Number(v.duree_mois); v.sigle = v.sigle ? v.sigle.toUpperCase() : null;
         if (isNew) await store.insert('filieres', v, `Filière ${v.nom}`); else await store.update('filieres', f.id, v, `Filière ${v.nom}`);
         toast('Filière enregistrée'); draw();
       },

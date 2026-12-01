@@ -4,11 +4,11 @@ import { buildSeed } from './seed.js';
 import { uid } from '../utils.js';
 import { setCurrentUser, siteScope } from '../auth.js';
 
-export const TABLES = ['settings', 'sites', 'secteurs', 'filieres', 'sessions', 'profiles', 'students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity'];
+export const TABLES = ['settings', 'sites', 'secteurs', 'filieres', 'sessions', 'profiles', 'students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity', 'jours_feries'];
 // Tables cloisonnées par site
 const SCOPED = new Set(['students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity']);
 
-const LS_DB = 'ctech.db.v3';
+const LS_DB = 'ctech.db.v4';
 const LS_SESSION = 'ctech.session.v1';
 const listeners = new Set();
 const cache = new Map();

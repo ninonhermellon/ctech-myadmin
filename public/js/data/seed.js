@@ -18,7 +18,8 @@ const MODULES_FIL = {
   'sec-numerique': ['Photoshop', 'Illustrator', 'HTML/CSS', 'JavaScript', 'Premiere Pro', 'Prise de vue'],
   'sec-genie-civil': ['AutoCAD', 'Dessin technique', 'Topométrie', 'Résistance des matériaux', 'Mécanique des sols', 'Béton armé'],
 };
-const FORMATEURS = ['M. Okemba', 'Mme Bouanga', 'M. Ibara', 'Mme Malonga', 'M. Mpika', 'Mme Tchicaya', 'M. Ngoma', 'Mme Itoua', 'M. Poaty', 'Mme Elenga', 'M. Makosso', 'Mme Kouka'];
+const FORMATEURS = ['M. BAKA', 'Mme ABARAKA', 'M. MOUANDA', 'M. MABIALA', 'M. BOUEYA', 'M. NGOBOU', 'Mme BILONGO', 'M. YOKA', 'M. OKIEROU', 'M. MOUYOLOLO', 'M. KAMGNA', 'Mme ITOUA'];
+const CRENEAUX = [['08:00', '10:00'], ['08:00', '10:30'], ['08:00', '11:00'], ['09:00', '12:00'], ['10:00', '12:00'], ['10:00', '13:00'], ['10:30', '13:00'], ['12:00', '15:00']];
 
 function firstMonday(d) {
   d = new Date(d.getFullYear(), d.getMonth(), 1);
@@ -48,7 +49,9 @@ export function buildSeed() {
   db.sessions = [s1, s2, s3, s4].map((d, i) => ({
     id: `ses-${i + 1}`, nom: `Session ${label(d)}`, date_debut: iso(d), date_fin: iso(addMonths(d, 10)),
     statut: i === 0 ? 'cloturee' : i === 3 ? 'planifiee' : 'en_cours', created_at: now,
+    calendrier: sessionCalendar(d),
   }));
+  db.jours_feries = joursFeries(today.getFullYear() - 1, today.getFullYear() + 1);
 
   // Utilisateurs de démonstration
   const perm = (site) => ({ ...DEFAULT_STANDARD_PERMS });
@@ -190,14 +193,34 @@ export function buildSeed() {
         db.grades.push({ id: `gr-${gr++}`, evaluation_id: e.id, student_id: st.id, site_id, note: Math.min(20, Math.round((base + (r() - .4) * 4) * 4) / 4), appreciation: null, created_at: now });
       }
     }
-    // Emploi du temps : uniquement sessions en cours
-    if (ses.statut === 'en_cours' && elapsed <= fil.duree_mois) {
-      const days = [1, 2, 3, 4, 5, 6].sort(() => r() - .5).slice(0, between(2, 3));
-      const morning = r() < .5;
-      for (const jour of days) {
+  }
+
+  // Emploi du temps : cours datés semaine par semaine (sessions en cours), AD & SB en cours commun
+  const holidays = new Set(db.jours_feries.map(j => j.date));
+  const grpDone = new Set();
+  for (const [key] of Object.entries(groups)) {
+    const [site_id, filiere_id, session_id] = key.split('|');
+    const ses = db.sessions.find(s => s.id === session_id);
+    if (ses.statut !== 'en_cours') continue;
+    const fil = db.filieres.find(f => f.id === filiere_id);
+    const ids = ['fil-assist-direction', 'fil-secretariat'].includes(filiere_id) ? ['fil-assist-direction', 'fil-secretariat'] : [filiere_id];
+    const gk = `${site_id}|${session_id}|${ids.join('+')}`;
+    if (grpDone.has(gk)) continue; grpDone.add(gk);
+    const mods = MODULES_FIL[fil.secteur_id];
+    const slots = [1, 2, 3, 4, 5, 6].sort(() => r() - .5).slice(0, between(2, 4)).map(jour => ({ jour, cr: pick(CRENEAUX), prof: pick(FORMATEURS), mod: between(0, mods.length - 1), salle: `Salle ${between(1, 6)}` }));
+    const start = new Date(Math.max(new Date(ses.date_debut), addMonths(today, -1)));
+    const end = new Date(Math.min(new Date(ses.calendrier.fin_cours || ses.date_fin), addMonths(today, 2)));
+    const mon0 = new Date(start); mon0.setDate(mon0.getDate() - ((mon0.getDay() + 6) % 7));
+    let week = 0;
+    for (let mon = new Date(mon0); mon <= end; mon.setDate(mon.getDate() + 7), week++) {
+      for (const sl of slots) {
+        const d = new Date(mon); d.setDate(d.getDate() + sl.jour - 1);
+        const ds = iso(d);
+        if (d < start || d > end || holidays.has(ds) || inBreak(ses.calendrier, ds)) continue;
         db.schedules.push({
-          id: `sch-${sc++}`, site_id, filiere_id, session_id, jour, heure_debut: morning ? '08:00' : '14:00', heure_fin: morning ? '11:00' : '17:00',
-          module: pick(mods), formateur: pick(FORMATEURS), salle: `Salle ${between(1, 6)}`, created_at: now,
+          id: `sch-${sc++}`, site_id, filiere_id: ids[0], filiere_ids: ids, session_id, date: ds, jour: sl.jour,
+          heure_debut: sl.cr[0], heure_fin: sl.cr[1], module: mods[(sl.mod + Math.floor(week / 2)) % mods.length],
+          formateur: sl.prof, salle: sl.salle, created_at: now,
         });
       }
     }
@@ -254,4 +277,40 @@ export function buildSeed() {
 
   db.activity = [];
   return db;
+}
+
+/* --------- Calendrier de formation et jours fériés (République du Congo) --------- */
+function shift(d, days) { const x = new Date(d); x.setDate(x.getDate() + days); return x; }
+function sessionCalendar(start) {
+  // Modèle « Session Octobre 2026 » : 1ʳᵉ phase ≈ 14 semaines, congé, évaluation, 2ᵉ phase ≈ 11 semaines
+  const lancement = start, debut = shift(start, 1);
+  const p1fin = shift(start, 7 * 14 - 2);          // samedi
+  const congeMi = [shift(p1fin, 2), shift(p1fin, 7)];
+  const evalMi = [shift(p1fin, 9), shift(p1fin, 14)];
+  const reprise = shift(p1fin, 16);
+  const finCours = shift(reprise, 7 * 11 - 2);
+  const congeFin = [shift(finCours, 2), shift(finCours, 7)];
+  const evalFin = [shift(finCours, 9), shift(finCours, 14)];
+  const expose = [shift(finCours, 16), shift(finCours, 21)];
+  const D = x => iso(x), R = a => a.map(iso);
+  return { lancement: D(lancement), debut_cours: D(debut), phase1_fin: D(p1fin), conge_mi: R(congeMi), eval_mi: R(evalMi), reprise: D(reprise), fin_cours: D(finCours), conge_fin: R(congeFin), eval_fin: R(evalFin), expose: R(expose), publication: D(shift(expose[1], 31)), ceremonie: null };
+}
+function inBreak(c, ds) {
+  return ['conge_mi', 'eval_mi', 'conge_fin', 'eval_fin', 'expose'].some(k => Array.isArray(c?.[k]) && ds >= c[k][0] && ds <= c[k][1]);
+}
+function easter(y) { // algorithme de Meeus
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  return new Date(y, Math.floor((h + l - 7 * m + 114) / 31) - 1, ((h + l - 7 * m + 114) % 31) + 1);
+}
+export function joursFeries(from, to) {
+  const out = [];
+  for (let y = from; y <= to; y++) {
+    const e = easter(y);
+    [[`${y}-01-01`, 'Jour de l\'an'], [iso(shift(e, 1)), 'Lundi de Pâques'], [`${y}-05-01`, 'Fête du Travail'], [iso(shift(e, 39)), 'Ascension'],
+      [iso(shift(e, 50)), 'Lundi de Pentecôte'], [`${y}-06-10`, 'Fête de la Réconciliation'], [`${y}-08-15`, 'Fête de l\'Indépendance'],
+      [`${y}-11-01`, 'Toussaint'], [`${y}-11-28`, 'Fête de la République'], [`${y}-12-25`, 'Noël']]
+      .forEach(([date, libelle]) => out.push({ id: `jf-${date}`, date, libelle, type: 'ferie', site_id: null }));
+  }
+  return out;
 }

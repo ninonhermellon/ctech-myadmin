@@ -8,13 +8,16 @@ export const INSTITUT = {
   email: 'contact@ctech.cg',
   devise: 'FCFA',
   directeur: 'Directeur Général',
+  ministere: 'Ministère de l\'Enseignement Technique et Professionnel',
+  facebook: 'C-Tech',
+  note_emploi_temps: 'Pour des raisons organisationnelles, cet emploi du temps peut être modifié.\nL\'accès à la salle est interdit 30 minutes après le début du cours.',
 };
 
 export const SITES = [
-  { id: 'site-bzv-och', code: 'BZV-OCH', nom: 'Site OCH', ville: 'Brazzaville', adresse: '233 rue de la Libération OCH (entre la poissonnerie du rail et le commissariat de l\'OCH)', telephone: '+242 06 497 03 01', actif: true },
-  { id: 'site-bzv-ptp', code: 'BZV-PTP', nom: 'Site Poto-Poto', ville: 'Brazzaville', adresse: '22 rue Likouala, Immeuble Dabo, en face de la BCH Rond-Point Poto-Poto', telephone: '+242 05 079 57 58', actif: true },
-  { id: 'site-pnr-1', code: 'PNR-1', nom: 'Site Pointe-Noire 1', ville: 'Pointe-Noire', adresse: 'Adresse à compléter', telephone: '+242 05 557 58 32', actif: true },
-  { id: 'site-pnr-2', code: 'PNR-2', nom: 'Site Pointe-Noire 2', ville: 'Pointe-Noire', adresse: 'Adresse à compléter', telephone: '+242 05 020 74 94', actif: true },
+  { id: 'site-bzv-och', code: 'BZV-OCH', nom: 'Site OCH', ville: 'Brazzaville', adresse: '233, Rue de la Libération, Quartier OCH Moungali III, entre l\'école Pilote et la Poissonnerie du Rail', telephone: '+242 06 497 03 01', actif: true },
+  { id: 'site-bzv-ptp', code: 'BZV-PTP', nom: 'Site Poto-Poto', ville: 'Brazzaville', adresse: 'Immeuble Dabo, n°22 rue Likouala, Réf. en face de la BCH Poto-Poto (côté à côté avec la Commune)', telephone: '+242 05 079 57 58', actif: true },
+  { id: 'site-pnr-1', code: 'PNR-1', nom: 'Site Pointe-Noire 1', ville: 'Pointe-Noire', adresse: '82, Av Nelson MANDELA, Quartier SOCOPRISE, entre le rond-point ILAMA et la station PUMA (Arrêt OCI)', telephone: '+242 05 557 58 32', actif: true },
+  { id: 'site-pnr-2', code: 'PNR-2', nom: 'Site Pointe-Noire 2', ville: 'Pointe-Noire', adresse: 'Av. Marien Ngouabi (bord-bord), Quartier OCH, entre les arrêts de bus 2 palmiers et la pharmacie La Grande', telephone: '+242 05 020 74 94', actif: true },
   { id: 'site-pnr-3', code: 'PNR-3', nom: 'Site Pointe-Noire 3', ville: 'Pointe-Noire', adresse: 'Adresse à compléter', telephone: '+242 05 020 74 94', actif: true },
 ];
 
@@ -25,7 +28,13 @@ export const SECTEURS = [
   { id: 'sec-genie-civil', nom: 'Secteur Génie Civil', icone: 'fa-helmet-safety', couleur: '#0891b2', frais_inscription: 15000, mensualite: 25000, ordre: 4 },
 ];
 
-const F = (id, secteur_id, nom, duree = 6) => ({ id, secteur_id, nom, duree_mois: duree, actif: true });
+const F = (id, secteur_id, nom, duree = 6) => ({ id, secteur_id, nom, sigle: SIGLES[id] || null, duree_mois: duree, actif: true });
+const SIGLES = {
+  'fil-assist-direction': 'AD', 'fil-secretariat': 'SB', 'fil-assist-rh': 'ARH', 'fil-commerce-intl': 'CIT', 'fil-gestion-compta': 'GC',
+  'fil-caisse': 'OGC', 'fil-logistique': 'LGS', 'fil-pharmacie': 'VP', 'fil-delegation-med': 'DM', 'fil-reseaux-sys': 'ARS', 'fil-bdd': 'ABD',
+  'fil-maintenance': 'MRI', 'fil-design': 'DG', 'fil-dev-web': 'DW', 'fil-video': 'CMV', 'fil-architecture': 'ARCH', 'fil-topographie': 'TOPO',
+  'fil-geotechnique': 'GEO', 'fil-structure': 'STR',
+};
 export const FILIERES = [
   F('fil-assist-direction', 'sec-tertiaire', 'Assistanat de Direction'),
   F('fil-assist-rh', 'sec-tertiaire', 'Assistanat des Ressources Humaines'),

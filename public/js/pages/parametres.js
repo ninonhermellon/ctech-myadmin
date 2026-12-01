@@ -1,7 +1,8 @@
 import { store } from '../data/store.js';
 import { can, me, isSuper, isAdmin, ROLES } from '../auth.js';
 import { esc, formData, fdate, iso, addMonths } from '../utils.js';
-import { toast, formModal, confirmDialog, badge, empty, avatar } from '../ui.js';
+import { toast, formModal, confirmDialog, badge, empty, avatar, printHTML } from '../ui.js';
+import { CAL_FIELDS, calendarHTML } from '../calendar.js';
 import { userPic, displayName } from '../avatars.js';
 import { rerenderShell, sidebarCollapsed, setSidebarCollapsed } from '../app.js';
 import { ENV } from '../config.js';
@@ -39,6 +40,9 @@ export async function render({ el, app, query }) {
         <div class="field"><label>Email de contact</label><input class="input" type="email" name="email" value="${esc(s.email || '')}"></div>
         <div class="field full"><label>Téléphones</label><input class="input" name="telephones" value="${esc(s.telephones || '')}"></div>
         <div class="field full"><label>Slogan</label><input class="input" name="slogan" value="${esc(s.slogan || '')}"></div>
+        <div class="field full"><label>Ministère de tutelle (en-tête des documents)</label><input class="input" name="ministere" value="${esc(s.ministere || '')}"></div>
+        <div class="field"><label>Page Facebook</label><input class="input" name="facebook" value="${esc(s.facebook || '')}"></div>
+        <div class="field full"><label>Notes « N.B » des emplois du temps (une par ligne)</label><textarea class="textarea" name="note_emploi_temps">${esc(s.note_emploi_temps || '')}</textarea></div>
         <div class="field full"><label>Message défilant (mode Smart TV)</label><textarea class="textarea" name="annonce_tv">${esc(s.annonce_tv || '')}</textarea></div>
       </div></fieldset>
       ${editable ? '<div><button class="btn btn-primary"><i class="fa-solid fa-check"></i> Enregistrer</button></div>' : '<p class="small muted"><i class="fa-solid fa-lock"></i> Seul le Super Administrateur peut modifier ces informations.</p>'}</form>`;
@@ -90,29 +94,65 @@ export async function render({ el, app, query }) {
   }
 
   async function sessions() {
-    const [list, students] = await store.many('sessions', 'students');
+    const [list, students, sites] = await store.many('sessions', 'students', 'sites');
     const st = { planifiee: ['Planifiée', 'info'], en_cours: ['En cours', 'success'], cloturee: ['Clôturée', 'danger'] };
-    box.innerHTML = `<div class="flex between mb-2"><p class="small muted">Les sessions (rentrées) regroupent les étudiants et déterminent le calendrier des mensualités.</p>
+    box.innerHTML = `<div class="flex between mb-2 flex-wrap"><p class="small muted">Les sessions (rentrées) regroupent les étudiants, fixent le calendrier des mensualités et le calendrier de formation (phases, congés, évaluations) repris dans les emplois du temps.</p>
       ${isSuper() ? '<button class="btn btn-primary btn-sm" id="add"><i class="fa-solid fa-plus"></i> Nouvelle session</button>' : ''}</div>
-      ${list.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Session</th><th>Début</th><th>Fin prévue</th><th>Étudiants</th><th>Statut</th><th></th></tr></thead><tbody>
-      ${[...list].sort((a, b) => b.date_debut.localeCompare(a.date_debut)).map(s => `<tr><td class="cell-main"><b>${esc(s.nom)}</b></td><td data-label="Début">${fdate(s.date_debut)}</td><td data-label="Fin">${fdate(s.date_fin)}</td>
+      ${list.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Session</th><th>Période</th><th>Calendrier</th><th>Étudiants</th><th>Statut</th><th></th></tr></thead><tbody>
+      ${[...list].sort((a, b) => b.date_debut.localeCompare(a.date_debut)).map(s => {
+        const c = s.calendrier || {}; const filled = CAL_FIELDS.filter(f => f.kind === 'range' ? c[f.key]?.[0] : c[f.key]).length;
+        return `<tr><td class="cell-main"><b>${esc(s.nom)}</b></td><td data-label="Période" class="small">${fdate(s.date_debut)} → ${fdate(s.date_fin)}</td>
+        <td data-label="Calendrier">${filled ? `<button class="btn btn-sm btn-soft" data-cal="${s.id}"><i class="fa-solid fa-calendar-days"></i> ${filled}/${CAL_FIELDS.length} étapes</button>` : '<span class="small muted">Non renseigné</span>'}</td>
         <td data-label="Étudiants">${students.filter(x => x.session_id === s.id).length}</td><td data-label="Statut">${badge(...(st[s.statut] || st.planifiee))}</td>
-        <td><div class="actions">${isSuper() ? `<button class="icon-btn sm" data-edit="${s.id}" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>${!students.some(x => x.session_id === s.id) ? `<button class="icon-btn sm" data-del="${s.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ''}` : ''}</div></td></tr>`).join('')}
+        <td><div class="actions">${isSuper() ? `<button class="icon-btn sm" data-edit="${s.id}" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>${!students.some(x => x.session_id === s.id) ? `<button class="icon-btn sm" data-del="${s.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ''}` : ''}</div></td></tr>`;
+      }).join('')}
       </tbody></table></div>` : empty('Aucune session')}`;
+
+    const calInputs = c => CAL_FIELDS.map(f => f.kind === 'range'
+      ? `<div class="field"><label>${esc(f.label)}</label><div class="flex" style="gap:.4rem"><input class="input" type="date" name="cal_${f.key}_0" value="${esc(c[f.key]?.[0] || '')}" aria-label="${esc(f.label)} — début"><span class="muted">→</span><input class="input" type="date" name="cal_${f.key}_1" value="${esc(c[f.key]?.[1] || '')}" aria-label="${esc(f.label)} — fin"></div></div>`
+      : `<div class="field"><label for="cal_${f.key}">${esc(f.label)}</label><input class="input" type="date" id="cal_${f.key}" name="cal_${f.key}" value="${esc(c[f.key] || '')}"></div>`).join('');
+
     const form = s => {
-      const isNew = !s; const d = new Date(); s = s || { date_debut: iso(new Date(d.getFullYear(), d.getMonth() + 1, 1)), statut: 'planifiee' };
+      const isNew = !s; const d = new Date(); s = s || { date_debut: iso(new Date(d.getFullYear(), d.getMonth() + 1, 1)), statut: 'planifiee', calendrier: {} };
       formModal({
-        title: isNew ? 'Nouvelle session' : 'Modifier la session',
-        body: `<div class="form-grid"><div class="field full"><label>Nom *</label><input class="input" name="nom" required value="${esc(s.nom || '')}" placeholder="Session Avril 2027"></div>
+        title: isNew ? 'Nouvelle session' : `Modifier — ${esc(s.nom)}`, size: 'lg',
+        body: `<div class="stack"><div class="form-grid"><div class="field full"><label>Nom *</label><input class="input" name="nom" required value="${esc(s.nom || '')}" placeholder="Session Octobre 2026"></div>
           <div class="field"><label>Date de début *</label><input class="input" type="date" name="date_debut" id="dd" required value="${esc(s.date_debut)}"></div>
-          <div class="field"><label>Date de fin prévue</label><input class="input" type="date" name="date_fin" id="df" value="${esc(s.date_fin || '')}"></div>
-          <div class="field"><label>Statut</label><select class="select" name="statut">${Object.entries(st).map(([k, v]) => `<option value="${k}" ${s.statut === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></div></div>`,
-        onMount(f) { f.querySelector('#dd').onchange = e => { if (!f.querySelector('#df').value) f.querySelector('#df').value = iso(addMonths(e.target.value, 10)); if (!f.nom.value) { const x = new Date(e.target.value); f.nom.value = 'Session ' + x.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }).replace(/^./, c => c.toUpperCase()); } }; },
-        async onSubmit(f) { const v = formData(f); if (isNew) await store.insert('sessions', v, v.nom); else await store.update('sessions', s.id, v, v.nom); toast('Session enregistrée'); sessions(); },
+          <div class="field"><label>Date de fin</label><input class="input" type="date" name="date_fin" id="df" value="${esc(s.date_fin || '')}"></div>
+          <div class="field"><label>Statut</label><select class="select" name="statut">${Object.entries(st).map(([k, v]) => `<option value="${k}" ${s.statut === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></div></div>
+          <div class="form-section"><h4>Calendrier de formation professionnelle</h4>
+            <div class="flex mb-2"><button type="button" class="btn btn-sm btn-ghost" id="autocal"><i class="fa-solid fa-wand-magic-sparkles"></i> Proposer à partir de la date de début</button><span class="small muted">Modèle : 2 phases, congés et évaluations d'une semaine.</span></div>
+            <div class="form-grid">${calInputs(s.calendrier || {})}</div></div></div>`,
+        onMount(f) {
+          f.querySelector('#dd').onchange = e => {
+            if (!f.nom.value) { const x = new Date(e.target.value); f.nom.value = 'Session ' + x.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }).replace(/^./, c => c.toUpperCase()); }
+          };
+          f.querySelector('#autocal').onclick = () => {
+            if (!f.date_debut.value) return toast('Indiquez la date de début', 'info');
+            const c = proposeCalendar(f.date_debut.value);
+            for (const k of CAL_FIELDS) {
+              if (k.kind === 'range') { f[`cal_${k.key}_0`].value = c[k.key]?.[0] || ''; f[`cal_${k.key}_1`].value = c[k.key]?.[1] || ''; }
+              else f[`cal_${k.key}`].value = c[k.key] || '';
+            }
+            if (!f.date_fin.value) f.date_fin.value = c.expose[0];
+            toast('Calendrier proposé — ajustez si besoin', 'info');
+          };
+        },
+        async onSubmit(f) {
+          const v = { nom: f.nom.value.trim(), date_debut: f.date_debut.value, date_fin: f.date_fin.value || null, statut: f.statut.value, calendrier: {} };
+          for (const k of CAL_FIELDS) {
+            if (k.kind === 'range') { const a = f[`cal_${k.key}_0`].value, b = f[`cal_${k.key}_1`].value; v.calendrier[k.key] = a ? [a, b || a] : null; if (a && b && b < a) throw new Error(`${k.label} : la fin est avant le début.`); }
+            else v.calendrier[k.key] = f[`cal_${k.key}`].value || null;
+          }
+          if (v.date_fin && v.date_fin < v.date_debut) throw new Error('La date de fin est avant la date de début.');
+          if (isNew) await store.insert('sessions', v, v.nom); else await store.update('sessions', s.id, v, v.nom);
+          toast('Session enregistrée'); sessions();
+        },
       });
     };
     box.querySelector('#add')?.addEventListener('click', () => form());
     box.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => form(list.find(s => s.id === b.dataset.edit)));
+    box.querySelectorAll('[data-cal]').forEach(b => b.onclick = async () => printHTML(calendarHTML(list.find(s => s.id === b.dataset.cal), await store.settings(), sites)));
     box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (await confirmDialog({ title: 'Supprimer la session ?', confirmLabel: 'Supprimer' })) { await store.remove('sessions', b.dataset.del); toast('Session supprimée'); sessions(); } });
   }
 
@@ -167,4 +207,18 @@ export async function render({ el, app, query }) {
   }
 
   draw();
+}
+
+/** Calendrier type (modèle Session Octobre 2026) à partir de la date de lancement */
+function proposeCalendar(start) {
+  const sh = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return iso(x); };
+  const d0 = new Date(start);
+  const p1fin = sh(d0, 7 * 14 - 2), reprise = sh(d0, 7 * 14 + 14);
+  const fin = sh(reprise, 7 * 11 - 2);
+  return {
+    lancement: iso(d0), debut_cours: sh(d0, 1), phase1_fin: p1fin,
+    conge_mi: [sh(p1fin, 2), sh(p1fin, 7)], eval_mi: [sh(p1fin, 9), sh(p1fin, 14)], reprise,
+    fin_cours: fin, conge_fin: [sh(fin, 2), sh(fin, 7)], eval_fin: [sh(fin, 9), sh(fin, 14)], expose: [sh(fin, 16), sh(fin, 21)],
+    publication: sh(fin, 52), ceremonie: null,
+  };
 }
