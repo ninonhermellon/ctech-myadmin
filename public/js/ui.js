@@ -117,15 +117,67 @@ export function empty(text = 'Aucune donnée', icon = 'fa-inbox', action = '') {
 
 export function loading() { return '<div class="spinner" role="status" aria-label="Chargement"></div>'; }
 
-/** Impression d'un fragment HTML (reçu, certificat, carte) */
-export function printHTML(html, { landscape = false } = {}) {
-  const area = document.getElementById('print-area');
-  area.innerHTML = html + (landscape ? '<style>@page{size:A4 landscape;margin:8mm}</style>' : '');
-  const imgs = [...area.querySelectorAll('img')];
-  Promise.all(imgs.map(i => i.complete ? 1 : new Promise(r => { i.onload = i.onerror = r; }))).then(() => {
-    window.print();
-    setTimeout(() => { area.innerHTML = ''; }, 500);
+/** Document HTML autonome pour l'impression (cadre isolé, styles de l'application) */
+function printDoc(html, { landscape = false, title = 'Document' } = {}) {
+  const base = new URL('.', location.href).href;
+  return `<!doctype html><html lang="fr" data-theme="light"><head><meta charset="utf-8"><title>${esc(title)}</title>
+<base href="${base}">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="css/app.css">
+<style>@page{size:A4 ${landscape ? 'landscape' : 'portrait'};margin:8mm}
+html,body{background:#fff!important;margin:0}
+body.printing{padding:6mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body.printing .print-area{display:block!important}
+@media print{body.printing{padding:0}}
+@media screen{body.printing .od-page,body.printing .doc-page{box-shadow:0 2px 14px rgba(0,0,0,.12);padding:6mm;margin:0 auto 8mm;max-width:${landscape ? '281mm' : '194mm'}}}</style>
+</head><body class="printing"><div class="print-area">${html}</div></body></html>`;
+}
+
+function whenReady(frame) {
+  return new Promise(resolve => {
+    const doc = frame.contentDocument;
+    const imgs = [...doc.images];
+    const fonts = doc.fonts ? doc.fonts.ready.catch(() => {}) : Promise.resolve();
+    Promise.all([fonts, ...imgs.map(i => i.complete ? 1 : new Promise(r => { i.onload = i.onerror = r; }))])
+      .then(() => setTimeout(resolve, 150));
   });
+}
+
+function printFrame(frame, title) {
+  try {
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+  } catch (e) {
+    // repli : nouvelle fenêtre
+    const w = window.open('', '_blank');
+    if (!w) return toast('Autorisez les fenêtres pop-up pour imprimer', 'error');
+    w.document.write(frame.contentDocument.documentElement.outerHTML); w.document.close();
+    w.onload = () => { w.focus(); w.print(); };
+  }
+}
+
+/**
+ * Aperçu + impression d'un document (reçu, carte, attestation, diplôme…).
+ * Le document est rendu dans un cadre isolé : il ne disparaît pas pendant l'impression
+ * (fonctionne aussi sur téléphone, tablette et en PDF).
+ */
+export function printHTML(html, { landscape = false, title = 'Aperçu avant impression', direct = false } = {}) {
+  const m = modal({
+    title: `<i class="fa-solid fa-print c-primary"></i> ${esc(title)}`, size: 'xl',
+    body: `<div class="print-preview"><iframe title="Aperçu du document"></iframe></div>`,
+    footer: `<span class="small muted grow"><i class="fa-solid fa-circle-info"></i> Format A4 ${landscape ? 'paysage' : 'portrait'} · choisissez « Enregistrer en PDF » pour obtenir un fichier.</span>
+      <button class="btn btn-ghost" data-close>Fermer</button><button class="btn btn-primary" data-print disabled><i class="fa-solid fa-print"></i> Imprimer / PDF</button>`,
+  });
+  const frame = m.el.querySelector('iframe');
+  const btn = m.el.querySelector('[data-print]');
+  frame.srcdoc = printDoc(html, { landscape, title });
+  frame.onload = async () => {
+    await whenReady(frame);
+    btn.disabled = false;
+    if (direct) printFrame(frame, title);
+  };
+  btn.onclick = () => printFrame(frame, title);
+  return m;
 }
 
 /** Pagination simple côté client */

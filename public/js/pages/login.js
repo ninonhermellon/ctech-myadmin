@@ -3,16 +3,9 @@ import { toast } from '../ui.js';
 import { esc } from '../utils.js';
 
 const PHOTOS = [1, 2, 3, 4, 5].map(i => `assets/img/ceremonie-${i}.jpg`);
-const DEMO = [
-  { email: 'dg@ctech.cg', label: 'Super Admin', sub: 'Directeur Général' },
-  { email: 'chef.och@ctech.cg', label: 'Administrateur', sub: 'Chef de centre OCH' },
-  { email: 'chef.pnr1@ctech.cg', label: 'Administrateur', sub: 'Superviseur PNR 1' },
-  { email: 'secretariat.och@ctech.cg', label: 'Standard', sub: 'Secrétaire OCH' },
-];
 
 export async function render({ el }) {
   document.title = 'Connexion · C-Tech MyAdmin';
-  const demo = store.mode === 'demo';
   el.innerHTML = `
   <div class="auth">
     <section class="auth-visual" aria-hidden="true">
@@ -40,11 +33,7 @@ export async function render({ el }) {
             <button type="button" class="icon-btn sm" id="toggle-pw" style="position:absolute;right:.4rem;top:50%;transform:translateY(-50%);border:0" aria-label="Afficher le mot de passe"><i class="fa-regular fa-eye"></i></button></div></div>
           <button class="btn btn-primary btn-lg btn-block" type="submit"><i class="fa-solid fa-right-to-bracket"></i> Se connecter</button>
         </form>
-        ${demo ? `
-        <div class="divider">Comptes de démonstration · mot de passe <b>demo1234</b></div>
-        <div class="demo-accounts">${DEMO.map(d => `<button type="button" data-email="${d.email}"><b>${esc(d.label)}</b><span>${esc(d.sub)}</span></button>`).join('')}</div>
-        <p class="tiny muted mt-2"><i class="fa-solid fa-circle-info"></i> Mode démo : les données sont stockées dans ce navigateur. ${localStorage.getItem('ctech.forceDemo') === '1' ? '<button type="button" class="btn btn-sm btn-soft" id="back-prod">Revenir à la base Supabase</button>' : 'Renseignez vos clés Supabase pour passer en production.'}</p>`
-        : `<p class="tiny muted mt-2"><i class="fa-solid fa-lock"></i> Mot de passe oublié ? Contactez votre administrateur de site.</p>`}
+        <p class="tiny muted mt-2"><i class="fa-solid fa-lock"></i> Mot de passe oublié ? Contactez votre administrateur de site.</p>
         <p class="tiny muted mt-3 text-center">© ${new Date().getFullYear()} C-Tech MyAdmin · Institut Congo Technologie · Brazzaville · Pointe-Noire</p>
       </div>
     </section>
@@ -54,13 +43,11 @@ export async function render({ el }) {
   const imgs = el.querySelectorAll('.slides img'); let i = 0;
   const timer = setInterval(() => { imgs[i].classList.remove('on'); i = (i + 1) % imgs.length; imgs[i].classList.add('on'); }, 5000);
 
-  el.querySelector('#back-prod')?.addEventListener('click', () => { localStorage.removeItem('ctech.forceDemo'); location.reload(); });
   const form = el.querySelector('#login');
   el.querySelector('#toggle-pw').onclick = e => {
     const pw = form.password; pw.type = pw.type === 'password' ? 'text' : 'password';
     e.currentTarget.innerHTML = `<i class="fa-regular ${pw.type === 'password' ? 'fa-eye' : 'fa-eye-slash'}"></i>`;
   };
-  el.querySelectorAll('[data-email]').forEach(b => b.onclick = () => { form.email.value = b.dataset.email; form.password.value = 'demo1234'; form.requestSubmit(); });
   form.addEventListener('submit', async e => {
     e.preventDefault();
     if (!form.reportValidity()) return;

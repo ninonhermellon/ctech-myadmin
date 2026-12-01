@@ -43,124 +43,73 @@
     }
   });
 
-  // public/js/data/catalog.js
-  var INSTITUT, SITES, SECTEURS, F, SIGLES, FILIERES, DIPLOMES, STATUTS_ETUDIANT, MODES_PAIEMENT, TYPES_ENCAISSEMENT, CATEGORIES_DEPENSE, TYPES_EVALUATION, MENTIONS;
-  var init_catalog = __esm({
-    "public/js/data/catalog.js"() {
-      INSTITUT = {
-        nom: "Institut C-Tech",
-        nom_long: "Institut Congo Technologie",
-        agrement: "N\xB0 0360/METP-CAB/DGAS/DEPETP",
-        slogan: "Former aujourd'hui les professionnels de demain",
-        telephones: "+242 06 497 03 01 \xB7 05 079 57 58 \xB7 +242 05 557 58 32 \xB7 05 020 74 94",
-        email: "contact@ctech.cg",
-        devise: "FCFA",
-        directeur: "Directeur G\xE9n\xE9ral",
-        ministere: "Minist\xE8re de l'Enseignement Technique et Professionnel",
-        facebook: "C-Tech",
-        note_emploi_temps: "Pour des raisons organisationnelles, cet emploi du temps peut \xEAtre modifi\xE9.\nL'acc\xE8s \xE0 la salle est interdit 30 minutes apr\xE8s le d\xE9but du cours."
+  // public/js/auth.js
+  function setCurrentUser(p) {
+    current = p;
+  }
+  function me() {
+    return current;
+  }
+  function can(module, action = "r", u = current) {
+    if (!u || u.actif === false) return false;
+    if (u.role === "super_admin") return true;
+    const mod = MODULES.find((m) => m.key === module);
+    if (!mod || !mod.actions.includes(action)) return false;
+    if (SUPER_ONLY[module]?.includes(action)) return false;
+    if (u.role === "admin") return true;
+    const perms = u.permissions || {};
+    return (perms[module] || "").includes(action);
+  }
+  function canManageUser(target, u = current) {
+    if (!u) return false;
+    if (u.role === "super_admin") return true;
+    if (!can("utilisateurs", "u", u)) return false;
+    if (target.role === "super_admin") return false;
+    if (u.role === "standard" && target.role !== "standard") return false;
+    return target.site_id === u.site_id;
+  }
+  function assignableRoles(u = current) {
+    if (u?.role === "super_admin") return ["super_admin", "admin", "standard"];
+    if (u?.role === "admin") return ["standard"];
+    return ["standard"];
+  }
+  var ROLES, ACTIONS, MODULES, SUPER_ONLY, current, isSuper, isAdmin, siteScope, DEFAULT_STANDARD_PERMS;
+  var init_auth = __esm({
+    "public/js/auth.js"() {
+      ROLES = {
+        super_admin: { label: "Super Administrateur", desc: "Directeur G\xE9n\xE9ral, administrateur de l'application", tone: "danger", icon: "fa-crown" },
+        admin: { label: "Administrateur", desc: "Chef de centre, superviseur de site", tone: "primary", icon: "fa-user-shield" },
+        standard: { label: "Standard", desc: "Personnel administratif", tone: "success", icon: "fa-user" }
       };
-      SITES = [
-        { id: "site-bzv-och", code: "BZV-OCH", nom: "Site OCH", ville: "Brazzaville", adresse: "233, Rue de la Lib\xE9ration, Quartier OCH Moungali III, entre l'\xE9cole Pilote et la Poissonnerie du Rail", telephone: "+242 06 497 03 01", actif: true },
-        { id: "site-bzv-ptp", code: "BZV-PTP", nom: "Site Poto-Poto", ville: "Brazzaville", adresse: "Immeuble Dabo, n\xB022 rue Likouala, R\xE9f. en face de la BCH Poto-Poto (c\xF4t\xE9 \xE0 c\xF4t\xE9 avec la Commune)", telephone: "+242 05 079 57 58", actif: true },
-        { id: "site-pnr-1", code: "PNR-1", nom: "Site Pointe-Noire 1", ville: "Pointe-Noire", adresse: "82, Av Nelson MANDELA, Quartier SOCOPRISE, entre le rond-point ILAMA et la station PUMA (Arr\xEAt OCI)", telephone: "+242 05 557 58 32", actif: true },
-        { id: "site-pnr-2", code: "PNR-2", nom: "Site Pointe-Noire 2", ville: "Pointe-Noire", adresse: "Av. Marien Ngouabi (bord-bord), Quartier OCH, entre les arr\xEAts de bus 2 palmiers et la pharmacie La Grande", telephone: "+242 05 020 74 94", actif: true },
-        { id: "site-pnr-3", code: "PNR-3", nom: "Site Pointe-Noire 3", ville: "Pointe-Noire", adresse: "Adresse \xE0 compl\xE9ter", telephone: "+242 05 020 74 94", actif: true }
+      ACTIONS = { r: "Voir", c: "Cr\xE9er", u: "Modifier", d: "Supprimer" };
+      MODULES = [
+        { key: "dashboard", label: "Tableau de bord", group: "G\xE9n\xE9ral", actions: "r" },
+        { key: "inscriptions", label: "Inscriptions & \xE9tudiants", group: "Inscription", actions: "rcud" },
+        { key: "filieres", label: "Secteurs & fili\xE8res", group: "Scolarit\xE9", actions: "rcud" },
+        { key: "cours", label: "Cours (catalogue des modules)", group: "Scolarit\xE9", actions: "rcud" },
+        { key: "formateurs", label: "Formateurs", group: "Scolarit\xE9", actions: "rcud" },
+        { key: "emploi_temps", label: "Emploi du temps", group: "Scolarit\xE9", actions: "rcud" },
+        { key: "emargement", label: "Suivi des cours (cahier d'\xE9margement)", group: "Scolarit\xE9", actions: "rcud" },
+        { key: "pointage", label: "Pointage des formateurs", group: "Scolarit\xE9 \xB7 Finances", actions: "rcud" },
+        { key: "evaluations", label: "Devoirs, examens & expos\xE9s", group: "Scolarit\xE9", actions: "rcud" },
+        { key: "encaissements", label: "Encaissements", group: "Finances", actions: "rcud" },
+        { key: "decaissements", label: "D\xE9caissements", group: "Finances", actions: "rcud" },
+        { key: "solde", label: "Solde & tr\xE9sorerie", group: "Finances", actions: "r" },
+        { key: "diplomes", label: "Dipl\xF4mes", group: "Dipl\xF4mes", actions: "rcud" },
+        { key: "utilisateurs", label: "Utilisateurs", group: "Utilisateurs", actions: "rcud" },
+        { key: "parametres", label: "Param\xE8tres", group: "Param\xE8tres", actions: "ru" }
       ];
-      SECTEURS = [
-        { id: "sec-tertiaire", nom: "Secteur Tertiaire", icone: "fa-briefcase", couleur: "#f47a20", frais_inscription: 1e4, mensualite: 2e4, ordre: 1 },
-        { id: "sec-informatique", nom: "Secteur Informatique", icone: "fa-server", couleur: "#1e4fa1", frais_inscription: 15e3, mensualite: 25e3, ordre: 2 },
-        { id: "sec-numerique", nom: "Secteur Num\xE9rique", icone: "fa-pen-nib", couleur: "#7c3aed", frais_inscription: 15e3, mensualite: 25e3, ordre: 3 },
-        { id: "sec-genie-civil", nom: "Secteur G\xE9nie Civil", icone: "fa-helmet-safety", couleur: "#0891b2", frais_inscription: 15e3, mensualite: 25e3, ordre: 4 }
-      ];
-      F = (id, secteur_id, nom, duree = 6) => ({ id, secteur_id, nom, sigle: SIGLES[id] || null, duree_mois: duree, actif: true });
-      SIGLES = {
-        "fil-assist-direction": "AD",
-        "fil-secretariat": "SB",
-        "fil-assist-rh": "ARH",
-        "fil-commerce-intl": "CIT",
-        "fil-gestion-compta": "GC",
-        "fil-caisse": "OGC",
-        "fil-logistique": "LGS",
-        "fil-pharmacie": "VP",
-        "fil-delegation-med": "DM",
-        "fil-reseaux-sys": "ARS",
-        "fil-bdd": "ABD",
-        "fil-maintenance": "MRI",
-        "fil-design": "DG",
-        "fil-dev-web": "DW",
-        "fil-video": "CMV",
-        "fil-architecture": "ARCH",
-        "fil-topographie": "TOPO",
-        "fil-geotechnique": "GEO",
-        "fil-structure": "STR"
+      SUPER_ONLY = {
+        filieres: "cud",
+        // catalogue & tarifs communs
+        parametres: "u"
+        // paramètres globaux, sites, sessions
       };
-      FILIERES = [
-        F("fil-assist-direction", "sec-tertiaire", "Assistanat de Direction"),
-        F("fil-assist-rh", "sec-tertiaire", "Assistanat des Ressources Humaines"),
-        F("fil-commerce-intl", "sec-tertiaire", "Commerce International et Transit"),
-        F("fil-secretariat", "sec-tertiaire", "Secr\xE9tariat Bureautique"),
-        F("fil-gestion-compta", "sec-tertiaire", "Gestion & Comptabilit\xE9"),
-        F("fil-caisse", "sec-tertiaire", "Organisation & Gestion de Caisse"),
-        F("fil-logistique", "sec-tertiaire", "Logistique et Gestion de Stocks"),
-        F("fil-pharmacie", "sec-tertiaire", "Vente en Pharmacie", 10),
-        F("fil-delegation-med", "sec-tertiaire", "D\xE9l\xE9gation M\xE9dicale", 10),
-        F("fil-reseaux-sys", "sec-informatique", "Administration R\xE9seaux & Syst\xE8mes"),
-        F("fil-bdd", "sec-informatique", "Administration de Bases de Donn\xE9es"),
-        F("fil-maintenance", "sec-informatique", "Maintenance et R\xE9seaux Informatiques"),
-        F("fil-design", "sec-numerique", "Design Graphique"),
-        F("fil-dev-web", "sec-numerique", "D\xE9veloppement Web"),
-        F("fil-video", "sec-numerique", "Cadrage et Montage Vid\xE9o"),
-        F("fil-architecture", "sec-genie-civil", "Architecture"),
-        F("fil-topographie", "sec-genie-civil", "Topographie"),
-        F("fil-geotechnique", "sec-genie-civil", "G\xE9otechnique"),
-        F("fil-structure", "sec-genie-civil", "Structure")
-      ];
-      DIPLOMES = {
-        6: "Certificat de Qualification Professionnelle (CQP)",
-        10: "Dipl\xF4me de Qualification Professionnelle (DQP)"
-      };
-      STATUTS_ETUDIANT = {
-        preinscrit: { label: "Pr\xE9-inscrit", tone: "info" },
-        actif: { label: "Actif", tone: "success" },
-        suspendu: { label: "Suspendu", tone: "warning" },
-        diplome: { label: "Dipl\xF4m\xE9", tone: "violet" },
-        abandon: { label: "Abandon", tone: "danger" }
-      };
-      MODES_PAIEMENT = {
-        especes: { label: "Esp\xE8ces", icon: "fa-money-bill-wave" },
-        mtn_momo: { label: "MTN Mobile Money", icon: "fa-mobile-screen" },
-        airtel_money: { label: "Airtel Money", icon: "fa-mobile-screen-button" },
-        virement: { label: "Virement bancaire", icon: "fa-building-columns" },
-        cheque: { label: "Ch\xE8que", icon: "fa-money-check" }
-      };
-      TYPES_ENCAISSEMENT = {
-        inscription: "Frais d'inscription",
-        mensualite: "Mensualit\xE9",
-        examen: "Frais d'examen",
-        diplome: "Frais de dipl\xF4me",
-        tenue: "Tenue / Badge",
-        autre: "Autre recette"
-      };
-      CATEGORIES_DEPENSE = {
-        salaires: { label: "Salaires & honoraires", icon: "fa-user-tie", color: "#1e4fa1" },
-        loyer: { label: "Loyer", icon: "fa-house", color: "#f47a20" },
-        energie: { label: "\xC9lectricit\xE9 / Eau / Carburant", icon: "fa-bolt", color: "#d99a06" },
-        internet: { label: "Internet & T\xE9l\xE9phonie", icon: "fa-wifi", color: "#0891b2" },
-        fournitures: { label: "Fournitures & consommables", icon: "fa-box-open", color: "#7c3aed" },
-        equipement: { label: "\xC9quipement & maintenance", icon: "fa-screwdriver-wrench", color: "#16a34a" },
-        marketing: { label: "Communication & marketing", icon: "fa-bullhorn", color: "#e5484d" },
-        evenement: { label: "C\xE9r\xE9monies & \xE9v\xE9nements", icon: "fa-graduation-cap", color: "#db2777" },
-        taxes: { label: "Imp\xF4ts & taxes", icon: "fa-landmark", color: "#475569" },
-        autre: { label: "Autre d\xE9pense", icon: "fa-receipt", color: "#64748b" }
-      };
-      TYPES_EVALUATION = {
-        devoir: { label: "Devoir", icon: "fa-file-pen", tone: "primary" },
-        expose: { label: "Expos\xE9", icon: "fa-person-chalkboard", tone: "accent" },
-        examen_mi: { label: "Examen de mi-parcours", icon: "fa-hourglass-half", tone: "violet" },
-        examen_fin: { label: "Examen de fin de session", icon: "fa-flag-checkered", tone: "danger" }
-      };
-      MENTIONS = (n) => n >= 16 ? "Tr\xE8s bien" : n >= 14 ? "Bien" : n >= 12 ? "Assez bien" : n >= 10 ? "Passable" : "Ajourn\xE9";
+      current = null;
+      isSuper = (u = current) => u?.role === "super_admin";
+      isAdmin = (u = current) => u?.role === "admin";
+      siteScope = (u = current) => u && u.role !== "super_admin" ? u.site_id : null;
+      DEFAULT_STANDARD_PERMS = { dashboard: "r", inscriptions: "rc", filieres: "r", cours: "r", formateurs: "r", emploi_temps: "r", emargement: "rc", evaluations: "r", encaissements: "rc" };
     }
   });
 
@@ -320,517 +269,164 @@
     }
   });
 
-  // public/js/auth.js
-  function setCurrentUser(p) {
-    current = p;
-  }
-  function me() {
-    return current;
-  }
-  function can(module, action = "r", u = current) {
-    if (!u || u.actif === false) return false;
-    if (u.role === "super_admin") return true;
-    const mod = MODULES.find((m) => m.key === module);
-    if (!mod || !mod.actions.includes(action)) return false;
-    if (SUPER_ONLY[module]?.includes(action)) return false;
-    if (u.role === "admin") return true;
-    const perms = u.permissions || {};
-    return (perms[module] || "").includes(action);
-  }
-  function canManageUser(target, u = current) {
-    if (!u) return false;
-    if (u.role === "super_admin") return true;
-    if (!can("utilisateurs", "u", u)) return false;
-    if (target.role === "super_admin") return false;
-    if (u.role === "standard" && target.role !== "standard") return false;
-    return target.site_id === u.site_id;
-  }
-  function assignableRoles(u = current) {
-    if (u?.role === "super_admin") return ["super_admin", "admin", "standard"];
-    if (u?.role === "admin") return ["standard"];
-    return ["standard"];
-  }
-  var ROLES, ACTIONS, MODULES, SUPER_ONLY, current, isSuper, isAdmin, siteScope, DEFAULT_STANDARD_PERMS;
-  var init_auth = __esm({
-    "public/js/auth.js"() {
-      ROLES = {
-        super_admin: { label: "Super Administrateur", desc: "Directeur G\xE9n\xE9ral, administrateur de l'application", tone: "danger", icon: "fa-crown" },
-        admin: { label: "Administrateur", desc: "Chef de centre, superviseur de site", tone: "primary", icon: "fa-user-shield" },
-        standard: { label: "Standard", desc: "Personnel administratif", tone: "success", icon: "fa-user" }
+  // public/js/data/catalog.js
+  var INSTITUT, SITES, SECTEURS, F, SIGLES, FILIERES, DIPLOMES, STATUTS_ETUDIANT, MODES_PAIEMENT, TYPES_ENCAISSEMENT, CATEGORIES_DEPENSE, TYPES_EVALUATION, MENTIONS;
+  var init_catalog = __esm({
+    "public/js/data/catalog.js"() {
+      INSTITUT = {
+        nom: "Institut C-Tech",
+        nom_long: "Institut Congo Technologie",
+        agrement: "N\xB0 0360/METP-CAB/DGAS/DEPETP",
+        slogan: "Former aujourd'hui les professionnels de demain",
+        telephones: "+242 06 497 03 01 \xB7 05 079 57 58 \xB7 +242 05 557 58 32 \xB7 05 020 74 94",
+        email: "contact@ctech.cg",
+        devise: "FCFA",
+        directeur: "Directeur G\xE9n\xE9ral",
+        ministere: "Minist\xE8re de l'Enseignement Technique et Professionnel",
+        facebook: "C-Tech",
+        note_emploi_temps: "Pour des raisons organisationnelles, cet emploi du temps peut \xEAtre modifi\xE9.\nL'acc\xE8s \xE0 la salle est interdit 30 minutes apr\xE8s le d\xE9but du cours."
       };
-      ACTIONS = { r: "Voir", c: "Cr\xE9er", u: "Modifier", d: "Supprimer" };
-      MODULES = [
-        { key: "dashboard", label: "Tableau de bord", group: "G\xE9n\xE9ral", actions: "r" },
-        { key: "inscriptions", label: "Inscriptions & \xE9tudiants", group: "Inscription", actions: "rcud" },
-        { key: "filieres", label: "Secteurs & fili\xE8res", group: "Scolarit\xE9", actions: "rcud" },
-        { key: "emploi_temps", label: "Emploi du temps", group: "Scolarit\xE9", actions: "rcud" },
-        { key: "evaluations", label: "Devoirs, examens & expos\xE9s", group: "Scolarit\xE9", actions: "rcud" },
-        { key: "encaissements", label: "Encaissements", group: "Finances", actions: "rcud" },
-        { key: "decaissements", label: "D\xE9caissements", group: "Finances", actions: "rcud" },
-        { key: "solde", label: "Solde & tr\xE9sorerie", group: "Finances", actions: "r" },
-        { key: "diplomes", label: "Dipl\xF4mes", group: "Dipl\xF4mes", actions: "rcud" },
-        { key: "utilisateurs", label: "Utilisateurs", group: "Utilisateurs", actions: "rcud" },
-        { key: "parametres", label: "Param\xE8tres", group: "Param\xE8tres", actions: "ru" }
+      SITES = [
+        { id: "site-bzv-och", code: "BZV-OCH", nom: "Site OCH", ville: "Brazzaville", adresse: "233, Rue de la Lib\xE9ration, Quartier OCH Moungali III, entre l'\xE9cole Pilote et la Poissonnerie du Rail", telephone: "+242 06 497 03 01", actif: true },
+        { id: "site-bzv-ptp", code: "BZV-PTP", nom: "Site Poto-Poto", ville: "Brazzaville", adresse: "Immeuble Dabo, n\xB022 rue Likouala, R\xE9f. en face de la BCH Poto-Poto (c\xF4t\xE9 \xE0 c\xF4t\xE9 avec la Commune)", telephone: "+242 05 079 57 58", actif: true },
+        { id: "site-pnr-1", code: "PNR-1", nom: "Site Pointe-Noire 1", ville: "Pointe-Noire", adresse: "82, Av Nelson MANDELA, Quartier SOCOPRISE, entre le rond-point ILAMA et la station PUMA (Arr\xEAt OCI)", telephone: "+242 05 557 58 32", actif: true },
+        { id: "site-pnr-2", code: "PNR-2", nom: "Site Pointe-Noire 2", ville: "Pointe-Noire", adresse: "Av. Marien Ngouabi (bord-bord), Quartier OCH, entre les arr\xEAts de bus 2 palmiers et la pharmacie La Grande", telephone: "+242 05 020 74 94", actif: true },
+        { id: "site-pnr-3", code: "PNR-3", nom: "Site Pointe-Noire 3", ville: "Pointe-Noire", adresse: "Adresse \xE0 compl\xE9ter", telephone: "+242 05 020 74 94", actif: true }
       ];
-      SUPER_ONLY = {
-        filieres: "cud",
-        // catalogue & tarifs communs
-        parametres: "u"
-        // paramètres globaux, sites, sessions
+      SECTEURS = [
+        { id: "sec-tertiaire", nom: "Secteur Tertiaire", icone: "fa-briefcase", couleur: "#f47a20", frais_inscription: 1e4, mensualite: 2e4, ordre: 1 },
+        { id: "sec-informatique", nom: "Secteur Informatique", icone: "fa-server", couleur: "#1e4fa1", frais_inscription: 15e3, mensualite: 25e3, ordre: 2 },
+        { id: "sec-numerique", nom: "Secteur Num\xE9rique", icone: "fa-pen-nib", couleur: "#7c3aed", frais_inscription: 15e3, mensualite: 25e3, ordre: 3 },
+        { id: "sec-genie-civil", nom: "Secteur G\xE9nie Civil", icone: "fa-helmet-safety", couleur: "#0891b2", frais_inscription: 15e3, mensualite: 25e3, ordre: 4 }
+      ];
+      F = (id, secteur_id, nom, duree = 6) => ({ id, secteur_id, nom, sigle: SIGLES[id] || null, duree_mois: duree, actif: true });
+      SIGLES = {
+        "fil-assist-direction": "AD",
+        "fil-secretariat": "SB",
+        "fil-assist-rh": "ARH",
+        "fil-commerce-intl": "CIT",
+        "fil-gestion-compta": "GC",
+        "fil-caisse": "OGC",
+        "fil-logistique": "LGS",
+        "fil-pharmacie": "VP",
+        "fil-delegation-med": "DM",
+        "fil-reseaux-sys": "ARS",
+        "fil-bdd": "ABD",
+        "fil-maintenance": "MRI",
+        "fil-design": "DG",
+        "fil-dev-web": "DW",
+        "fil-video": "CMV",
+        "fil-architecture": "ARCH",
+        "fil-topographie": "TOPO",
+        "fil-geotechnique": "GEO",
+        "fil-structure": "STR"
       };
-      current = null;
-      isSuper = (u = current) => u?.role === "super_admin";
-      isAdmin = (u = current) => u?.role === "admin";
-      siteScope = (u = current) => u && u.role !== "super_admin" ? u.site_id : null;
-      DEFAULT_STANDARD_PERMS = { dashboard: "r", inscriptions: "rc", filieres: "r", emploi_temps: "r", evaluations: "r", encaissements: "rc" };
+      FILIERES = [
+        F("fil-assist-direction", "sec-tertiaire", "Assistanat de Direction"),
+        F("fil-assist-rh", "sec-tertiaire", "Assistanat des Ressources Humaines"),
+        F("fil-commerce-intl", "sec-tertiaire", "Commerce International et Transit"),
+        F("fil-secretariat", "sec-tertiaire", "Secr\xE9tariat Bureautique"),
+        F("fil-gestion-compta", "sec-tertiaire", "Gestion & Comptabilit\xE9"),
+        F("fil-caisse", "sec-tertiaire", "Organisation & Gestion de Caisse"),
+        F("fil-logistique", "sec-tertiaire", "Logistique et Gestion de Stocks"),
+        F("fil-pharmacie", "sec-tertiaire", "Vente en Pharmacie", 10),
+        F("fil-delegation-med", "sec-tertiaire", "D\xE9l\xE9gation M\xE9dicale", 10),
+        F("fil-reseaux-sys", "sec-informatique", "Administration R\xE9seaux & Syst\xE8mes"),
+        F("fil-bdd", "sec-informatique", "Administration de Bases de Donn\xE9es"),
+        F("fil-maintenance", "sec-informatique", "Maintenance et R\xE9seaux Informatiques"),
+        F("fil-design", "sec-numerique", "Design Graphique"),
+        F("fil-dev-web", "sec-numerique", "D\xE9veloppement Web"),
+        F("fil-video", "sec-numerique", "Cadrage et Montage Vid\xE9o"),
+        F("fil-architecture", "sec-genie-civil", "Architecture"),
+        F("fil-topographie", "sec-genie-civil", "Topographie"),
+        F("fil-geotechnique", "sec-genie-civil", "G\xE9otechnique"),
+        F("fil-structure", "sec-genie-civil", "Structure")
+      ];
+      DIPLOMES = {
+        6: "Certificat de Qualification Professionnelle (CQP)",
+        10: "Dipl\xF4me de Qualification Professionnelle (DQP)"
+      };
+      STATUTS_ETUDIANT = {
+        preinscrit: { label: "Pr\xE9-inscrit", tone: "info" },
+        actif: { label: "Actif", tone: "success" },
+        suspendu: { label: "Suspendu", tone: "warning" },
+        diplome: { label: "Dipl\xF4m\xE9", tone: "violet" },
+        abandon: { label: "Abandon", tone: "danger" }
+      };
+      MODES_PAIEMENT = {
+        especes: { label: "Esp\xE8ces", icon: "fa-money-bill-wave" },
+        mtn_momo: { label: "MTN Mobile Money", icon: "fa-mobile-screen" },
+        airtel_money: { label: "Airtel Money", icon: "fa-mobile-screen-button" },
+        virement: { label: "Virement bancaire", icon: "fa-building-columns" },
+        cheque: { label: "Ch\xE8que", icon: "fa-money-check" }
+      };
+      TYPES_ENCAISSEMENT = {
+        inscription: "Frais d'inscription",
+        mensualite: "Mensualit\xE9",
+        examen: "Frais d'examen",
+        diplome: "Frais de dipl\xF4me",
+        tenue: "Tenue / Badge",
+        autre: "Autre recette"
+      };
+      CATEGORIES_DEPENSE = {
+        salaires: { label: "Salaires & honoraires", icon: "fa-user-tie", color: "#1e4fa1" },
+        loyer: { label: "Loyer", icon: "fa-house", color: "#f47a20" },
+        energie: { label: "\xC9lectricit\xE9 / Eau / Carburant", icon: "fa-bolt", color: "#d99a06" },
+        internet: { label: "Internet & T\xE9l\xE9phonie", icon: "fa-wifi", color: "#0891b2" },
+        fournitures: { label: "Fournitures & consommables", icon: "fa-box-open", color: "#7c3aed" },
+        equipement: { label: "\xC9quipement & maintenance", icon: "fa-screwdriver-wrench", color: "#16a34a" },
+        marketing: { label: "Communication & marketing", icon: "fa-bullhorn", color: "#e5484d" },
+        evenement: { label: "C\xE9r\xE9monies & \xE9v\xE9nements", icon: "fa-graduation-cap", color: "#db2777" },
+        taxes: { label: "Imp\xF4ts & taxes", icon: "fa-landmark", color: "#475569" },
+        autre: { label: "Autre d\xE9pense", icon: "fa-receipt", color: "#64748b" }
+      };
+      TYPES_EVALUATION = {
+        devoir: { label: "Devoir", icon: "fa-file-pen", tone: "primary" },
+        expose: { label: "Expos\xE9", icon: "fa-person-chalkboard", tone: "accent" },
+        examen_mi: { label: "Examen de mi-parcours", icon: "fa-hourglass-half", tone: "violet" },
+        examen_fin: { label: "Examen de fin de session", icon: "fa-flag-checkered", tone: "danger" }
+      };
+      MENTIONS = (n) => n >= 16 ? "Tr\xE8s bien" : n >= 14 ? "Bien" : n >= 12 ? "Assez bien" : n >= 10 ? "Passable" : "Ajourn\xE9";
     }
   });
 
-  // public/js/data/seed.js
-  function rng(seed = 42) {
-    return () => {
-      seed = (seed * 1664525 + 1013904223) % 4294967296;
-      return seed / 4294967296;
-    };
-  }
-  function firstMonday(d) {
-    d = new Date(d.getFullYear(), d.getMonth(), 1);
-    while (d.getDay() !== 1) d.setDate(d.getDate() + 1);
-    return d;
-  }
-  function buildSeed() {
-    var _a;
-    const r = rng(2026);
-    const pick = (a) => a[Math.floor(r() * a.length)];
-    const between = (a, b) => Math.floor(a + r() * (b - a + 1));
-    const today = /* @__PURE__ */ new Date();
+  // public/js/data/dev-backend.js
+  var dev_backend_exports = {};
+  __export(dev_backend_exports, {
+    DevBackend: () => DevBackend
+  });
+  function initialData() {
     const now = (/* @__PURE__ */ new Date()).toISOString();
-    const db = {};
-    db.settings = [{ id: "institut", ...INSTITUT, theme_couleur: "#1e4fa1", annonce_tv: "Inscriptions ouvertes \u2014 Nouvelle session ! Formations de 6 et 10 mois. Contactez-nous : +242 06 497 03 01", updated_at: now }];
-    db.sites = SITES.map((s) => ({ ...s, created_at: now }));
-    db.secteurs = SECTEURS.map((s) => ({ ...s, created_at: now }));
-    db.filieres = FILIERES.map((f) => ({ ...f, frais_inscription: null, mensualite: null, created_at: now }));
-    const s1 = firstMonday(addMonths(today, -13));
-    const s2 = firstMonday(addMonths(today, -7));
-    const s3 = firstMonday(addMonths(today, -2));
-    const s4 = firstMonday(addMonths(today, 1));
-    const label = (d) => d.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }).replace(/^./, (c) => c.toUpperCase());
-    db.sessions = [s1, s2, s3, s4].map((d, i) => ({
-      id: `ses-${i + 1}`,
-      nom: `Session ${label(d)}`,
-      date_debut: iso(d),
-      date_fin: iso(addMonths(d, 10)),
-      statut: i === 0 ? "cloturee" : i === 3 ? "planifiee" : "en_cours",
-      created_at: now,
-      calendrier: sessionCalendar(d)
-    }));
-    db.jours_feries = joursFeries(today.getFullYear() - 1, today.getFullYear() + 1);
-    const perm = (site) => ({ ...DEFAULT_STANDARD_PERMS });
-    db.profiles = [
-      { id: "u-super", email: "dg@ctech.cg", password: "demo1234", nom_complet: "Directeur G\xE9n\xE9ral", telephone: "+242 06 497 03 01", role: "super_admin", site_id: null, fonction: "Directeur G\xE9n\xE9ral", actif: true },
-      { id: "u-admin-och", email: "chef.och@ctech.cg", password: "demo1234", nom_complet: "Ornella Massamba", telephone: "+242 05 079 57 58", role: "admin", site_id: "site-bzv-och", fonction: "Chef de centre", actif: true },
-      { id: "u-admin-ptp", email: "chef.potopoto@ctech.cg", password: "demo1234", nom_complet: "Herv\xE9 Nkounkou", telephone: "+242 06 111 22 33", role: "admin", site_id: "site-bzv-ptp", fonction: "Chef de centre", actif: true },
-      { id: "u-admin-pnr1", email: "chef.pnr1@ctech.cg", password: "demo1234", nom_complet: "Christelle Tchicaya", telephone: "+242 05 557 58 32", role: "admin", site_id: "site-pnr-1", fonction: "Superviseur", actif: true },
-      { id: "u-std-och", email: "secretariat.och@ctech.cg", password: "demo1234", nom_complet: "Divine Loubaki", telephone: "+242 06 222 33 44", role: "standard", site_id: "site-bzv-och", fonction: "Secr\xE9taire", actif: true, permissions: perm() },
-      { id: "u-std-pnr1", email: "caisse.pnr1@ctech.cg", password: "demo1234", nom_complet: "Gloire Makosso", telephone: "+242 05 333 44 55", role: "standard", site_id: "site-pnr-1", fonction: "Caissier", actif: true, permissions: { dashboard: "r", encaissements: "rcu", decaissements: "rc", solde: "r", inscriptions: "r" } }
-    ].map((p) => {
-      const extra2 = {
-        "u-super": { prenom: "Directeur", nom: "G\xC9N\xC9RAL", username: "dg", adresse: "Brazzaville", avatar: "av-16" },
-        "u-admin-och": { prenom: "Ornella", nom: "MASSAMBA", username: "ornella.massamba", adresse: "OCH, Brazzaville", avatar: "av-8" },
-        "u-admin-ptp": { prenom: "Herv\xE9", nom: "NKOUNKOU", username: "herve.nkounkou", adresse: "Poto-Poto, Brazzaville", avatar: "av-14" },
-        "u-admin-pnr1": { prenom: "Christelle", nom: "TCHICAYA", username: "christelle.tchicaya", adresse: "Ti\xE9-Ti\xE9, Pointe-Noire", avatar: "av-10" },
-        "u-std-och": { prenom: "Divine", nom: "LOUBAKI", username: "divine.loubaki", adresse: "Moungali, Brazzaville", avatar: "av-2" },
-        "u-std-pnr1": { prenom: "Gloire", nom: "MAKOSSO", username: "gloire.makosso", adresse: "Loandjili, Pointe-Noire", avatar: "av-5" }
-      }[p.id] || {};
-      return { ...p, ...extra2, created_at: now };
-    });
-    const fees = (f) => {
-      const s = db.secteurs.find((x) => x.id === f.secteur_id);
-      return { ins: s.frais_inscription, men: s.mensualite };
+    return {
+      settings: [{ id: "institut", ...INSTITUT, taux_seance: 5e3, duree_seance_min: 120, created_at: now }],
+      sites: SITES.map((s) => ({ ...s, created_at: now })),
+      secteurs: SECTEURS.map((s) => ({ ...s, created_at: now })),
+      filieres: FILIERES.map((f) => ({ ...f, created_at: now })),
+      profiles: [{ id: "dev-admin", email: ENV.DEV_EMAIL || "dev@local", password: ENV.DEV_PASSWORD || "dev", nom_complet: "D\xE9veloppeur", prenom: "D\xE9veloppeur", role: "super_admin", site_id: null, actif: true, created_at: now }]
     };
-    const weights = { "site-bzv-och": 1.4, "site-bzv-ptp": 1.1, "site-pnr-1": 1, "site-pnr-2": 0.7, "site-pnr-3": 0.5 };
-    db.students = [];
-    db.payments = [];
-    db.diplomas = [];
-    const counters = {};
-    let receipt = 1;
-    const pay = (st, type, montant, date, mois_index = null) => {
-      db.payments.push({
-        id: `pay-${receipt}`,
-        recu_no: `R${String(receipt).padStart(6, "0")}`,
-        student_id: st.id,
-        site_id: st.site_id,
-        type,
-        montant,
-        mois_index,
-        mode: pick(["especes", "especes", "especes", "mtn_momo", "mtn_momo", "airtel_money"]),
-        reference: null,
-        date_paiement: iso(date),
-        libelle: null,
-        encaisse_par: "Caisse",
-        created_at: new Date(date).toISOString()
-      });
-      receipt++;
-    };
-    for (const site of db.sites) {
-      for (const ses of db.sessions.slice(0, 3)) {
-        const n = Math.round(between(22, 32) * weights[site.id]);
-        for (let i = 0; i < n; i++) {
-          const fil = pick(db.filieres.filter((f2) => f2.secteur_id === pick(["sec-tertiaire", "sec-tertiaire", "sec-tertiaire", "sec-informatique", "sec-numerique", "sec-numerique", "sec-genie-civil"])));
-          const female = r() < 0.72;
-          const start = new Date(ses.date_debut);
-          const insDate = new Date(start);
-          insDate.setDate(insDate.getDate() - between(0, 25));
-          const yy = String(start.getFullYear()).slice(2);
-          counters[site.code] = (counters[site.code] || 0) + 1;
-          const ended = monthsBetween(ses.date_debut, today) > fil.duree_mois;
-          let statut = "actif";
-          const roll = r();
-          if (roll < 0.05) statut = "abandon";
-          else if (roll < 0.09) statut = "suspendu";
-          if (ended && statut === "actif") statut = r() < 0.9 ? "diplome" : "actif";
-          const st = {
-            id: `stu-${site.code}-${counters[site.code]}`,
-            matricule: `CT-${site.code}-${yy}-${String(counters[site.code]).padStart(4, "0")}`,
-            nom: pick(NOMS).toUpperCase(),
-            prenom: female ? pick(PRENOMS_F) : pick(PRENOMS_H),
-            sexe: female ? "F" : "M",
-            date_naissance: iso(new Date(today.getFullYear() - between(18, 32), between(0, 11), between(1, 28))),
-            lieu_naissance: site.ville,
-            telephone: `+242 0${pick([5, 6])} ${between(100, 999)} ${between(10, 99)} ${between(10, 99)}`,
-            email: null,
-            adresse: pick(QUARTIERS[site.ville]) + ", " + site.ville,
-            niveau_etude: pick(["BEPC", "BAC", "BAC", "BAC+2", "Licence"]),
-            tuteur_nom: pick(NOMS).toUpperCase() + " " + pick([...PRENOMS_H, ...PRENOMS_F]),
-            tuteur_telephone: `+242 06 ${between(100, 999)} ${between(10, 99)} ${between(10, 99)}`,
-            site_id: site.id,
-            filiere_id: fil.id,
-            session_id: ses.id,
-            duree_mois: fil.duree_mois,
-            date_inscription: iso(insDate),
-            statut,
-            photo: null,
-            observations: null,
-            created_at: insDate.toISOString()
-          };
-          db.students.push(st);
-          const f = fees(fil);
-          pay(st, "inscription", f.ins, insDate);
-          const due = Math.min(fil.duree_mois, monthsBetween(ses.date_debut, today));
-          const reliability = r();
-          const stopAt = statut === "abandon" ? between(1, 3) : 99;
-          for (let m = 1; m <= due && m <= stopAt; m++) {
-            const late = m >= due - 1;
-            if (r() < (late ? 0.45 + reliability * 0.5 : 0.7 + reliability * 0.3)) {
-              const d = addMonths(start, m - 1);
-              d.setDate(between(1, 12));
-              if (d <= today) pay(st, "mensualite", f.men, d, m);
-            }
-          }
-          if (statut === "diplome") {
-            const dd = addMonths(start, fil.duree_mois + 1);
-            pay(st, "diplome", 1e4, addMonths(start, fil.duree_mois));
-          }
-        }
-      }
-    }
-    const nextSes = db.sessions[3];
-    for (const site of db.sites) {
-      for (let i = 0; i < Math.round(between(3, 7) * weights[site.id]); i++) {
-        const fil = pick(db.filieres);
-        const female = r() < 0.7;
-        const d = new Date(today.getFullYear(), today.getMonth(), between(1, Math.max(1, today.getDate())));
-        counters[site.code] = (counters[site.code] || 0) + 1;
-        const st = {
-          id: `stu-${site.code}-${counters[site.code]}`,
-          matricule: `CT-${site.code}-${String(d.getFullYear()).slice(2)}-${String(counters[site.code]).padStart(4, "0")}`,
-          nom: pick(NOMS).toUpperCase(),
-          prenom: female ? pick(PRENOMS_F) : pick(PRENOMS_H),
-          sexe: female ? "F" : "M",
-          date_naissance: iso(new Date(today.getFullYear() - between(18, 28), between(0, 11), between(1, 28))),
-          lieu_naissance: site.ville,
-          telephone: `+242 0${pick([5, 6])} ${between(100, 999)} ${between(10, 99)} ${between(10, 99)}`,
-          email: null,
-          adresse: pick(QUARTIERS[site.ville]) + ", " + site.ville,
-          niveau_etude: pick(["BAC", "BAC", "BAC+2", "BEPC"]),
-          tuteur_nom: null,
-          tuteur_telephone: null,
-          site_id: site.id,
-          filiere_id: fil.id,
-          session_id: nextSes.id,
-          duree_mois: fil.duree_mois,
-          date_inscription: iso(d),
-          statut: "preinscrit",
-          photo: null,
-          observations: null,
-          created_at: d.toISOString()
-        };
-        db.students.push(st);
-        if (r() < 0.8) pay(st, "inscription", fees(fil).ins, d);
-      }
-    }
-    db.evaluations = [];
-    db.grades = [];
-    db.schedules = [];
-    let ev = 1, gr = 1, sc = 1;
-    const groups = {};
-    for (const st of db.students) (groups[_a = `${st.site_id}|${st.filiere_id}|${st.session_id}`] || (groups[_a] = [])).push(st);
-    for (const [key, list] of Object.entries(groups)) {
-      const [site_id, filiere_id, session_id] = key.split("|");
-      const ses = db.sessions.find((s) => s.id === session_id);
-      const fil = db.filieres.find((f) => f.id === filiere_id);
-      const mods = MODULES_FIL[fil.secteur_id];
-      const elapsed = monthsBetween(ses.date_debut, today);
-      const plan = [
-        { type: "devoir", m: 1, titre: "Devoir n\xB01" },
-        { type: "expose", m: 2, titre: "Expos\xE9 de groupe" },
-        { type: "devoir", m: 2, titre: "Devoir n\xB02" },
-        { type: "examen_mi", m: Math.ceil(fil.duree_mois / 2), titre: "Examen de mi-parcours" },
-        { type: "devoir", m: Math.ceil(fil.duree_mois / 2) + 1, titre: "Devoir n\xB03" },
-        { type: "examen_fin", m: fil.duree_mois, titre: "Examen de fin de session" }
-      ];
-      for (const p of plan) {
-        const date = addMonths(new Date(ses.date_debut), p.m - 1);
-        date.setDate(date.getDate() + between(10, 24));
-        const done = p.m < elapsed || p.m === elapsed && date <= today;
-        if (p.m > elapsed + 1) continue;
-        const e = {
-          id: `eva-${ev++}`,
-          site_id,
-          filiere_id,
-          session_id,
-          type: p.type,
-          titre: p.titre,
-          module: pick(mods),
-          date: iso(date),
-          coefficient: p.type.startsWith("examen") ? p.type === "examen_fin" ? 3 : 2 : 1,
-          bareme: 20,
-          statut: done ? "corrige" : "planifie",
-          description: null,
-          created_at: now
-        };
-        db.evaluations.push(e);
-        if (done) for (const st of list) {
-          if (st.statut === "abandon" && r() < 0.7) continue;
-          const base = 8 + r() * 10;
-          db.grades.push({ id: `gr-${gr++}`, evaluation_id: e.id, student_id: st.id, site_id, note: Math.min(20, Math.round((base + (r() - 0.4) * 4) * 4) / 4), appreciation: null, created_at: now });
-        }
-      }
-    }
-    const holidays = new Set(db.jours_feries.map((j) => j.date));
-    const grpDone = /* @__PURE__ */ new Set();
-    for (const [key] of Object.entries(groups)) {
-      const [site_id, filiere_id, session_id] = key.split("|");
-      const ses = db.sessions.find((s) => s.id === session_id);
-      if (ses.statut !== "en_cours") continue;
-      const fil = db.filieres.find((f) => f.id === filiere_id);
-      const ids = ["fil-assist-direction", "fil-secretariat"].includes(filiere_id) ? ["fil-assist-direction", "fil-secretariat"] : [filiere_id];
-      const gk = `${site_id}|${session_id}|${ids.join("+")}`;
-      if (grpDone.has(gk)) continue;
-      grpDone.add(gk);
-      const mods = MODULES_FIL[fil.secteur_id];
-      const slots = [1, 2, 3, 4, 5, 6].sort(() => r() - 0.5).slice(0, between(2, 4)).map((jour) => ({ jour, cr: pick(CRENEAUX), prof: pick(FORMATEURS), mod: between(0, mods.length - 1), salle: `Salle ${between(1, 6)}` }));
-      const start = new Date(Math.max(new Date(ses.date_debut), addMonths(today, -1)));
-      const end = new Date(Math.min(new Date(ses.calendrier.fin_cours || ses.date_fin), addMonths(today, 2)));
-      const mon0 = new Date(start);
-      mon0.setDate(mon0.getDate() - (mon0.getDay() + 6) % 7);
-      let week = 0;
-      for (let mon = new Date(mon0); mon <= end; mon.setDate(mon.getDate() + 7), week++) {
-        for (const sl of slots) {
-          const d = new Date(mon);
-          d.setDate(d.getDate() + sl.jour - 1);
-          const ds = iso(d);
-          if (d < start || d > end || holidays.has(ds) || inBreak(ses.calendrier, ds)) continue;
-          db.schedules.push({
-            id: `sch-${sc++}`,
-            site_id,
-            filiere_id: ids[0],
-            filiere_ids: ids,
-            session_id,
-            date: ds,
-            jour: sl.jour,
-            heure_debut: sl.cr[0],
-            heure_fin: sl.cr[1],
-            module: mods[(sl.mod + Math.floor(week / 2)) % mods.length],
-            formateur: sl.prof,
-            salle: sl.salle,
-            created_at: now
-          });
-        }
-      }
-    }
-    let dn = 1;
-    for (const st of db.students.filter((s) => s.statut === "diplome")) {
-      const ses = db.sessions.find((s) => s.id === st.session_id);
-      const notes = db.grades.filter((g) => g.student_id === st.id);
-      const evs = Object.fromEntries(db.evaluations.map((e) => [e.id, e]));
-      let tw = 0, tn = 0;
-      notes.forEach((g) => {
-        const c = evs[g.evaluation_id].coefficient;
-        tw += c;
-        tn += g.note * c;
-      });
-      const moy = tw ? Math.round(tn / tw * 100) / 100 : 12;
-      const d = addMonths(new Date(ses.date_debut), st.duree_mois + 1);
-      db.diplomas.push({
-        id: `dip-${dn}`,
-        numero: `CTECH/${d.getFullYear()}/${String(dn).padStart(4, "0")}`,
-        student_id: st.id,
-        site_id: st.site_id,
-        type: st.duree_mois >= 10 ? "DQP" : "CQP",
-        moyenne: Math.max(10, moy),
-        mention: MENTIONS(Math.max(10, moy)),
-        date_delivrance: iso(d),
-        statut: d <= today ? "remis" : "edite",
-        created_at: now
-      });
-      dn++;
-    }
-    db.expenses = [];
-    let ex = 1;
-    for (const site of db.sites) {
-      const w = weights[site.id];
-      for (let m = 13; m >= 0; m--) {
-        const base = addMonths(new Date(today.getFullYear(), today.getMonth(), 1), -m);
-        const items = [
-          ["loyer", "Loyer du local", Math.round(8e4 * w / 5e3) * 5e3, 3],
-          ["salaires", "Honoraires formateurs", Math.round((15e4 + r() * 6e4) * w / 5e3) * 5e3, 28],
-          ["salaires", "Salaires personnel administratif", Math.round(7e4 * w / 5e3) * 5e3, 28],
-          ["energie", "Facture \xE9lectricit\xE9 (E\xB2C)", Math.round((2e4 + r() * 15e3) / 500) * 500, 15],
-          ["energie", "Carburant groupe \xE9lectrog\xE8ne", Math.round((1e4 + r() * 15e3) / 500) * 500, 10],
-          ["internet", "Abonnement Internet", 2e4, 5]
-        ];
-        if (r() < 0.6) items.push(["fournitures", "Fournitures de bureau & rames", Math.round((15e3 + r() * 5e4) / 500) * 500, between(1, 27)]);
-        if (r() < 0.25) items.push(["equipement", "Maintenance ordinateurs", Math.round((3e4 + r() * 12e4) / 1e3) * 1e3, between(1, 27)]);
-        if (r() < 0.3) items.push(["marketing", "Affiches & sponsoring Facebook", Math.round((2e4 + r() * 6e4) / 1e3) * 1e3, between(1, 27)]);
-        for (const [categorie, libelle, montant, day] of items) {
-          const d = new Date(base.getFullYear(), base.getMonth(), Math.min(day, 28));
-          if (d > today) continue;
-          db.expenses.push({
-            id: `exp-${ex}`,
-            piece_no: `D${String(ex).padStart(6, "0")}`,
-            site_id: site.id,
-            categorie,
-            libelle,
-            montant,
-            beneficiaire: categorie === "loyer" ? "Bailleur" : categorie === "internet" ? "Fournisseur Internet" : null,
-            mode: pick(["especes", "especes", "virement", "mtn_momo"]),
-            date_depense: iso(d),
-            justificatif: null,
-            created_at: d.toISOString()
-          });
-          ex++;
-        }
-      }
-    }
-    db.expenses.push({ id: `exp-${ex++}`, piece_no: `D${String(ex).padStart(6, "0")}`, site_id: "site-bzv-och", categorie: "evenement", libelle: "C\xE9r\xE9monie de remise des dipl\xF4mes \u2014 location salle & \xE9charpes", montant: 85e4, beneficiaire: "Prestataire \xE9v\xE9nementiel", mode: "virement", date_depense: iso(addMonths(today, -2)), justificatif: null, created_at: now });
-    db.activity = [];
-    return db;
   }
-  function shift(d, days) {
-    const x = new Date(d);
-    x.setDate(x.getDate() + days);
-    return x;
-  }
-  function sessionCalendar(start) {
-    const lancement = start, debut = shift(start, 1);
-    const p1fin = shift(start, 7 * 14 - 2);
-    const congeMi = [shift(p1fin, 2), shift(p1fin, 7)];
-    const evalMi = [shift(p1fin, 9), shift(p1fin, 14)];
-    const reprise = shift(p1fin, 16);
-    const finCours = shift(reprise, 7 * 11 - 2);
-    const congeFin = [shift(finCours, 2), shift(finCours, 7)];
-    const evalFin = [shift(finCours, 9), shift(finCours, 14)];
-    const expose = [shift(finCours, 16), shift(finCours, 21)];
-    const D = (x) => iso(x), R = (a) => a.map(iso);
-    return { lancement: D(lancement), debut_cours: D(debut), phase1_fin: D(p1fin), conge_mi: R(congeMi), eval_mi: R(evalMi), reprise: D(reprise), fin_cours: D(finCours), conge_fin: R(congeFin), eval_fin: R(evalFin), expose: R(expose), publication: D(shift(expose[1], 31)), ceremonie: null };
-  }
-  function inBreak(c, ds) {
-    return ["conge_mi", "eval_mi", "conge_fin", "eval_fin", "expose"].some((k2) => Array.isArray(c?.[k2]) && ds >= c[k2][0] && ds <= c[k2][1]);
-  }
-  function easter(y) {
-    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
-    const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k2 = c % 4, l = (32 + 2 * e + 2 * i - h - k2) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
-    return new Date(y, Math.floor((h + l - 7 * m + 114) / 31) - 1, (h + l - 7 * m + 114) % 31 + 1);
-  }
-  function joursFeries(from, to) {
-    const out = [];
-    for (let y = from; y <= to; y++) {
-      const e = easter(y);
-      [
-        [`${y}-01-01`, "Jour de l'an"],
-        [iso(shift(e, 1)), "Lundi de P\xE2ques"],
-        [`${y}-05-01`, "F\xEAte du Travail"],
-        [iso(shift(e, 39)), "Ascension"],
-        [iso(shift(e, 50)), "Lundi de Pentec\xF4te"],
-        [`${y}-06-10`, "F\xEAte de la R\xE9conciliation"],
-        [`${y}-08-15`, "F\xEAte de l'Ind\xE9pendance"],
-        [`${y}-11-01`, "Toussaint"],
-        [`${y}-11-28`, "F\xEAte de la R\xE9publique"],
-        [`${y}-12-25`, "No\xEBl"]
-      ].forEach(([date, libelle]) => out.push({ id: `jf-${date}`, date, libelle, type: "ferie", site_id: null }));
-    }
-    return out;
-  }
-  var PRENOMS_F, PRENOMS_H, NOMS, QUARTIERS, MODULES_FIL, FORMATEURS, CRENEAUX;
-  var init_seed = __esm({
-    "public/js/data/seed.js"() {
-      init_catalog();
+  var LS_DB, LS_SESSION, DevBackend;
+  var init_dev_backend = __esm({
+    "public/js/data/dev-backend.js"() {
       init_utils();
-      init_catalog();
-      init_auth();
-      PRENOMS_F = ["Gr\xE2ce", "Merveille", "Divine", "Exauc\xE9e", "Prisca", "Christelle", "Ornella", "B\xE9nie", "Rachelle", "Dorcas", "Emmanuella", "Naomie", "Sarah", "Ruth", "Plamedi", "Daniela", "Gloria", "Josiane", "Laetitia", "Chancelvie", "Nad\xE8ge", "Princesse", "Fortun\xE9e", "Rebecca", "Sandrine", "Micha\xEBlla", "Huguette", "Belvie"];
-      PRENOMS_H = ["Gloire", "Destin", "Jordy", "Chancel", "Fortun\xE9", "Herv\xE9", "Arnaud", "Pr\xE9cieux", "Josu\xE9", "Stevie", "Bienvenu", "G\xE9d\xE9on", "Christ", "Dieuveil", "Aymar", "Ulrich", "Brel", "Rodrigue", "Ghislain", "Junior", "Exauc\xE9", "Freddy"];
-      NOMS = ["Mabiala", "Nkounkou", "Moukala", "Bouanga", "Malonga", "Massamba", "Ngoma", "Loubaki", "Mpika", "Samba", "Kimbembe", "Bakala", "Mbemba", "Okemba", "Ibara", "Ondongo", "Itoua", "Obambi", "Mavoungou", "Tchicaya", "Poaty", "Makosso", "Bilongo", "Mampouya", "Kiminou", "Moussounda", "Nzaba", "Goma", "Batantou", "Kouka", "Elenga", "Ngakosso", "Mouanda", "Louzolo", "Boukaka", "Diatsouika"];
-      QUARTIERS = { Brazzaville: ["Poto-Poto", "Moungali", "Ouenz\xE9", "Talanga\xEF", "Bacongo", "Mak\xE9l\xE9k\xE9l\xE9", "Mfilou", "Plateau des 15 ans", "OCH"], "Pointe-Noire": ["Ti\xE9-Ti\xE9", "Loandjili", "Mvou-Mvou", "Lumumba", "Mongo-Mpoukou", "Ngoyo", "Tchimbamba", "Centre-ville"] };
-      MODULES_FIL = {
-        "sec-tertiaire": ["Communication professionnelle", "Bureautique (Word/Excel)", "Droit du travail", "Comptabilit\xE9 g\xE9n\xE9rale", "Techniques de vente", "Gestion administrative"],
-        "sec-informatique": ["R\xE9seaux TCP/IP", "Windows Server", "Linux", "SQL & bases de donn\xE9es", "S\xE9curit\xE9 informatique", "Maintenance mat\xE9rielle"],
-        "sec-numerique": ["Photoshop", "Illustrator", "HTML/CSS", "JavaScript", "Premiere Pro", "Prise de vue"],
-        "sec-genie-civil": ["AutoCAD", "Dessin technique", "Topom\xE9trie", "R\xE9sistance des mat\xE9riaux", "M\xE9canique des sols", "B\xE9ton arm\xE9"]
-      };
-      FORMATEURS = ["M. BAKA", "Mme ABARAKA", "M. MOUANDA", "M. MABIALA", "M. BOUEYA", "M. NGOBOU", "Mme BILONGO", "M. YOKA", "M. OKIEROU", "M. MOUYOLOLO", "M. KAMGNA", "Mme ITOUA"];
-      CRENEAUX = [["08:00", "10:00"], ["08:00", "10:30"], ["08:00", "11:00"], ["09:00", "12:00"], ["10:00", "12:00"], ["10:00", "13:00"], ["10:30", "13:00"], ["12:00", "15:00"]];
-    }
-  });
-
-  // public/js/data/store.js
-  function emit(table) {
-    listeners.forEach((fn) => {
-      try {
-        fn(table);
-      } catch (e) {
-        console.error(e);
-      }
-    });
-  }
-  var TABLES, SCOPED, LS_DB, LS_SESSION, listeners, cache, LocalBackend, SupabaseBackend, backend, store;
-  var init_store = __esm({
-    "public/js/data/store.js"() {
       init_config();
-      init_seed();
-      init_utils();
-      init_auth();
-      TABLES = ["settings", "sites", "secteurs", "filieres", "sessions", "profiles", "students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "activity", "jours_feries"];
-      SCOPED = /* @__PURE__ */ new Set(["students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "activity"]);
-      LS_DB = "ctech.db.v4";
-      LS_SESSION = "ctech.session.v1";
-      listeners = /* @__PURE__ */ new Set();
-      cache = /* @__PURE__ */ new Map();
-      LocalBackend = class {
-        constructor() {
+      init_catalog();
+      LS_DB = "ctech.dev.db";
+      LS_SESSION = "ctech.dev.session";
+      DevBackend = class {
+        constructor(TABLES2) {
           var _a;
-          this.mode = "demo";
+          this.mode = "dev";
           try {
             this.db = JSON.parse(localStorage.getItem(LS_DB));
           } catch {
             this.db = null;
           }
           if (!this.db || !this.db.sites) {
-            this.db = buildSeed();
+            this.db = initialData();
             this.persist();
           }
-          for (const t of TABLES) (_a = this.db)[t] || (_a[t] = []);
+          for (const t of TABLES2) (_a = this.db)[t] || (_a[t] = []);
         }
         persist() {
           try {
@@ -839,10 +435,6 @@
             console.warn("Stockage local plein", e);
             throw new Error("Stockage local satur\xE9 : supprimez des photos ou connectez Supabase.");
           }
-        }
-        reset() {
-          this.db = buildSeed();
-          this.persist();
         }
         async session() {
           const id = localStorage.getItem(LS_SESSION);
@@ -913,6 +505,28 @@
           return dataUrl;
         }
       };
+    }
+  });
+
+  // public/js/data/store.js
+  function emit(table) {
+    listeners.forEach((fn) => {
+      try {
+        fn(table);
+      } catch (e) {
+        console.error(e);
+      }
+    });
+  }
+  var TABLES, SCOPED, listeners, cache, SupabaseBackend, backend, store;
+  var init_store = __esm({
+    "public/js/data/store.js"() {
+      init_config();
+      init_auth();
+      TABLES = ["settings", "sites", "secteurs", "filieres", "sessions", "profiles", "students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "activity", "jours_feries", "formateurs", "cours", "emargements", "pointages"];
+      SCOPED = /* @__PURE__ */ new Set(["students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "activity", "emargements", "pointages"]);
+      listeners = /* @__PURE__ */ new Set();
+      cache = /* @__PURE__ */ new Map();
       SupabaseBackend = class {
         constructor(client) {
           this.mode = "supabase";
@@ -1025,7 +639,10 @@
           return backend?.mode;
         },
         async init() {
-          if (ENV.SUPABASE_URL && ENV.SUPABASE_ANON_KEY && localStorage.getItem("ctech.forceDemo") !== "1") {
+          if (ENV.DEV_LOCAL) {
+            const { DevBackend: DevBackend2 } = await Promise.resolve().then(() => (init_dev_backend(), dev_backend_exports));
+            backend = new DevBackend2(TABLES);
+          } else if (ENV.SUPABASE_URL && ENV.SUPABASE_ANON_KEY) {
             try {
               const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/+esm");
               const client = createClient(ENV.SUPABASE_URL, ENV.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
@@ -1041,7 +658,7 @@
               throw err;
             }
           } else {
-            backend = new LocalBackend();
+            throw new Error("Configuration Supabase manquante (js/env.js).");
           }
           try {
             this.user = await backend.session();
@@ -1081,6 +698,7 @@
           const scope = siteScope(this.user);
           if (scope && SCOPED.has(table)) rows = rows.filter((r) => r.site_id === scope);
           if (scope && table === "profiles") rows = rows.filter((r) => r.site_id === scope || r.id === this.user.id);
+          if (scope && table === "formateurs") rows = rows.filter((r) => (r.site_ids || []).includes(scope));
           return rows;
         },
         async many(...tables) {
@@ -1172,16 +790,6 @@
           if (!this.user) return;
           await backend.insert("activity", { action, table_name: table, label: String(label).slice(0, 200), user_id: this.user.id, user_name: this.user.nom_complet, site_id: site_id ?? this.user.site_id ?? null });
           cache.delete("activity");
-        },
-        resetDemo() {
-          if (backend instanceof LocalBackend) {
-            backend.reset();
-            cache.clear();
-            localStorage.removeItem(LS_SESSION);
-          }
-        },
-        exportDemo() {
-          return backend instanceof LocalBackend ? backend.db : null;
         },
         invalidate(table) {
           table ? cache.delete(table) : cache.clear();
@@ -1340,18 +948,64 @@
   function empty(text = "Aucune donn\xE9e", icon = "fa-inbox", action = "") {
     return `<div class="empty"><i class="fa-solid ${icon}"></i><p>${esc(text)}</p>${action ? `<div class="mt-2">${action}</div>` : ""}</div>`;
   }
-  function printHTML(html, { landscape = false } = {}) {
-    const area = document.getElementById("print-area");
-    area.innerHTML = html + (landscape ? "<style>@page{size:A4 landscape;margin:8mm}</style>" : "");
-    const imgs = [...area.querySelectorAll("img")];
-    Promise.all(imgs.map((i) => i.complete ? 1 : new Promise((r) => {
-      i.onload = i.onerror = r;
-    }))).then(() => {
-      window.print();
-      setTimeout(() => {
-        area.innerHTML = "";
-      }, 500);
+  function printDoc(html, { landscape = false, title = "Document" } = {}) {
+    const base = new URL(".", location.href).href;
+    return `<!doctype html><html lang="fr" data-theme="light"><head><meta charset="utf-8"><title>${esc(title)}</title>
+<base href="${base}">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="css/app.css">
+<style>@page{size:A4 ${landscape ? "landscape" : "portrait"};margin:8mm}
+html,body{background:#fff!important;margin:0}
+body.printing{padding:6mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body.printing .print-area{display:block!important}
+@media print{body.printing{padding:0}}
+@media screen{body.printing .od-page,body.printing .doc-page{box-shadow:0 2px 14px rgba(0,0,0,.12);padding:6mm;margin:0 auto 8mm;max-width:${landscape ? "281mm" : "194mm"}}}</style>
+</head><body class="printing"><div class="print-area">${html}</div></body></html>`;
+  }
+  function whenReady(frame) {
+    return new Promise((resolve) => {
+      const doc = frame.contentDocument;
+      const imgs = [...doc.images];
+      const fonts = doc.fonts ? doc.fonts.ready.catch(() => {
+      }) : Promise.resolve();
+      Promise.all([fonts, ...imgs.map((i) => i.complete ? 1 : new Promise((r) => {
+        i.onload = i.onerror = r;
+      }))]).then(() => setTimeout(resolve, 150));
     });
+  }
+  function printFrame(frame, title) {
+    try {
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    } catch (e) {
+      const w = window.open("", "_blank");
+      if (!w) return toast("Autorisez les fen\xEAtres pop-up pour imprimer", "error");
+      w.document.write(frame.contentDocument.documentElement.outerHTML);
+      w.document.close();
+      w.onload = () => {
+        w.focus();
+        w.print();
+      };
+    }
+  }
+  function printHTML(html, { landscape = false, title = "Aper\xE7u avant impression", direct = false } = {}) {
+    const m = modal({
+      title: `<i class="fa-solid fa-print c-primary"></i> ${esc(title)}`,
+      size: "xl",
+      body: `<div class="print-preview"><iframe title="Aper\xE7u du document"></iframe></div>`,
+      footer: `<span class="small muted grow"><i class="fa-solid fa-circle-info"></i> Format A4 ${landscape ? "paysage" : "portrait"} \xB7 choisissez \xAB Enregistrer en PDF \xBB pour obtenir un fichier.</span>
+      <button class="btn btn-ghost" data-close>Fermer</button><button class="btn btn-primary" data-print disabled><i class="fa-solid fa-print"></i> Imprimer / PDF</button>`
+    });
+    const frame = m.el.querySelector("iframe");
+    const btn = m.el.querySelector("[data-print]");
+    frame.srcdoc = printDoc(html, { landscape, title });
+    frame.onload = async () => {
+      await whenReady(frame);
+      btn.disabled = false;
+      if (direct) printFrame(frame, title);
+    };
+    btn.onclick = () => printFrame(frame, title);
+    return m;
   }
   function paginate(rows, page, perPage = 15) {
     const pages = Math.max(1, Math.ceil(rows.length / perPage));
@@ -2258,12 +1912,206 @@ ${extra(acc)}
     }
   });
 
+  // public/js/print.js
+  function docHeader(s = {}) {
+    const tel = (s.telephones || "").replace(/\s*·\s*/g, " / ");
+    return `<div class="od-head">
+    <img src="assets/img/logo.png" alt="" class="od-logo">
+    <div class="od-head-txt">
+      <div class="od-rep">R\xC9PUBLIQUE DU CONGO</div>
+      <div class="od-min">${esc((s.ministere || "Minist\xE8re de l'Enseignement Technique et Professionnel").toUpperCase())}</div>
+      <div class="od-inst"><span>I</span>NSTITUT <span>C</span>ONGO-<span>T</span>ECHNOLOGIE</div>
+      <div class="od-agr">AGR\xC9MENT D\xC9FINITIF ${esc(s.agrement || "N\xB0 0360/METP-CAB/DGAS/DEPETP")}</div>
+      <div class="od-contact">T\xE9l : ${esc(tel)}${s.facebook ? ` \u2013 Facebook : ${esc(s.facebook)}` : ""}</div>
+      ${s.email ? `<div class="od-contact">Mail : <u>${esc(s.email)}</u></div>` : ""}
+    </div>
+  </div><div class="od-rule"></div>`;
+  }
+  function docFooter(sites = []) {
+    const byCity = {};
+    sites.filter((s) => s.actif !== false && s.adresse && !/à compléter/i.test(s.adresse)).sort((a, b) => a.ville.localeCompare(b.ville) || a.code.localeCompare(b.code)).forEach((s) => {
+      var _a;
+      return (byCity[_a = s.ville] || (byCity[_a] = [])).push(s);
+    });
+    return `<div class="od-foot">${Object.entries(byCity).map(([v, list]) => list.map((s, i) => `<div>${i === 0 ? `<u>${esc(v)}</u> : ` : ""}<b>Site ${i + 1}</b> : ${esc(s.adresse)}</div>`).join("")).join("")}
+    <div><u>R\xE9publique du Congo</u></div></div>`;
+  }
+  function sessionTitle(nom = "") {
+    const rest = nom.replace(/^session\s+/i, "").trim();
+    if (!rest) return "SESSION";
+    const elide = /^[aeiouyàâéèêîôûh]/i.test(rest);
+    return `SESSION ${elide ? "D'" : "DE "}${rest}`.toUpperCase();
+  }
+  var init_print = __esm({
+    "public/js/print.js"() {
+      init_utils();
+    }
+  });
+
+  // public/js/docs.js
+  async function context() {
+    const [settings, sites, secteurs, filieres, sessions] = await Promise.all([store.settings(), store.all("sites"), store.all("secteurs"), store.all("filieres"), store.all("sessions")]);
+    return { settings, sites, ctx: makeCtx({ sites, secteurs, filieres, sessions }) };
+  }
+  function officialPage({ settings, sites, title, body, band = "#002060" }) {
+    return `<div class="od-page doc-page">
+    ${docHeader(settings)}
+    ${title ? `<div class="od-band" style="background:${band};color:#fff;letter-spacing:.06em">${esc(title)}</div>` : ""}
+    <div class="doc-body">${body}</div>
+    ${docFooter(sites)}
+  </div>`;
+  }
+  function idBlock(s, ctx) {
+    const fil = ctx.filieres[s.filiere_id], sec = fil && ctx.secteurs[fil.secteur_id], ses = ctx.sessions[s.session_id], site = ctx.sites[s.site_id];
+    return { fil, sec, ses, site };
+  }
+  function studentCardHTML(s, fil, site, ses, settings = {}) {
+    const photo = s.photo ? `<img src="${esc(s.photo)}" alt="">` : esc((s.prenom?.[0] || "") + (s.nom?.[0] || ""));
+    const recto = `<div class="student-card"><div class="sc-top"><img src="assets/img/logo.png" alt=""><div><b style="font-size:8.5pt">INSTITUT C-TECH</b><br>CARTE D'\xC9TUDIANT \xB7 ${esc(ses?.nom?.replace(/^Session\s+/i, "") || "")}</div></div>
+    <div class="sc-body"><div class="sc-photo">${photo}</div>
+    <div class="sc-info"><b>${esc(s.nom)} ${esc(s.prenom)}</b>Matricule : ${esc(s.matricule)}<br>Fili\xE8re : ${esc(fil?.nom || "")}${fil?.sigle ? ` (${esc(fil.sigle)})` : ""}<br>Site : ${esc(site?.nom || "")} \u2014 ${esc(site?.ville || "")}<br>Dur\xE9e : ${s.duree_mois} mois</div></div>
+    <div class="sc-foot"><span>Agr\xE9ment ${esc(settings.agrement || "N\xB0 0360/METP-CAB/DGAS/DEPETP")}</span><span>${esc(site?.telephone || "")}</span></div></div>`;
+    const verso = `<div class="student-card verso"><b style="font-size:8pt">CONDITIONS D'UTILISATION</b>
+    <ol><li>Cette carte est strictement personnelle.</li><li>Elle doit \xEAtre pr\xE9sent\xE9e \xE0 toute r\xE9quisition du personnel de l'Institut.</li>
+    <li>L'acc\xE8s \xE0 la salle est interdit 30 minutes apr\xE8s le d\xE9but du cours.</li><li>En cas de perte, en informer imm\xE9diatement l'administration.</li></ol>
+    <div class="sc-foot"><span>Valable : ${esc(ses?.nom?.replace(/^Session\s+/i, "") || "")}${ses?.date_fin ? " \u2192 " + fdate(ses.date_fin, { month: "short", year: "numeric" }) : ""}</span><span>Signature du DG</span></div></div>`;
+    return `<div class="sc-pair">${recto}${verso}</div>`;
+  }
+  async function studentDocument(kind, s) {
+    const { settings, sites, ctx } = await context();
+    const { fil, sec, ses, site } = idBlock(s, ctx);
+    const page = (title, body) => officialPage({ settings, sites, title, body });
+    let html = "";
+    if (kind === "carte") {
+      html = `<div class="doc-cards">${studentCardHTML(s, fil, site, ses, settings)}<p class="tiny" style="color:#666;margin-top:4mm">Format carte bancaire (85,6 \xD7 54 mm). Imprimer \xE0 100 %, d\xE9couper et plastifier.</p></div>`;
+    }
+    if (kind === "attestation") {
+      html = page("ATTESTATION D'INSCRIPTION", `
+      <p>Je soussign\xE9(e), le Directeur G\xE9n\xE9ral de l'Institut Congo Technologie (C-Tech), agr\xE9\xE9 par le ${esc(settings.ministere || "Minist\xE8re de l'Enseignement Technique et Professionnel")} sous le ${esc(settings.agrement || "N\xB0 0360/METP-CAB/DGAS/DEPETP")}, atteste que :</p>
+      <p class="doc-who"><b>${civ(s)} ${esc(s.nom)} ${esc(s.prenom)}</b><br>${born(s)}<br>Matricule : <b>${esc(s.matricule)}</b></p>
+      <p>est r\xE9guli\xE8rement inscrit${s.sexe === "F" ? "e" : ""} \xE0 l'Institut C-Tech au titre de la <b>${esc(ses?.nom || "")}</b>, en <b>${esc(fil?.nom || "")}</b> (${esc(sec?.nom || "")}), pour une formation de <b>${s.duree_mois} mois</b> sanctionn\xE9e par un ${esc(DIPLOMES[s.duree_mois >= 10 ? 10 : 6])}, au ${esc(site?.nom || "")} de ${esc(site?.ville || "")}.</p>
+      <p>En foi de quoi, la pr\xE9sente attestation lui est d\xE9livr\xE9e pour servir et valoir ce que de droit.</p>
+      ${signatures("", "Le Directeur G\xE9n\xE9ral", site?.ville)}`);
+    }
+    if (kind === "certificat") {
+      const debut = ses?.calendrier?.debut_cours || ses?.date_debut || s.date_inscription;
+      html = page("CERTIFICAT DE SCOLARIT\xC9", `
+      <p>Je soussign\xE9(e), le Directeur G\xE9n\xE9ral de l'Institut Congo Technologie (C-Tech), certifie que :</p>
+      <p class="doc-who"><b>${civ(s)} ${esc(s.nom)} ${esc(s.prenom)}</b><br>${born(s)}<br>Matricule : <b>${esc(s.matricule)}</b></p>
+      <p>${s.statut === "diplome" ? "a suivi" : "suit"} r\xE9guli\xE8rement les cours de la formation professionnelle en <b>${esc(fil?.nom || "")}</b> (${esc(sec?.nom || "")}) depuis le <b>${longDate(debut)}</b>, au titre de la <b>${esc(ses?.nom || "")}</b>${ses?.date_fin ? `, dont la fin est pr\xE9vue le <b>${longDate(ses.date_fin)}</b>` : ""}.</p>
+      <p>Statut actuel : <b>${esc(STATUTS_ETUDIANT[s.statut]?.label || s.statut)}</b>.</p>
+      <p>Le pr\xE9sent certificat est d\xE9livr\xE9 \xE0 l'int\xE9ress\xE9${s.sexe === "F" ? "e" : ""} pour servir et valoir ce que de droit.</p>
+      ${signatures("", "Le Directeur G\xE9n\xE9ral", site?.ville)}`);
+    }
+    if (kind === "fiche") {
+      const b = studentBalance(s, await store.all("payments"), ctx);
+      const row = (k2, v) => `<tr><th>${esc(k2)}</th><td>${v || "\u2014"}</td></tr>`;
+      html = page("FICHE D'INSCRIPTION", `
+      <div class="doc-fiche-top"><div class="doc-photo">${s.photo ? `<img src="${esc(s.photo)}" alt="">` : "Photo"}</div>
+        <div><p><b style="font-size:13pt">${esc(s.nom)} ${esc(s.prenom)}</b></p><p>Matricule : <b>${esc(s.matricule)}</b></p><p>Inscrit${s.sexe === "F" ? "e" : ""} le ${longDate(s.date_inscription)}</p><p>${esc(ses?.nom || "")}</p></div></div>
+      <h4 class="doc-h">Identit\xE9</h4><table class="doc-table">${row("Sexe", s.sexe === "F" ? "F\xE9minin" : "Masculin")}${row("Date et lieu de naissance", `${s.date_naissance ? longDate(s.date_naissance) : ""}${s.lieu_naissance ? " \xE0 " + esc(s.lieu_naissance) : ""}`)}${row("Niveau d'\xE9tudes", esc(s.niveau_etude))}</table>
+      <h4 class="doc-h">Coordonn\xE9es</h4><table class="doc-table">${row("T\xE9l\xE9phone", esc(s.telephone))}${row("Email", esc(s.email))}${row("Adresse", esc(s.adresse))}${row("Parent / tuteur", `${esc(s.tuteur_nom || "")} ${s.tuteur_telephone ? "\u2014 " + esc(s.tuteur_telephone) : ""}`)}</table>
+      <h4 class="doc-h">Formation</h4><table class="doc-table">${row("Secteur", esc(sec?.nom))}${row("Fili\xE8re", `${esc(fil?.nom || "")}${fil?.sigle ? ` (${esc(fil.sigle)})` : ""}`)}${row("Dur\xE9e", `${s.duree_mois} mois \u2014 ${esc(DIPLOMES[s.duree_mois >= 10 ? 10 : 6])}`)}${row("Site", `${esc(site?.nom || "")} \u2014 ${esc(site?.ville || "")}`)}</table>
+      <h4 class="doc-h">Frais de formation</h4><table class="doc-table">${row("Frais d'inscription", fcfa(b.ins))}${row("Mensualit\xE9", `${fcfa(b.men)} \xD7 ${b.duree} mois`)}${row("Co\xFBt total", `<b>${fcfa(b.total)}</b>`)}${row("D\xE9j\xE0 vers\xE9", fcfa(b.paid))}</table>
+      <p class="small" style="margin-top:4mm">Je soussign\xE9${s.sexe === "F" ? "e" : ""} certifie l'exactitude des renseignements ci-dessus et m'engage \xE0 respecter le r\xE8glement int\xE9rieur de l'Institut. Les frais vers\xE9s ne sont ni remboursables ni transf\xE9rables.</p>
+      <div class="doc-signs" style="margin-top:6mm"><div><b>L'\xE9tudiant${s.sexe === "F" ? "e" : ""}</b><div class="doc-stamp">Lu et approuv\xE9</div></div><div><b>L'administration</b><div class="doc-stamp">Signature et cachet</div></div></div>`);
+    }
+    if (kind === "releve") {
+      const [evaluations, grades, students] = await Promise.all([store.all("evaluations"), store.all("grades"), store.all("students")]);
+      const evById = byId(evaluations);
+      const mine = grades.filter((g) => g.student_id === s.id && evById[g.evaluation_id]).map((g) => ({ ...g, e: evById[g.evaluation_id] })).sort((a, b) => a.e.date.localeCompare(b.e.date));
+      const avg = studentAverage(s.id, grades, evById);
+      const peers = students.filter((x) => x.filiere_id === s.filiere_id && x.session_id === s.session_id && x.site_id === s.site_id && x.statut !== "abandon");
+      const ranked = peers.map((x) => ({ id: x.id, m: studentAverage(x.id, grades, evById)?.moyenne })).filter((x) => x.m != null).sort((a, b) => b.m - a.m);
+      const rank = ranked.findIndex((x) => x.id === s.id) + 1;
+      const groups = Object.keys(TYPES_EVALUATION).map((t) => [t, mine.filter((g) => g.e.type === t)]).filter(([, l]) => l.length);
+      html = page("RELEV\xC9 DE NOTES", `
+      <table class="doc-table doc-id"><tr><th>Nom et pr\xE9nom(s)</th><td><b>${esc(s.nom)} ${esc(s.prenom)}</b></td><th>Matricule</th><td>${esc(s.matricule)}</td></tr>
+        <tr><th>Fili\xE8re</th><td>${esc(fil?.nom || "")}${fil?.sigle ? ` (${esc(fil.sigle)})` : ""}</td><th>Session</th><td>${esc(ses?.nom || "")}</td></tr></table>
+      ${mine.length ? `<table class="doc-grid"><thead><tr><th>Date</th><th>\xC9valuation</th><th>Module</th><th>Coef.</th><th>Note</th><th>Note /20</th><th>Appr\xE9ciation</th></tr></thead><tbody>
+        ${groups.map(([t, list]) => `<tr class="doc-grp"><td colspan="7">${esc(TYPES_EVALUATION[t].label)}</td></tr>` + list.map((g) => `<tr><td>${fdate(g.e.date)}</td><td>${esc(g.e.titre)}</td><td>${esc(g.e.module)}</td><td class="c">${g.e.coefficient}</td><td class="c">${g.note} / ${g.e.bareme}</td><td class="c"><b>${(g.note / (g.e.bareme || 20) * 20).toFixed(2)}</b></td><td>${esc(g.appreciation || "")}</td></tr>`).join("")).join("")}
+        </tbody></table>
+        <table class="doc-table doc-total"><tr><th>Moyenne g\xE9n\xE9rale</th><td><b>${avg ? avg.moyenne.toFixed(2) + " / 20" : "\u2014"}</b></td><th>Mention</th><td><b>${avg ? esc(MENTIONS(avg.moyenne)) : "\u2014"}</b></td><th>Rang</th><td><b>${rank ? `${rank}${rank === 1 ? "er" : "e"} / ${ranked.length}` : "\u2014"}</b></td></tr></table>` : '<p style="text-align:center;margin:12mm 0;color:#666">Aucune note enregistr\xE9e pour le moment.</p>'}
+      ${signatures("Le Responsable p\xE9dagogique", "Le Directeur G\xE9n\xE9ral", site?.ville)}`);
+    }
+    if (kind === "finances") {
+      const payments = await store.all("payments");
+      const b = studentBalance(s, payments, ctx);
+      const start = parseDate(ses?.date_debut || s.date_inscription);
+      let pool = b.paid - b.ins;
+      const sched = Array.from({ length: b.duree }, (_, i) => {
+        const m = addMonths(start, i);
+        const c = Math.max(0, Math.min(b.men, pool));
+        pool -= b.men;
+        return { n: i + 1, label: `${MONTHS[m.getMonth()]} ${m.getFullYear()}`, c, due: i < b.monthsDue };
+      });
+      const list = [...b.payments].sort((x, y) => x.date_paiement.localeCompare(y.date_paiement));
+      html = page("SITUATION FINANCI\xC8RE", `
+      <table class="doc-table doc-id"><tr><th>\xC9tudiant</th><td><b>${esc(s.nom)} ${esc(s.prenom)}</b> \u2014 ${esc(s.matricule)}</td></tr><tr><th>Formation</th><td>${esc(fil?.nom || "")} \xB7 ${esc(ses?.nom || "")} \xB7 ${s.duree_mois} mois</td></tr></table>
+      <table class="doc-table doc-total"><tr><th>Co\xFBt total</th><td>${fcfa(b.total)}</td><th>Pay\xE9</th><td><b>${fcfa(b.paid)}</b></td><th>Reste \xE0 payer</th><td><b>${fcfa(b.remaining)}</b></td></tr><tr><th colspan="4">Impay\xE9 \xE0 ce jour</th><td colspan="2"><b style="color:${b.arrears ? "#c00000" : "#000"}">${fcfa(b.arrears)}</b></td></tr></table>
+      <h4 class="doc-h">\xC9ch\xE9ancier</h4>
+      <table class="doc-grid"><thead><tr><th>\xC9ch\xE9ance</th><th>P\xE9riode</th><th>Montant d\xFB</th><th>R\xE9gl\xE9</th><th>\xC9tat</th></tr></thead><tbody>
+        <tr><td>Inscription</td><td>${longDate(s.date_inscription)}</td><td class="r">${num(b.ins)}</td><td class="r">${num(Math.min(b.ins, b.paid))}</td><td>${b.paid >= b.ins ? "Pay\xE9" : "Impay\xE9"}</td></tr>
+        ${sched.map((m) => `<tr><td>Mois ${m.n}</td><td style="text-transform:capitalize">${m.label}</td><td class="r">${num(b.men)}</td><td class="r">${num(m.c)}</td><td>${m.c >= b.men ? "Pay\xE9" : m.c > 0 ? "Partiel" : m.due ? '<b style="color:#c00000">Impay\xE9</b>' : "\xC0 venir"}</td></tr>`).join("")}
+      </tbody></table>
+      <h4 class="doc-h">Paiements enregistr\xE9s</h4>
+      ${list.length ? `<table class="doc-grid"><thead><tr><th>Re\xE7u</th><th>Date</th><th>Objet</th><th>Mode</th><th>Montant</th></tr></thead><tbody>
+        ${list.map((p) => `<tr><td>${esc(p.recu_no)}</td><td>${fdate(p.date_paiement)}</td><td>${esc(TYPES_ENCAISSEMENT[p.type] || p.type)}${p.mois_index ? " n\xB0" + p.mois_index : ""}</td><td>${esc(MODES_PAIEMENT[p.mode]?.label || p.mode)}</td><td class="r">${num(p.montant)}</td></tr>`).join("")}
+        <tr class="doc-grp"><td colspan="4">Total vers\xE9 (${esc(numberToFrench(b.paid))} francs CFA)</td><td class="r">${num(b.paid)}</td></tr></tbody></table>` : "<p>Aucun paiement.</p>"}
+      ${signatures("", "Le Service financier", site?.ville)}`);
+    }
+    if (!html) return toast("Document inconnu", "error");
+    printHTML(html, { title: `${DOCS[kind].label} \u2014 ${fullName(s)}` });
+  }
+  function studentDocsMenu(anchor, s) {
+    const dd = dropdown(anchor, Object.entries(DOCS).map(([k2, d]) => `<button data-doc="${k2}"><i class="fa-solid ${d.icon}"></i> ${d.label}</button>`).join(""), { width: "17rem" });
+    dd.addEventListener("click", (e) => {
+      const k2 = e.target.closest("[data-doc]")?.dataset.doc;
+      if (k2) studentDocument(k2, s);
+    });
+  }
+  async function classListDocument(students, { title = "LISTE DE CLASSE", subtitle = "", presence = false, dates = [] } = {}) {
+    const { settings, sites, ctx } = await context();
+    const list = [...students].sort((a, b) => fullName(a).localeCompare(fullName(b)));
+    const cols = presence ? dates.length ? dates : ["", "", "", "", ""] : [];
+    const body = `${subtitle ? `<p style="text-align:center;font-weight:700;margin:-1mm 0 3mm">${esc(subtitle)}</p>` : ""}
+    <table class="doc-grid"><thead><tr><th style="width:8mm">N\xB0</th><th>Matricule</th><th>Nom et pr\xE9nom(s)</th>${presence ? cols.map((d) => `<th style="width:18mm">${d ? esc(fdate(d, { day: "2-digit", month: "2-digit" })) : "Date : \u2026\u2026"}</th>`).join("") : "<th>Fili\xE8re</th><th>T\xE9l\xE9phone</th><th>Statut</th>"}</tr></thead><tbody>
+    ${list.map((s, i) => `<tr><td class="c">${i + 1}</td><td>${esc(s.matricule)}</td><td><b>${esc(s.nom)}</b> ${esc(s.prenom)}</td>${presence ? cols.map(() => '<td style="height:7mm"></td>').join("") : `<td>${esc(ctx.filieres[s.filiere_id]?.sigle || ctx.filieres[s.filiere_id]?.nom || "")}</td><td>${esc(s.telephone || "")}</td><td>${esc(STATUTS_ETUDIANT[s.statut]?.label || "")}</td>`}</tr>`).join("")}
+    </tbody></table><p class="small" style="margin-top:2mm">Effectif : <b>${list.length}</b></p>
+    ${presence ? '<div class="doc-signs" style="margin-top:6mm"><div><b>Le formateur</b></div><div><b>Le surveillant / chef de centre</b></div></div>' : ""}`;
+    printHTML(officialPage({ settings, sites, title, body }), { title: title.charAt(0) + title.slice(1).toLowerCase(), landscape: presence && cols.length > 5 });
+  }
+  var longDate, civ, born, signatures, DOCS;
+  var init_docs = __esm({
+    "public/js/docs.js"() {
+      init_store();
+      init_utils();
+      init_ui();
+      init_print();
+      init_domain();
+      init_catalog();
+      longDate = (d) => fdate(d, { day: "2-digit", month: "long", year: "numeric" });
+      civ = (s) => s.sexe === "F" ? "Mademoiselle / Madame" : "Monsieur";
+      born = (s) => `n\xE9${s.sexe === "F" ? "e" : ""} le ${s.date_naissance ? longDate(s.date_naissance) : "\u2026\u2026\u2026\u2026\u2026\u2026\u2026\u2026"}${s.lieu_naissance ? " \xE0 " + esc(s.lieu_naissance) : ""}`;
+      signatures = (left, right, ville) => `
+  <p style="text-align:right;margin-top:8mm">Fait \xE0 ${esc(ville || "Brazzaville")}, le ${longDate(iso())}</p>
+  <div class="doc-signs"><div>${left ? `<b>${esc(left)}</b>` : ""}</div><div><b>${esc(right)}</b><div class="doc-stamp">Signature et cachet</div></div></div>`;
+      DOCS = {
+        carte: { label: "Carte d'\xE9tudiant", icon: "fa-id-card" },
+        fiche: { label: "Fiche d'inscription", icon: "fa-file-lines" },
+        attestation: { label: "Attestation d'inscription", icon: "fa-file-signature" },
+        certificat: { label: "Certificat de scolarit\xE9", icon: "fa-stamp" },
+        releve: { label: "Relev\xE9 de notes", icon: "fa-list-ol" },
+        finances: { label: "Situation financi\xE8re", icon: "fa-wallet" }
+      };
+    }
+  });
+
   // public/js/pages/inscriptions.js
   var inscriptions_exports = {};
   __export(inscriptions_exports, {
     openStudentForm: () => openStudentForm,
-    render: () => render3,
-    studentCardHTML: () => studentCardHTML
+    render: () => render3
   });
   async function render3(ctx) {
     if (ctx.params[0]) return renderProfile(ctx, ctx.params[0]);
@@ -2281,6 +2129,7 @@ ${extra(acc)}
       <div><p class="eyebrow">G\xE9rez les inscriptions et le dossier de chaque \xE9tudiant</p><h1>Inscription</h1></div>
       <div class="page-actions">
         <button class="btn btn-ghost" id="export"><i class="fa-solid fa-file-export"></i> Exporter</button>
+        <button class="btn btn-ghost" id="liste"><i class="fa-solid fa-print"></i> Listes</button>
         ${can("inscriptions", "c") ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-user-plus"></i> Nouvelle inscription</button>' : ""}
       </div>
     </div>
@@ -2415,6 +2264,18 @@ ${extra(acc)}
       redraw();
     }));
     el.querySelector("#export").onclick = () => exportCSV(filtered().map((r) => r.s), data);
+    el.querySelector("#liste").onclick = (e) => {
+      const rows = filtered().map((r) => r.s);
+      if (!rows.length) return toast("Aucun \xE9tudiant dans la s\xE9lection", "info");
+      const parts = [state.filiere && data.dctx.filieres[state.filiere]?.nom, state.session && data.dctx.sessions[state.session]?.nom, app2.site && app2.siteName(app2.site)].filter(Boolean);
+      const sub = parts.join(" \xB7 ") || "Tous les \xE9tudiants affich\xE9s";
+      const dd = dropdown(e.currentTarget, `<button data-l="classe"><i class="fa-solid fa-list"></i> Liste de classe (${rows.length})</button><button data-l="presence"><i class="fa-solid fa-signature"></i> Feuille de pr\xE9sence</button>`);
+      dd.addEventListener("click", (ev) => {
+        const l = ev.target.closest("[data-l]")?.dataset.l;
+        if (!l) return;
+        classListDocument(rows, l === "classe" ? { title: "LISTE DE CLASSE", subtitle: sub } : { title: "FEUILLE DE PR\xC9SENCE", subtitle: sub, presence: true });
+      });
+    };
     el.addEventListener("click", async (e) => {
       const t = e.target;
       if (t.closest("[data-tab]")) {
@@ -2685,7 +2546,7 @@ ${extra(acc)}
     <div class="page-head"><div><p class="eyebrow"><a href="#/inscription"><i class="fa-solid fa-arrow-left"></i> Inscription</a> / Dossier \xE9tudiant</p><h1>${esc(fullName(s))}</h1></div>
       <div class="page-actions">
         <button class="btn btn-ghost" id="card"><i class="fa-regular fa-id-card"></i> Carte \xE9tudiant</button>
-        <button class="btn btn-ghost" id="attest"><i class="fa-solid fa-file-signature"></i> Attestation</button>
+        <button class="btn btn-ghost" id="docs"><i class="fa-solid fa-print"></i> Documents <i class="fa-solid fa-chevron-down small"></i></button>
         ${can("inscriptions", "u") ? '<button class="btn btn-ghost" id="edit"><i class="fa-solid fa-pen"></i> Modifier</button>' : ""}
         ${can("encaissements", "c") && b.remaining > 0 ? '<button class="btn btn-primary" id="pay"><i class="fa-solid fa-circle-arrow-down"></i> Encaisser</button>' : ""}
       </div></div>
@@ -2759,27 +2620,8 @@ ${extra(acc)}
     });
     el.querySelector("#edit")?.addEventListener("click", () => openStudentForm(s, data, app2, () => app2.refresh()));
     el.querySelector("#pay")?.addEventListener("click", () => openPaymentForm({ student: s, onDone: () => app2.refresh() }));
-    el.querySelector("#card").onclick = () => printHTML(`<div style="display:flex;gap:10mm;flex-wrap:wrap">${studentCardHTML(s, fil, site, ses)}</div>`);
-    el.querySelector("#attest").onclick = () => printHTML(attestationHTML(s, fil, sec, site, ses, settings));
-  }
-  function studentCardHTML(s, fil, site, ses) {
-    return `<div class="student-card"><div class="sc-top"><img src="assets/img/logo.png" alt=""><div><b style="font-size:8.5pt">INSTITUT C-TECH</b><br>CARTE D'\xC9TUDIANT \xB7 ${esc(ses?.nom?.replace("Session ", "") || "")}</div></div>
-    <div class="sc-body"><div class="sc-photo">${s.photo ? `<img src="${esc(s.photo)}" alt="">` : esc((s.prenom?.[0] || "") + (s.nom?.[0] || ""))}</div>
-    <div class="sc-info"><b>${esc(s.nom)} ${esc(s.prenom)}</b>Matricule : ${esc(s.matricule)}<br>Fili\xE8re : ${esc(fil?.nom || "")}<br>Site : ${esc(site?.nom || "")} \u2014 ${esc(site?.ville || "")}<br>Dur\xE9e : ${s.duree_mois} mois</div></div>
-    <div class="sc-foot"><span>Agr\xE9ment N\xB0 0360/METP-CAB/DGAS/DEPETP</span><span>${esc(site?.telephone || "")}</span></div></div>`;
-  }
-  function attestationHTML(s, fil, sec, site, ses, settings) {
-    return `<div class="doc" style="padding:12mm;font-size:11pt;line-height:1.7">
-    <div style="display:flex;align-items:center;gap:6mm;border-bottom:3px solid #1e4fa1;padding-bottom:4mm">
-      <img src="assets/img/logo.png" style="width:26mm" alt=""><div><b style="font-size:18pt;color:#1e4fa1">INSTITUT C-TECH</b><br>Institut Congo Technologie<br><small>Agr\xE9ment d\xE9finitif ${esc(settings.agrement || "N\xB0 0360/METP-CAB/DGAS/DEPETP")}</small></div></div>
-    <h2 style="text-align:center;margin:14mm 0 10mm;letter-spacing:.1em">ATTESTATION D'INSCRIPTION</h2>
-    <p>Je soussign\xE9(e), le Directeur G\xE9n\xE9ral de l'Institut Congo Technologie (C-Tech), atteste que :</p>
-    <p style="margin:6mm 0 6mm 10mm"><b>${esc(s.sexe === "F" ? "Mademoiselle / Madame" : "Monsieur")} ${esc(s.nom)} ${esc(s.prenom)}</b><br>
-    N\xE9(e) le ${fdate(s.date_naissance, { day: "2-digit", month: "long", year: "numeric" })} ${s.lieu_naissance ? "\xE0 " + esc(s.lieu_naissance) : ""}<br>Matricule : <b>${esc(s.matricule)}</b></p>
-    <p>est r\xE9guli\xE8rement inscrit(e) au titre de la <b>${esc(ses?.nom || "")}</b> en <b>${esc(fil?.nom || "")}</b> (${esc(sec?.nom || "")}), pour une dur\xE9e de <b>${s.duree_mois} mois</b>, au ${esc(site?.nom || "")} de ${esc(site?.ville || "")}.</p>
-    <p class="mt-2">En foi de quoi, la pr\xE9sente attestation lui est d\xE9livr\xE9e pour servir et valoir ce que de droit.</p>
-    <p style="text-align:right;margin-top:12mm">Fait \xE0 ${esc(site?.ville || "Brazzaville")}, le ${fdate(iso(), { day: "2-digit", month: "long", year: "numeric" })}<br><br><b>Le Directeur G\xE9n\xE9ral</b></p>
-    <p style="position:fixed;bottom:10mm;left:12mm;right:12mm;font-size:8pt;color:#666;border-top:1px solid #ddd;padding-top:2mm">${esc(site?.adresse || "")} \xB7 ${esc(settings.telephones || "")}</p></div>`;
+    el.querySelector("#card").onclick = () => studentDocument("carte", s);
+    el.querySelector("#docs").onclick = (e) => studentDocsMenu(e.currentTarget, s);
   }
   var init_inscriptions = __esm({
     "public/js/pages/inscriptions.js"() {
@@ -2790,6 +2632,7 @@ ${extra(acc)}
       init_domain();
       init_catalog();
       init_encaissements();
+      init_docs();
     }
   });
 
@@ -2934,42 +2777,6 @@ ${extra(acc)}
     }
   });
 
-  // public/js/print.js
-  function docHeader(s = {}) {
-    const tel = (s.telephones || "").replace(/\s*·\s*/g, " / ");
-    return `<div class="od-head">
-    <img src="assets/img/logo.png" alt="" class="od-logo">
-    <div class="od-head-txt">
-      <div class="od-rep">R\xC9PUBLIQUE DU CONGO</div>
-      <div class="od-min">${esc((s.ministere || "Minist\xE8re de l'Enseignement Technique et Professionnel").toUpperCase())}</div>
-      <div class="od-inst"><span>I</span>NSTITUT <span>C</span>ONGO-<span>T</span>ECHNOLOGIE</div>
-      <div class="od-agr">AGR\xC9MENT D\xC9FINITIF ${esc(s.agrement || "N\xB0 0360/METP-CAB/DGAS/DEPETP")}</div>
-      <div class="od-contact">T\xE9l : ${esc(tel)}${s.facebook ? ` \u2013 Facebook : ${esc(s.facebook)}` : ""}</div>
-      ${s.email ? `<div class="od-contact">Mail : <u>${esc(s.email)}</u></div>` : ""}
-    </div>
-  </div><div class="od-rule"></div>`;
-  }
-  function docFooter(sites = []) {
-    const byCity = {};
-    sites.filter((s) => s.actif !== false && s.adresse && !/à compléter/i.test(s.adresse)).sort((a, b) => a.ville.localeCompare(b.ville) || a.code.localeCompare(b.code)).forEach((s) => {
-      var _a;
-      return (byCity[_a = s.ville] || (byCity[_a] = [])).push(s);
-    });
-    return `<div class="od-foot">${Object.entries(byCity).map(([v, list]) => list.map((s, i) => `<div>${i === 0 ? `<u>${esc(v)}</u> : ` : ""}<b>Site ${i + 1}</b> : ${esc(s.adresse)}</div>`).join("")).join("")}
-    <div><u>R\xE9publique du Congo</u></div></div>`;
-  }
-  function sessionTitle(nom = "") {
-    const rest = nom.replace(/^session\s+/i, "").trim();
-    if (!rest) return "SESSION";
-    const elide = /^[aeiouyàâéèêîôûh]/i.test(rest);
-    return `SESSION ${elide ? "D'" : "DE "}${rest}`.toUpperCase();
-  }
-  var init_print = __esm({
-    "public/js/print.js"() {
-      init_utils();
-    }
-  });
-
   // public/js/calendar.js
   function sessionPeriods(ses) {
     const c = ses?.calendrier || {};
@@ -3064,6 +2871,53 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     }
   });
 
+  // public/js/teaching.js
+  function nbSeances(hd, hf, settings) {
+    const n = dureeMin(hd, hf) / dureeSeance(settings);
+    return Math.max(0.5, Math.round(n * 2) / 2);
+  }
+  function filieresSigles(ids, F2) {
+    return (ids || []).map((id) => F2[id]?.sigle || F2[id]?.nom || "?").join(" & ");
+  }
+  function filieresChips(ids, F2) {
+    return (ids || []).map((id) => `<span class="tag" title="${esc(F2[id]?.nom || "")}">${esc(F2[id]?.sigle || F2[id]?.nom || "?")}</span>`).join(" ");
+  }
+  function filierePicker(filieres, secteurs, selected = [], name = "fil") {
+    const S = Object.fromEntries(secteurs.map((s) => [s.id, s]));
+    const bySec = {};
+    filieres.filter((f) => f.actif !== false || selected.includes(f.id)).forEach((f) => {
+      var _a;
+      return (bySec[_a = f.secteur_id] || (bySec[_a] = [])).push(f);
+    });
+    return `<div class="fil-picker-wrap">${Object.entries(bySec).sort((a, b) => (S[a[0]]?.ordre || 9) - (S[b[0]]?.ordre || 9)).map(([sid, list]) => `
+    <div class="fil-sec"><span class="fil-sec-name" style="color:${S[sid]?.couleur || "inherit"}">${esc(S[sid]?.nom?.replace(/^Secteur\s+/i, "") || "")}</span>
+    <div class="fil-picker">${list.sort((a, b) => a.nom.localeCompare(b.nom)).map((f) => `<label class="chip-check ${selected.includes(f.id) ? "on" : ""}" title="${esc(f.nom)}"><input type="checkbox" name="${name}" value="${f.id}" ${selected.includes(f.id) ? "checked" : ""}> ${esc(f.sigle || f.nom)}</label>`).join("")}</div></div>`).join("")}</div>`;
+  }
+  function bindPicker(root, name = "fil") {
+    root.querySelectorAll(`[name="${name}"]`).forEach((c) => c.addEventListener("change", () => c.parentElement.classList.toggle("on", c.checked)));
+  }
+  var DEFAULT_TAUX, DEFAULT_DUREE, toMin, hhmm, dureeMin, fmtDuree, nbS, formateurName, formateurShort, tauxFor, dureeSeance, pickedIds;
+  var init_teaching = __esm({
+    "public/js/teaching.js"() {
+      init_utils();
+      DEFAULT_TAUX = 5e3;
+      DEFAULT_DUREE = 120;
+      toMin = (t) => {
+        const [h, m] = String(t || "0:0").split(":").map(Number);
+        return (h || 0) * 60 + (m || 0);
+      };
+      hhmm = (t) => String(t || "").slice(0, 5).replace(":", "H");
+      dureeMin = (hd, hf) => Math.max(0, toMin(hf) - toMin(hd));
+      fmtDuree = (min) => `${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}`;
+      nbS = (n) => (Number(n) || 0).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
+      formateurName = (f) => f ? [f.civilite, f.nom, f.prenom].filter(Boolean).join(" ") : "";
+      formateurShort = (f) => f ? `${f.civilite || ""} ${f.nom || ""}`.trim() : "";
+      tauxFor = (f, settings = {}) => Number(f?.taux_seance) || Number(settings.taux_seance) || DEFAULT_TAUX;
+      dureeSeance = (settings = {}) => Number(settings.duree_seance_min) || DEFAULT_DUREE;
+      pickedIds = (form, name = "fil") => [...form.querySelectorAll(`[name="${name}"]:checked`)].map((c) => c.value);
+    }
+  });
+
   // public/js/pages/planning.js
   var planning_exports = {};
   __export(planning_exports, {
@@ -3089,7 +2943,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     const state = {
       site: visibleSites[0]?.id || "",
       session: defaultSession?.id || "",
-      group: localStorage.getItem("ctech.tt.group") || "",
+      fil: query.filiere || localStorage.getItem("ctech.tt.fil") || "",
       formateur: "",
       month: query.mois || `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`
     };
@@ -3102,42 +2956,58 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     };
     const sig = (ids) => (ids || []).map((id) => F2[id]?.sigle || F2[id]?.nom || "?").join(" & ");
     const isGreen = (ids) => (ids || []).some((id) => (F2[id]?.duree_mois || 6) >= 10);
-    let all = [], feries = [];
+    let all = [], feries = [], coursList = [], formList = [], C = {}, FM = {};
     const load3 = async () => {
-      [all, feries] = await store.many("schedules", "jours_feries");
+      [all, feries, coursList, formList] = await store.many("schedules", "jours_feries", "cours", "formateurs");
+      C = byId(coursList);
+      FM = byId(formList);
     };
     await load3();
+    const profOf = (r) => formateurShort(FM[r.formateur_id]) || r.formateur || "";
     const scoped = () => all.filter((r) => r.date && r.site_id === state.site && (!state.session || r.session_id === state.session));
-    function groups() {
-      const map = /* @__PURE__ */ new Map();
-      for (const r of scoped()) {
-        const ids = idsOf(r);
-        map.set(groupKey(ids), ids);
-      }
-      const list = [...map.entries()].map(([key, ids]) => ({ key, ids, label: label(ids), used: true }));
-      for (const f of filieres.filter((f2) => f2.actif !== false)) if (!map.has(f.id)) list.push({ key: f.id, ids: [f.id], label: label([f.id]), used: false });
-      return list.sort((a, b) => b.used - a.used || a.label.localeCompare(b.label));
-    }
     function rowsFor(groupIds, formateur) {
       const rows = scoped();
-      if (formateur) return rows.filter((r) => (r.formateur || "").toLowerCase() === formateur.toLowerCase());
+      if (formateur) return rows.filter((r) => formateur.startsWith("txt:") ? !r.formateur_id && (r.formateur || "").toLowerCase() === formateur.slice(4).toLowerCase() : r.formateur_id === formateur);
       if (!groupIds?.length) return rows;
       return rows.filter((r) => idsOf(r).some((id) => groupIds.includes(id)));
     }
+    const monthSig = (filId, month = state.month) => rowsFor([filId]).filter((r) => r.date.startsWith(month)).map((r) => r.id).sort().join(",");
+    function twinsOf(filId) {
+      const sg = monthSig(filId);
+      if (!sg) return [filId];
+      const out = filieres.filter((f) => f.id === filId || monthSig(f.id) === sg).map((f) => f.id);
+      return out.sort((a, b) => (F2[a]?.sigle || F2[a]?.nom || "").localeCompare(F2[b]?.sigle || F2[b]?.nom || ""));
+    }
+    function filiereList() {
+      return filieres.filter((f) => f.actif !== false).map((f) => ({ f, n: rowsFor([f.id]).filter((r) => r.date.startsWith(state.month)).length })).sort((a, b) => (S[a.f.secteur_id]?.ordre || 9) - (S[b.f.secteur_id]?.ordre || 9) || a.f.nom.localeCompare(b.f.nom));
+    }
+    function formateurOptions() {
+      const ids = [...new Set(scoped().map((r) => r.formateur_id).filter(Boolean))].filter((id) => FM[id]).sort((a, b) => FM[a].nom.localeCompare(FM[b].nom));
+      const legacy = [...new Set(scoped().filter((r) => !r.formateur_id && r.formateur).map((r) => r.formateur))];
+      return [...ids.map((id) => ({ v: id, l: formateurName(FM[id]) })), ...legacy.map((n) => ({ v: `txt:${n}`, l: n }))];
+    }
     function draw() {
-      const gl = groups();
-      if (!gl.some((g2) => g2.key === state.group)) state.group = gl.find((g2) => g2.used)?.key || gl[0]?.key || "";
-      const g = gl.find((x) => x.key === state.group);
+      const fl = filiereList();
+      if (!fl.some((x) => x.f.id === state.fil)) state.fil = (fl.find((x) => x.n) || fl[0])?.f.id || "";
+      const twins = twinsOf(state.fil);
+      state.twins = twins;
+      const g = { key: state.fil, ids: [state.fil], twins, label: label(twins) };
       const [y, m] = state.month.split("-").map(Number);
       const weeks = weeksOfMonth(y, m - 1);
       const ses = sessions.find((s) => s.id === state.session);
       const periods = sessionPeriods(ses);
       const rows = rowsFor(g?.ids, state.formateur);
-      const formateurs = [...new Set(scoped().map((r) => r.formateur).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+      const formateurs = formateurOptions();
+      const profLabel = formateurs.find((x) => x.v === state.formateur)?.l || "";
       const green = !state.formateur && isGreen(g?.ids);
+      const bySec = {};
+      fl.forEach((x) => {
+        var _a;
+        return (bySec[_a = x.f.secteur_id] || (bySec[_a] = [])).push(x);
+      });
       const canC = can("emploi_temps", "c");
       const monthRows = rows.filter((r) => r.date.startsWith(state.month));
-      const hours = monthRows.reduce((a, r) => a + Math.max(0, (toMin(r.heure_fin) - toMin(r.heure_debut)) / 60), 0);
+      const hours = monthRows.reduce((a, r) => a + Math.max(0, (toMin2(r.heure_fin) - toMin2(r.heure_debut)) / 60), 0);
       const monthName = MONTHS[m - 1];
       el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Scolarit\xE9 \xB7 ${esc(ses?.nom || "Aucune session")}</p><h1>Emploi du temps</h1></div>
@@ -3147,21 +3017,24 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           <button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Imprimer</button>
           ${canC ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-plus"></i> Ajouter un cours</button>' : ""}
         </div></div>
-      <div class="card solid">
+      <div class="tt-layout">
+      <aside class="card solid tt-side" aria-label="Fili\xE8res">
+        <div class="small bold mb-1" style="text-transform:uppercase;letter-spacing:.06em;color:var(--muted)">Fili\xE8res</div>
+        ${Object.entries(bySec).map(([sid, list]) => `<div class="tt-side-sec" style="color:${S[sid]?.couleur || "inherit"}">${esc((S[sid]?.nom || "").replace(/^Secteur\s+/i, ""))}</div>
+          ${list.map((x) => `<button class="tt-side-item ${!state.formateur && twins.includes(x.f.id) ? "active" : ""}" data-fil="${x.f.id}" title="${esc(x.f.nom)}"><span class="truncate">${esc(x.f.sigle ? x.f.sigle + " \xB7 " : "")}${esc(x.f.nom)}</span>${x.n ? `<span class="tag">${x.n}</span>` : ""}</button>`).join("")}`).join("")}
+      </aside>
+      <div class="card solid tt-main">
         <div class="filters mb-2">
           ${visibleSites.length > 1 ? `<select class="select" id="f-site" aria-label="Site">${options(visibleSites, state.site, { label: (s) => `${s.nom} \u2014 ${s.ville}` })}</select>` : `<span class="badge tone-primary"><i class="fa-solid fa-location-dot"></i> ${esc(visibleSites[0]?.nom || "")}</span>`}
           <select class="select" id="f-session" aria-label="Session">${options(sortedSessions, state.session)}</select>
-          <select class="select" id="f-group" aria-label="Groupe ou fili\xE8re" ${state.formateur ? "disabled" : ""} style="max-width:24rem">
-            ${gl.some((x) => x.used) ? `<optgroup label="Groupes ayant des cours">${gl.filter((x) => x.used).map((x) => `<option value="${esc(x.key)}" ${x.key === state.group ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</optgroup>` : ""}
-            <optgroup label="Autres fili\xE8res">${gl.filter((x) => !x.used).map((x) => `<option value="${esc(x.key)}" ${x.key === state.group ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</optgroup>
-          </select>
-          <select class="select" id="f-form" aria-label="Formateur"><option value="">Vue par groupe</option>${formateurs.map((f) => `<option ${state.formateur === f ? "selected" : ""} value="${esc(f)}">Formateur : ${esc(f)}</option>`).join("")}</select>
+          <select class="select tt-fil-select" id="f-group" aria-label="Fili\xE8re" ${state.formateur ? "disabled" : ""}>${Object.entries(bySec).map(([sid, list]) => `<optgroup label="${esc(S[sid]?.nom || "")}">${list.map((x) => `<option value="${x.f.id}" ${x.f.id === state.fil ? "selected" : ""}>${esc(x.f.nom)}${x.f.sigle ? ` (${esc(x.f.sigle)})` : ""} \u2014 ${x.n} cours</option>`).join("")}</optgroup>`).join("")}</select>
+          <select class="select" id="f-form" aria-label="Formateur"><option value="">Vue par fili\xE8re</option>${formateurs.map((f) => `<option ${state.formateur === f.v ? "selected" : ""} value="${esc(f.v)}">Formateur : ${esc(f.l)}</option>`).join("")}</select>
         </div>
         <div class="tt-monthbar">
           <button class="icon-btn" data-month="-1" aria-label="Mois pr\xE9c\xE9dent"><i class="fa-solid fa-chevron-left"></i></button>
           <div class="tt-title ${green ? "green" : ""}">
             <b>EMPLOIS DU TEMPS ${esc(sessionTitle(ses?.nom))}</b>
-            <span>${esc(state.formateur ? `FORMATEUR : ${state.formateur.toUpperCase()}` : (g?.label || "").toUpperCase())}</span>
+            <span>${esc(state.formateur ? `FORMATEUR : ${profLabel.toUpperCase()}` : (g?.label || "").toUpperCase())}</span>
           </div>
           <button class="icon-btn" data-month="1" aria-label="Mois suivant"><i class="fa-solid fa-chevron-right"></i></button>
         </div>
@@ -3170,8 +3043,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           <span class="tt-legend"><i style="background:#0f172a"></i>Pas de cours <i style="background:${PERIOD_TONES.ferie.screen}"></i>F\xE9ri\xE9 <i style="background:${PERIOD_TONES.conge.screen}"></i>Cong\xE9 <i style="background:${PERIOD_TONES.eval.screen}"></i>\xC9valuation</span>
         </div>
         ${weeks.map((w) => weekHTML(w, rows, periods, m - 1, canC, green)).join("")}
-        ${!rows.length ? `<p class="small muted mt-2"><i class="fa-solid fa-circle-info"></i> Aucun cours pour ce groupe sur cette session.${canC ? " Cliquez sur un jour pour ajouter un cours." : ""}</p>` : ""}
-      </div>`;
+        ${!rows.length ? `<p class="small muted mt-2"><i class="fa-solid fa-circle-info"></i> Aucun cours pour cette fili\xE8re sur cette session.${canC ? " Cliquez sur un jour pour ajouter un cours." : ""}</p>` : ""}
+        ${!state.formateur && twins.length > 1 ? `<p class="small muted mt-2"><i class="fa-solid fa-people-group"></i> ${esc(twins.map((id) => F2[id]?.sigle || F2[id]?.nom).join(" & "))} suivent exactement les m\xEAmes cours ce mois-ci : leur emploi du temps est commun.</p>` : ""}
+      </div></div>`;
       bind(g);
     }
     function weekHTML(monday, rows, periods, mo, canC, green) {
@@ -3191,8 +3065,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           ${st ? `<div class="tt-tag" style="background:${tone.screen};color:${tone.fg}">${esc(st.label.replace("\n", " \u2014 "))}</div>` : ""}
           ${list.map((r) => `<button class="tt-course" data-id="${r.id}">
               <b>${esc(r.module)}</b><span class="tt-time">${hh(r.heure_debut)}-${hh(r.heure_fin)}</span>
-              <span class="tt-prof">${esc(r.formateur || "")}</span>
-              ${state.formateur || idsOf(r).length > 1 ? `<span class="tt-grp">${esc(sig(idsOf(r)))}</span>` : ""}
+              <span class="tt-prof">${esc(profOf(r))}</span>
+              ${state.formateur ? `<span class="tt-grp">${esc(sig(idsOf(r)))}</span>` : idsOf(r).length > 1 && idsOf(r).some((id) => !(state.twins || []).includes(id)) ? `<span class="tt-grp" title="Cours commun">commun : ${esc(sig(idsOf(r).filter((id) => id !== state.fil)))}</span>` : ""}
               ${r.salle ? `<span class="tt-room">${esc(r.salle)}</span>` : ""}</button>`).join("")}
           ${canC && list.length ? `<button class="tt-plus" data-add-day="${ds}" aria-label="Ajouter un cours"><i class="fa-solid fa-plus"></i></button>` : ""}
         </div>`;
@@ -3209,11 +3083,14 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         if (s && (state.month < s.date_debut.slice(0, 7) || s.date_fin && state.month > s.date_fin.slice(0, 7))) state.month = s.date_debut.slice(0, 7);
         draw();
       };
-      el.querySelector("#f-group").onchange = (e) => {
-        state.group = e.target.value;
-        localStorage.setItem("ctech.tt.group", state.group);
+      const pickFil = (id) => {
+        state.fil = id;
+        state.formateur = "";
+        localStorage.setItem("ctech.tt.fil", id);
         draw();
       };
+      el.querySelector("#f-group").onchange = (e) => pickFil(e.target.value);
+      el.querySelectorAll("[data-fil]").forEach((b) => b.onclick = () => pickFil(b.dataset.fil));
       el.querySelector("#f-form").onchange = (e) => {
         state.formateur = e.target.value;
         draw();
@@ -3256,13 +3133,13 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     function courseForm(r, g) {
       const isNew = !r?.id;
       const editable = isNew ? can("emploi_temps", "c") : can("emploi_temps", "u");
-      const ids = r.id ? idsOf(r) : g?.ids || [];
+      const ids = r.id ? idsOf(r) : g?.twins || g?.ids || [];
       r = { heure_debut: "08:00", heure_fin: "10:00", site_id: state.site, session_id: state.session, ...r };
       const dayName = (d) => DAYS[parseDate(d).getDay()];
       const sesList = sortedSessions.filter((s) => s.statut !== "cloturee" || s.id === r.session_id);
       const knownModules = [...new Set(all.map((x) => x.module).filter(Boolean))].sort();
-      const knownProfs = [...new Set(all.map((x) => x.formateur).filter(Boolean))].sort();
-      const fils = [...filieres].filter((f) => f.actif !== false || ids.includes(f.id)).sort((a, b) => (S[a.secteur_id]?.ordre || 9) - (S[b.secteur_id]?.ordre || 9) || a.nom.localeCompare(b.nom));
+      const cList = coursList.filter((c) => c.actif !== false || c.id === r.cours_id).sort((a, b) => a.intitule.localeCompare(b.intitule));
+      const fList = formList.filter((f) => f.actif !== false && (f.site_ids || []).includes(r.site_id) || f.id === r.formateur_id).sort((a, b) => a.nom.localeCompare(b.nom));
       const ses = sessions.find((s) => s.id === r.session_id);
       const defaultUntil = ses?.calendrier?.fin_cours || ses?.date_fin || iso(addMonths(parseDate(r.date), 1));
       formModal({
@@ -3272,9 +3149,10 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         extraFooter: !isNew && can("emploi_temps", "d") ? '<button class="btn btn-ghost" type="button" id="del" style="margin-right:auto;color:var(--danger)"><i class="fa-regular fa-trash-can"></i> Supprimer</button>' : "",
         body: `<fieldset ${editable ? "" : "disabled"} style="border:0;padding:0;margin:0" class="stack">
         <div class="form-grid">
-          <div class="field full"><label for="c-mod">Module / mati\xE8re *</label><input class="input" id="c-mod" name="module" required maxlength="120" value="${esc(r.module || "")}" list="dl-mod" placeholder="Ex. Microsoft Word"><datalist id="dl-mod">${knownModules.map((x) => `<option value="${esc(x)}">`).join("")}</datalist></div>
+          <div class="field"><label for="c-cours">Cours (catalogue)</label><select class="select" id="c-cours" name="cours_id">${options(cList, r.cours_id, { label: "intitule", empty: cList.length ? "\u2014 Choisir un cours \u2014" : "\u2014 Catalogue vide \u2014" })}</select></div>
+          <div class="field"><label for="c-mod">Intitul\xE9 affich\xE9 *</label><input class="input" id="c-mod" name="module" required maxlength="120" value="${esc(r.module || "")}" list="dl-mod" placeholder="Ex. Microsoft Word"><datalist id="dl-mod">${knownModules.map((x) => `<option value="${esc(x)}">`).join("")}</datalist></div>
           <div class="field"><label for="c-date">Date *</label><input class="input" type="date" name="date" id="c-date" required value="${esc(r.date)}"><span class="hint" id="c-day">${r.date ? dayName(r.date) : ""}</span></div>
-          <div class="field"><label for="c-prof">Formateur *</label><input class="input" id="c-prof" name="formateur" required maxlength="80" value="${esc(r.formateur || "")}" list="dl-prof" placeholder="Ex. M. BAKA, Mme ABARAKA"><datalist id="dl-prof">${knownProfs.map((x) => `<option value="${esc(x)}">`).join("")}</datalist></div>
+          <div class="field"><label for="c-prof">Formateur *</label><select class="select" id="c-prof" name="formateur_id" required>${options(fList, r.formateur_id, { label: formateurName, empty: "\u2014 Choisir \u2014" })}</select>${!fList.length ? '<span class="hint c-danger">Aucun formateur pour ce site : ajoutez-le dans le menu Formateurs.</span>' : ""}</div>
           <div class="field"><label for="c-hd">D\xE9but *</label><input class="input" type="time" id="c-hd" name="heure_debut" required step="900" value="${esc(String(r.heure_debut).slice(0, 5))}"></div>
           <div class="field"><label for="c-hf">Fin *</label><input class="input" type="time" id="c-hf" name="heure_fin" required step="900" value="${esc(String(r.heure_fin).slice(0, 5))}"></div>
           <div class="field"><label for="c-salle">Salle</label><input class="input" id="c-salle" name="salle" maxlength="60" value="${esc(r.salle || "")}"></div>
@@ -3282,7 +3160,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           ${visibleSites.length > 1 ? `<div class="field"><label for="c-site">Site *</label><select class="select" id="c-site" name="site_id">${options(visibleSites, r.site_id)}</select></div>` : ""}
         </div>
         <div class="field"><label>Fili\xE8re(s) concern\xE9e(s) * <span class="hint">\u2014 cochez plusieurs fili\xE8res pour un cours commun (ex. AD &amp; SB)</span></label>
-          <div class="fil-picker">${fils.map((f) => `<label class="chip-check ${ids.includes(f.id) ? "on" : ""}" title="${esc(f.nom)}"><input type="checkbox" name="fil" value="${f.id}" ${ids.includes(f.id) ? "checked" : ""}> ${esc(f.sigle || f.nom)}</label>`).join("")}</div></div>
+          ${filierePicker(filieres, secteurs, ids)}</div>
         ${isNew ? `<div class="form-section"><h4>R\xE9p\xE9tition</h4>
           <label class="flex"><span class="switch"><input type="checkbox" id="rep"><span></span></span><span class="small bold">R\xE9p\xE9ter chaque semaine (m\xEAme jour, m\xEAme horaire)</span></label>
           <div class="form-grid mt-1 hidden" id="rep-box"><div class="field"><label for="rep-until">Jusqu'au</label><input class="input" type="date" id="rep-until" value="${esc(defaultUntil)}"></div>
@@ -3294,7 +3172,18 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
             form.querySelector("#c-day").textContent = e.target.value ? dayName(e.target.value) : "";
           };
           form.querySelector("#rep")?.addEventListener("change", (e) => form.querySelector("#rep-box").classList.toggle("hidden", !e.target.checked));
-          form.querySelectorAll("[name=fil]").forEach((c) => c.onchange = () => c.parentElement.classList.toggle("on", c.checked));
+          bindPicker(form);
+          const cs = form.querySelector("#c-cours");
+          cs.onchange = () => {
+            const c = C[cs.value];
+            if (!c) return;
+            form.querySelector("#c-mod").value = c.intitule;
+            if (c.formateur_id && !form.formateur_id.value && [...form.formateur_id.options].some((o) => o.value === c.formateur_id)) form.formateur_id.value = c.formateur_id;
+            if ((c.filiere_ids || []).length) form.querySelectorAll("[name=fil]").forEach((x) => {
+              x.checked = c.filiere_ids.includes(x.value);
+              x.parentElement.classList.toggle("on", x.checked);
+            });
+          };
           m.el.querySelector("#del")?.addEventListener("click", async () => {
             const same = similar(r);
             let scope = "one";
@@ -3322,7 +3211,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           const v = {
             module: fd.get("module").trim(),
             date: fd.get("date"),
-            formateur: fd.get("formateur").trim(),
+            formateur_id: fd.get("formateur_id") || null,
+            formateur: formateurShort(FM[fd.get("formateur_id")]) || null,
+            cours_id: fd.get("cours_id") || null,
             salle: (fd.get("salle") || "").trim() || null,
             heure_debut: fd.get("heure_debut"),
             heure_fin: fd.get("heure_fin"),
@@ -3346,9 +3237,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
             const st = dayStatus(v.date, feries, periods, v.site_id);
             if (st?.blocking && !await confirmDialog({ title: "Jour non ouvr\xE9", message: `Le ${esc(v.date.split("-").reverse().join("/"))} : <b>${esc(st.label.replace("\n", " \u2014 "))}</b>.<br>Ajouter le cours quand m\xEAme ?`, confirmLabel: "Ajouter", tone: "warning", icon: "fa-triangle-exclamation" })) throw new Error("Enregistrement annul\xE9");
           }
-          const clash = all.find((x) => x.id !== r.id && dates.includes(x.date) && x.heure_debut < v.heure_fin && v.heure_debut < x.heure_fin && (v.formateur && x.formateur?.toLowerCase() === v.formateur.toLowerCase() || v.salle && x.site_id === v.site_id && x.salle?.toLowerCase() === v.salle.toLowerCase()));
+          const clash = all.find((x) => x.id !== r.id && dates.includes(x.date) && x.heure_debut < v.heure_fin && v.heure_debut < x.heure_fin && (v.formateur_id && x.formateur_id === v.formateur_id || v.salle && x.site_id === v.site_id && x.salle?.toLowerCase() === v.salle.toLowerCase()));
           if (clash) {
-            const who = clash.formateur?.toLowerCase() === v.formateur.toLowerCase() ? v.formateur : `La salle ${v.salle}`;
+            const who = v.formateur_id && clash.formateur_id === v.formateur_id ? v.formateur : `La salle ${v.salle}`;
             if (!await confirmDialog({ title: "Conflit d\xE9tect\xE9", message: `${esc(who)} est d\xE9j\xE0 pris(e) le ${esc(clash.date.split("-").reverse().join("/"))} : <b>${esc(clash.module)}</b> (${hh(clash.heure_debut)}-${hh(clash.heure_fin)}, ${esc(sig(idsOf(clash)))}).<br>Enregistrer quand m\xEAme ?`, confirmLabel: "Enregistrer", tone: "warning", icon: "fa-triangle-exclamation" })) throw new Error("Enregistrement annul\xE9");
           }
           if (isNew) {
@@ -3362,16 +3253,18 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           } else {
             const same = form.querySelector("#apply-next")?.checked ? similar(r) : [];
             await store.update("schedules", r.id, v, `Cours ${v.module} \u2014 ${v.date}`);
-            const shift2 = Math.round((parseDate(v.date) - parseDate(r.date)) / 864e5);
+            const shift = Math.round((parseDate(v.date) - parseDate(r.date)) / 864e5);
             const { date: _d, ...rest } = v;
             for (const x of same) {
-              const nd = iso(addDays(parseDate(x.date), shift2));
+              const nd = iso(addDays(parseDate(x.date), shift));
               await store.update("schedules", x.id, { ...rest, date: nd, jour: parseDate(nd).getDay() });
             }
             toast(same.length ? `${same.length + 1} cours modifi\xE9s` : "Cours modifi\xE9");
           }
-          state.group = groupKey(v.filiere_ids);
-          localStorage.setItem("ctech.tt.group", state.group);
+          if (!v.filiere_ids.includes(state.fil)) {
+            state.fil = v.filiere_ids[0];
+            localStorage.setItem("ctech.tt.fil", state.fil);
+          }
           state.site = v.site_id;
           state.session = v.session_id;
           state.month = v.date.slice(0, 7);
@@ -3387,7 +3280,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     async function copyPrevWeek(monday, g) {
       const prevMon = addDays(monday, -7);
       const src = rowsFor(g?.ids).filter((r) => r.date >= iso(prevMon) && r.date <= iso(addDays(prevMon, 5)));
-      if (!src.length) return toast("La semaine pr\xE9c\xE9dente ne contient aucun cours pour ce groupe", "info");
+      if (!src.length) return toast("La semaine pr\xE9c\xE9dente ne contient aucun cours pour cette fili\xE8re", "info");
       const periods = sessionPeriods(sessions.find((s) => s.id === state.session));
       const existing = new Set(scoped().map((r) => `${r.date}|${r.heure_debut}|${r.module}|${groupKey(idsOf(r))}`));
       const toCreate = src.map((r) => ({ ...r, date: iso(addDays(parseDate(r.date), 7)) })).filter((r) => !existing.has(`${r.date}|${r.heure_debut}|${r.module}|${groupKey(idsOf(r))}`) && !dayStatus(r.date, feries, periods, r.site_id)?.blocking).map(({ id, created_at, updated_at, ...rest }) => rest);
@@ -3405,18 +3298,29 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       }
     }
     function printMenu(anchor, g) {
-      const dd = dropdown(anchor, `<button data-p="one"><i class="fa-solid fa-file"></i> ${state.formateur ? "Ce formateur" : "Ce groupe"} \u2014 ce mois</button>
-      <button data-p="all"><i class="fa-solid fa-copy"></i> Tous les groupes du site \u2014 ce mois</button>
+      const dd = dropdown(anchor, `<button data-p="one"><i class="fa-solid fa-file"></i> ${state.formateur ? "Ce formateur" : "Cette fili\xE8re"} \u2014 ce mois</button>
+      <button data-p="all"><i class="fa-solid fa-copy"></i> Toutes les fili\xE8res du site \u2014 ce mois</button>
       <button data-p="cal"><i class="fa-solid fa-calendar-days"></i> Calendrier de formation de la session</button>`);
       dd.addEventListener("click", async (e) => {
         const p = e.target.closest("[data-p]")?.dataset.p;
         if (!p) return;
         const settings = await store.settings();
         const ses = sessions.find((s) => s.id === state.session);
-        if (p === "cal") return printHTML(calendarHTML(ses, settings, sites));
-        const list = p === "one" ? [state.formateur ? { ids: null, label: `Formateur : ${state.formateur}`, formateur: state.formateur } : g] : groups().filter((x) => x.used && rowsFor(x.ids).some((r) => r.date.startsWith(state.month)));
-        if (!list.length || !list[0]) return toast("Aucun cours \xE0 imprimer ce mois-ci", "info");
-        printHTML(list.map((x) => monthDoc(x, ses, settings)).join(""));
+        if (p === "cal") return printHTML(calendarHTML(ses, settings, sites), { title: "Calendrier de formation" });
+        let list;
+        if (p === "one") list = [state.formateur ? { ids: null, label: `Formateur : ${formateurOptions().find((x) => x.v === state.formateur)?.l || ""}`, formateur: state.formateur } : { ids: g.twins, label: g.label }];
+        else {
+          const seen = /* @__PURE__ */ new Map();
+          for (const { f } of filiereList()) {
+            const sg = monthSig(f.id);
+            if (!sg) continue;
+            if (!seen.has(sg)) seen.set(sg, []);
+            seen.get(sg).push(f.id);
+          }
+          list = [...seen.values()].map((ids) => ({ ids, label: label(ids) }));
+        }
+        if (!list.length || !rowsFor(list[0].ids, list[0].formateur).some((r) => r.date.startsWith(state.month))) return toast("Aucun cours \xE0 imprimer ce mois-ci", "info");
+        printHTML(list.map((x) => monthDoc(x, ses, settings)).join(""), { title: p === "all" ? `Emplois du temps \u2014 ${list.length} page(s)` : `Emploi du temps \u2014 ${list[0].label}` });
       });
     }
     function monthDoc(g, ses, settings) {
@@ -3442,7 +3346,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
             return `<td class="st" style="background:${t.bg};color:${t.fg}">${esc(st.label).replace(/\n/g, "<br>")}</td>`;
           }
           if (!list.length) return '<td class="off"></td>';
-          return `<td class="${list.length > 1 ? "multi" : ""}">${list.map((r) => `<div class="od-c"><div class="od-mod">${esc(r.module)}</div><div class="od-h"><span>${hh(r.heure_debut)}-${hh(r.heure_fin)}</span></div><div class="od-prof">${esc(r.formateur || "")}</div>${g.formateur ? `<div class="od-grp">${esc(sig(idsOf(r)))}</div>` : ""}</div>`).join("")}</td>`;
+          return `<td class="${list.length > 1 ? "multi" : ""}">${list.map((r) => `<div class="od-c"><div class="od-mod">${esc(r.module)}</div><div class="od-h"><span>${hh(r.heure_debut)}-${hh(r.heure_fin)}</span></div><div class="od-prof">${esc(profOf(r))}</div>${g.formateur ? `<div class="od-grp">${esc(sig(idsOf(r)))}</div>` : idsOf(r).some((id) => !(g.ids || []).includes(id)) ? `<div class="od-grp">Commun : ${esc(sig(idsOf(r)))}</div>` : ""}</div>`).join("")}</td>`;
         }).join("")}</tr></tbody></table></div>`;
       }).join("")}
       <div class="od-nb"><u>N.B</u> :<ul>${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></div>
@@ -3516,7 +3420,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     }
     draw();
   }
-  var JOURS, ddmm, hh, addDays, mondayOf, toMin, groupKey, idsOf;
+  var JOURS, ddmm, hh, addDays, mondayOf, toMin2, groupKey, idsOf;
   var init_planning = __esm({
     "public/js/pages/planning.js"() {
       init_store();
@@ -3525,6 +3429,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       init_ui();
       init_print();
       init_calendar();
+      init_teaching();
       JOURS = [1, 2, 3, 4, 5, 6];
       ddmm = (d) => `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
       hh = (t) => String(t || "").slice(0, 5).replace(":", "H");
@@ -3538,7 +3443,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         x.setDate(x.getDate() - (x.getDay() + 6) % 7);
         return x;
       };
-      toMin = (t) => {
+      toMin2 = (t) => {
         const [h, m] = String(t || "0:0").split(":").map(Number);
         return h * 60 + (m || 0);
       };
@@ -3547,12 +3452,986 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     }
   });
 
+  // public/js/pages/cours.js
+  var cours_exports = {};
+  __export(cours_exports, {
+    render: () => render6
+  });
+  async function render6({ el, app: app2 }) {
+    let q = "", fil = "";
+    const [secteurs, filieres] = await store.many("secteurs", "filieres");
+    const F2 = byId(filieres);
+    async function draw() {
+      const [cours, formateurs, schedules, emargements] = await store.many("cours", "formateurs", "schedules", "emargements");
+      const FM = byId(formateurs);
+      let list = [...cours];
+      if (fil) list = list.filter((c) => (c.filiere_ids || []).includes(fil));
+      if (q) {
+        const n = normalize(q);
+        list = list.filter((c) => normalize(`${c.intitule} ${c.code || ""} ${c.description || ""}`).includes(n));
+      }
+      list.sort((a, b) => (b.actif !== false) - (a.actif !== false) || a.intitule.localeCompare(b.intitule));
+      const sch = app2.bySite(schedules), ema = app2.bySite(emargements);
+      const hours = (rows) => Math.round(sum(rows, (r) => dureeMin(r.heure_debut, r.heure_fin)) / 60 * 10) / 10;
+      el.innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Scolarit\xE9 \xB7 catalogue des modules enseign\xE9s</p><h1>Cours</h1></div>
+        <div class="page-actions"><button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          ${can("cours", "c") ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-plus"></i> Nouveau cours</button>' : ""}</div></div>
+      <div class="card solid">
+        <div class="filters mb-2"><div class="search"><i class="fa-solid fa-magnifying-glass"></i><input class="input" id="q" type="search" placeholder="Intitul\xE9, code\u2026" value="${esc(q)}" aria-label="Rechercher"></div>
+          <select class="select" id="f-fil" aria-label="Fili\xE8re"><option value="">Toutes les fili\xE8res</option>${options([...filieres].sort((a, b) => a.nom.localeCompare(b.nom)), fil, { label: (f) => `${f.nom}${f.sigle ? ` (${f.sigle})` : ""}` })}</select>
+          <span class="small muted">${list.length} cours</span></div>
+        ${list.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Cours</th><th>Fili\xE8re(s)</th><th>Formateur</th><th>Volume pr\xE9vu</th><th>Programm\xE9</th><th>R\xE9alis\xE9</th><th></th></tr></thead><tbody>
+          ${list.map((c) => {
+        const s = sch.filter((x) => x.cours_id === c.id), e = ema.filter((x) => x.cours_id === c.id);
+        const done = hours(e), vol = Number(c.volume_horaire) || 0;
+        return `<tr style="${c.actif === false ? "opacity:.55" : ""}"><td class="cell-main"><b>${esc(c.intitule)}</b>${c.code ? ` <span class="tag">${esc(c.code)}</span>` : ""}${c.description ? `<div class="small muted truncate" style="max-width:22rem">${esc(c.description)}</div>` : ""}</td>
+              <td data-label="Fili\xE8res">${filieresChips(c.filiere_ids, F2) || '<span class="muted">\u2014</span>'}${(c.filiere_ids || []).length > 1 ? '<div class="tiny muted">cours commun</div>' : ""}</td>
+              <td data-label="Formateur" class="small">${esc(formateurName(FM[c.formateur_id]) || "\u2014")}</td>
+              <td data-label="Volume">${vol ? vol + " h" : "\u2014"}</td>
+              <td data-label="Programm\xE9">${hours(s)} h <span class="tiny muted">(${s.length})</span></td>
+              <td data-label="R\xE9alis\xE9" style="min-width:7rem">${done} h${vol ? `<div class="progress mt-1"><span style="width:${Math.min(100, done / vol * 100)}%"></span></div>` : ""}</td>
+              <td><div class="actions">${can("cours", "u") ? `<button class="icon-btn sm" data-edit="${c.id}" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ""}
+                ${can("cours", "d") ? `<button class="icon-btn sm" data-del="${c.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}</div></td></tr>`;
+      }).join("")}</tbody></table></div>` : empty("Aucun cours au catalogue", "fa-book-open", can("cours", "c") ? '<button class="btn btn-primary" data-add>Cr\xE9er un cours</button>' : "")}
+      </div>`;
+      el.querySelector("#q").addEventListener("input", (e) => {
+        q = e.target.value;
+        draw().then(() => {
+          const i = el.querySelector("#q");
+          i.focus();
+          i.setSelectionRange(q.length, q.length);
+        });
+      });
+      el.querySelector("#f-fil").onchange = (e) => {
+        fil = e.target.value;
+        draw();
+      };
+      el.querySelectorAll("#add,[data-add]").forEach((b) => b.onclick = () => form(null, formateurs));
+      el.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form(cours.find((c) => c.id === b.dataset.edit), formateurs));
+      el.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+        const c = cours.find((x) => x.id === b.dataset.del);
+        const used = schedules.filter((s) => s.cours_id === c.id).length + emargements.filter((s) => s.cours_id === c.id).length;
+        if (!await confirmDialog({ title: "Supprimer ce cours ?", message: `<b>${esc(c.intitule)}</b>${used ? `<br>${used} s\xE9ance(s) y font r\xE9f\xE9rence : elles seront conserv\xE9es mais d\xE9tach\xE9es du catalogue.` : ""}`, confirmLabel: "Supprimer" })) return;
+        try {
+          await store.remove("cours", c.id, `Cours ${c.intitule}`);
+          toast("Cours supprim\xE9");
+          draw();
+        } catch (e) {
+          toast(e.message, "error");
+        }
+      });
+      el.querySelector("#csv").onclick = () => downloadCSV(`cours-${iso()}.csv`, list, [
+        { label: "Intitul\xE9", value: "intitule" },
+        { label: "Code", value: "code" },
+        { label: "Fili\xE8res", value: (c) => (c.filiere_ids || []).map((id) => F2[id]?.sigle || F2[id]?.nom).join(" & ") },
+        { label: "Volume horaire", value: "volume_horaire" },
+        { label: "Formateur", value: (c) => formateurName(FM[c.formateur_id]) }
+      ]);
+    }
+    function form(c, formateurs) {
+      const isNew = !c;
+      c = c || { filiere_ids: fil ? [fil] : [], actif: true };
+      formModal({
+        title: isNew ? '<i class="fa-solid fa-book-open c-primary"></i> Nouveau cours' : `Modifier \u2014 ${esc(c.intitule)}`,
+        size: "lg",
+        body: `<div class="stack"><div class="form-grid">
+        <div class="field"><label for="c-int">Intitul\xE9 *</label><input class="input" id="c-int" name="intitule" required maxlength="120" value="${esc(c.intitule || "")}" placeholder="Ex. Microsoft Word"></div>
+        <div class="field"><label for="c-code">Code</label><input class="input" id="c-code" name="code" maxlength="20" value="${esc(c.code || "")}" placeholder="Ex. BUR-01"></div>
+        <div class="field"><label for="c-vol">Volume horaire pr\xE9vu (h)</label><input class="input" id="c-vol" name="volume_horaire" type="number" min="0" step="0.5" value="${c.volume_horaire ?? ""}"></div>
+        <div class="field"><label for="c-for">Formateur principal</label><select class="select" id="c-for" name="formateur_id">${options(formateurs.filter((f) => f.actif !== false || f.id === c.formateur_id).sort((a, b) => a.nom.localeCompare(b.nom)), c.formateur_id, { label: formateurName, empty: "\u2014 Aucun \u2014" })}</select></div>
+        <div class="field full"><label for="c-desc">Description / objectifs</label><textarea class="textarea" id="c-desc" name="description">${esc(c.description || "")}</textarea></div>
+        <label class="field full flex"><span class="switch"><input type="checkbox" name="actif" ${c.actif !== false ? "checked" : ""}><span></span></span><span class="small bold">Cours actif</span></label></div>
+        <div class="field"><label>Fili\xE8re(s) qui suivent ce cours * <span class="hint">\u2014 plusieurs fili\xE8res = cours commun (ex. AD &amp; SB)</span></label>
+        ${filierePicker(filieres, secteurs, c.filiere_ids || [])}</div></div>`,
+        onMount(fm) {
+          bindPicker(fm);
+        },
+        async onSubmit(fm) {
+          const filiere_ids = pickedIds(fm);
+          if (!filiere_ids.length) throw new Error("Cochez au moins une fili\xE8re.");
+          const v = {
+            intitule: fm.intitule.value.trim(),
+            code: fm.code.value.trim() || null,
+            volume_horaire: fm.volume_horaire.value === "" ? null : Number(fm.volume_horaire.value),
+            formateur_id: fm.formateur_id.value || null,
+            description: fm.description.value.trim() || null,
+            actif: fm.actif.checked,
+            filiere_ids
+          };
+          if (isNew) await store.insert("cours", v, `Cours ${v.intitule}`);
+          else await store.update("cours", c.id, v, `Cours ${v.intitule}`);
+          toast("Cours enregistr\xE9");
+          draw();
+        }
+      });
+    }
+    await draw();
+  }
+  var init_cours = __esm({
+    "public/js/pages/cours.js"() {
+      init_store();
+      init_auth();
+      init_utils();
+      init_ui();
+      init_teaching();
+    }
+  });
+
+  // public/js/pages/formateurs.js
+  var formateurs_exports = {};
+  __export(formateurs_exports, {
+    render: () => render7
+  });
+  async function render7({ el, app: app2 }) {
+    let q = "", showInactive = false;
+    const [sites, settings] = await Promise.all([store.all("sites"), store.settings()]);
+    const siteName = (id) => sites.find((s) => s.id === id)?.nom || id;
+    async function draw() {
+      const [formateurs, pointages, cours, schedules] = await store.many("formateurs", "pointages", "cours", "schedules");
+      let list = formateurs.filter((f) => !app2.site || (f.site_ids || []).includes(app2.site));
+      if (!showInactive) list = list.filter((f) => f.actif !== false);
+      if (q) {
+        const n = normalize(q);
+        list = list.filter((f) => normalize(`${f.nom} ${f.prenom} ${f.telephone} ${f.specialites}`).includes(n));
+      }
+      list.sort((a, b) => a.nom.localeCompare(b.nom));
+      const pt = (id) => pointages.filter((p) => p.formateur_id === id);
+      const month = iso().slice(0, 7);
+      const totals = { du: sum(pointages.filter((p) => p.statut !== "paye"), (p) => p.montant), mois: sum(pointages.filter((p) => p.date.startsWith(month)), (p) => p.montant) };
+      el.innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Scolarit\xE9 \xB7 intervenants de l'Institut</p><h1>Formateurs</h1></div>
+        <div class="page-actions">
+          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          ${can("formateurs", "c") ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-user-plus"></i> Nouveau formateur</button>' : ""}
+        </div></div>
+      <div class="grid grid-3" style="margin-bottom:1.25rem">
+        <div class="card kpi"><div class="kpi-top"><span class="kpi-label">Formateurs actifs</span><span class="kpi-icon tone-primary"><i class="fa-solid fa-chalkboard-user"></i></span></div><div class="kpi-value">${formateurs.filter((f) => f.actif !== false).length}</div><div class="kpi-foot">${cours.length} cours au catalogue</div></div>
+        <div class="card kpi"><div class="kpi-top"><span class="kpi-label">Point\xE9 ce mois</span><span class="kpi-icon tone-accent"><i class="fa-solid fa-user-clock"></i></span></div><div class="kpi-value" style="font-size:1.5rem">${fcfa(totals.mois)}</div><div class="kpi-foot">1 s\xE9ance de ${Math.round((settings.duree_seance_min || 120) / 60)} h = ${fcfa(settings.taux_seance || DEFAULT_TAUX)}</div></div>
+        <div class="card kpi"><div class="kpi-top"><span class="kpi-label">Reste \xE0 payer</span><span class="kpi-icon tone-danger"><i class="fa-solid fa-hand-holding-dollar"></i></span></div><div class="kpi-value" style="font-size:1.5rem">${fcfa(totals.du)}</div><div class="kpi-foot"><a href="#/scolarite/pointage">Voir le pointage</a></div></div>
+      </div>
+      <div class="card solid">
+        <div class="filters mb-2"><div class="search"><i class="fa-solid fa-magnifying-glass"></i><input class="input" id="q" type="search" placeholder="Nom, t\xE9l\xE9phone, sp\xE9cialit\xE9\u2026" value="${esc(q)}" aria-label="Rechercher"></div>
+          <label class="chip-check"><input type="checkbox" id="inact" ${showInactive ? "checked" : ""}> Afficher les inactifs</label></div>
+        ${list.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Formateur</th><th>Sp\xE9cialit\xE9s</th><th>Sites</th><th>Taux / s\xE9ance</th><th>S\xE9ances</th><th class="text-right">Cumul point\xE9</th><th class="text-right">Reste \xE0 payer</th><th></th></tr></thead><tbody>
+          ${list.map((f) => {
+        const p = pt(f.id);
+        const due = sum(p.filter((x) => x.statut !== "paye"), (x) => x.montant);
+        const nbCours = schedules.filter((s) => s.formateur_id === f.id && s.date >= iso()).length;
+        return `<tr style="${f.actif === false ? "opacity:.55" : ""}"><td class="cell-main"><div class="person">${avatar(`${f.prenom || ""} ${f.nom}`, f.photo)}<span><b>${esc(formateurName(f))}</b><span>${esc(f.telephone || "")}${f.email ? " \xB7 " + esc(f.email) : ""}</span></span></div></td>
+              <td data-label="Sp\xE9cialit\xE9s" class="small">${esc(f.specialites || "\u2014")}</td>
+              <td data-label="Sites" class="small">${(f.site_ids || []).map((id) => `<span class="tag">${esc(siteName(id))}</span>`).join(" ")}</td>
+              <td data-label="Taux">${fcfa(tauxFor(f, settings))}${f.taux_seance ? "" : '<div class="tiny muted">taux standard</div>'}</td>
+              <td data-label="S\xE9ances">${nbS(sum(p, (x) => x.nb_seances))}<div class="tiny muted">${nbCours} cours \xE0 venir</div></td>
+              <td data-label="Cumul" class="text-right bold">${fcfa(sum(p, (x) => x.montant))}</td>
+              <td data-label="Reste" class="text-right ${due ? "c-danger bold" : "muted"}">${fcfa(due)}</td>
+              <td><div class="actions">
+                ${can("pointage", "r") ? `<a class="icon-btn sm" href="#/scolarite/pointage?formateur=${f.id}" title="Pointages et salaire" aria-label="Pointages"><i class="fa-solid fa-user-clock"></i></a>` : ""}
+                ${can("formateurs", "u") ? `<button class="icon-btn sm" data-edit="${f.id}" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ""}
+                ${can("formateurs", "d") ? `<button class="icon-btn sm" data-del="${f.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}</div></td></tr>`;
+      }).join("")}</tbody></table></div>` : empty("Aucun formateur enregistr\xE9", "fa-chalkboard-user", can("formateurs", "c") ? '<button class="btn btn-primary" data-add>Ajouter un formateur</button>' : "")}
+      </div>`;
+      el.querySelector("#q").addEventListener("input", (e) => {
+        q = e.target.value;
+        draw().then(() => {
+          const i = el.querySelector("#q");
+          i.focus();
+          i.setSelectionRange(q.length, q.length);
+        });
+      });
+      el.querySelector("#inact").onchange = (e) => {
+        showInactive = e.target.checked;
+        draw();
+      };
+      el.querySelectorAll("#add,[data-add]").forEach((b) => b.onclick = () => form());
+      el.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form(formateurs.find((f) => f.id === b.dataset.edit)));
+      el.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+        const f = formateurs.find((x) => x.id === b.dataset.del);
+        if (pt(f.id).length) return toast("Ce formateur a des pointages : d\xE9sactivez-le plut\xF4t que de le supprimer.", "error", 5e3);
+        if (!await confirmDialog({ title: "Supprimer ce formateur ?", message: `<b>${esc(formateurName(f))}</b>`, confirmLabel: "Supprimer" })) return;
+        try {
+          await store.remove("formateurs", f.id, `Formateur ${formateurName(f)}`);
+          toast("Formateur supprim\xE9");
+          draw();
+        } catch (e) {
+          toast(e.message, "error");
+        }
+      });
+      el.querySelector("#csv").onclick = () => downloadCSV(`formateurs-${iso()}.csv`, list, [
+        { label: "Civilit\xE9", value: "civilite" },
+        { label: "Nom", value: "nom" },
+        { label: "Pr\xE9nom", value: "prenom" },
+        { label: "T\xE9l\xE9phone", value: "telephone" },
+        { label: "Email", value: "email" },
+        { label: "Sp\xE9cialit\xE9s", value: "specialites" },
+        { label: "Sites", value: (f) => (f.site_ids || []).map(siteName).join(", ") },
+        { label: "Taux s\xE9ance", value: (f) => tauxFor(f, settings) },
+        { label: "Cumul point\xE9", value: (f) => sum(pt(f.id), (x) => x.montant) },
+        { label: "Reste \xE0 payer", value: (f) => sum(pt(f.id).filter((x) => x.statut !== "paye"), (x) => x.montant) }
+      ]);
+    }
+    function form(f) {
+      const isNew = !f;
+      const mySite = me().site_id;
+      const siteList = isSuper() ? sites : sites.filter((s) => s.id === mySite);
+      f = f || { civilite: "M.", site_ids: app2.site ? [app2.site] : mySite ? [mySite] : [], actif: true, mode_paiement: "especes" };
+      formModal({
+        title: isNew ? '<i class="fa-solid fa-user-plus c-primary"></i> Nouveau formateur' : `Modifier \u2014 ${esc(formateurName(f))}`,
+        size: "lg",
+        body: `<div class="form-grid">
+        <div class="field"><label for="f-civ">Civilit\xE9</label><select class="select" id="f-civ" name="civilite">${["M.", "Mme", "Mlle", "Dr", "Ing."].map((c) => `<option ${f.civilite === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+        <div class="field"><label for="f-nom">Nom *</label><input class="input" id="f-nom" name="nom" required maxlength="60" value="${esc(f.nom || "")}" style="text-transform:uppercase"></div>
+        <div class="field"><label for="f-pre">Pr\xE9nom(s)</label><input class="input" id="f-pre" name="prenom" maxlength="60" value="${esc(f.prenom || "")}"></div>
+        <div class="field"><label for="f-tel">T\xE9l\xE9phone</label><input class="input" id="f-tel" name="telephone" type="tel" value="${esc(f.telephone || "+242 ")}"></div>
+        <div class="field"><label for="f-mail">Email</label><input class="input" id="f-mail" name="email" type="email" value="${esc(f.email || "")}"></div>
+        <div class="field"><label for="f-adr">Adresse</label><input class="input" id="f-adr" name="adresse" value="${esc(f.adresse || "")}"></div>
+        <div class="field full"><label for="f-spe">Sp\xE9cialit\xE9s / modules enseign\xE9s</label><input class="input" id="f-spe" name="specialites" value="${esc(f.specialites || "")}" placeholder="Ex. Microsoft Word, Comptabilit\xE9, Communication\u2026"></div>
+        <div class="field full"><label>Sites d'intervention *</label><div class="fil-picker">${siteList.map((s) => `<label class="chip-check ${(f.site_ids || []).includes(s.id) ? "on" : ""}"><input type="checkbox" name="site" value="${s.id}" ${(f.site_ids || []).includes(s.id) || siteList.length === 1 ? "checked" : ""} ${siteList.length === 1 ? "disabled" : ""}> ${esc(s.nom)} <span class="tiny muted">${esc(s.ville)}</span></label>`).join("")}</div></div>
+        <div class="field"><label for="f-taux">Taux de la s\xE9ance (FCFA)</label><input class="input" id="f-taux" name="taux_seance" type="number" min="0" step="500" value="${f.taux_seance ?? ""}" placeholder="${settings.taux_seance || DEFAULT_TAUX} (taux standard)"><span class="hint">Laisser vide pour appliquer le taux standard de l'institut</span></div>
+        <div class="field"><label for="f-mode">Mode de paiement habituel</label><select class="select" id="f-mode" name="mode_paiement">${Object.entries(MODES_PAIEMENT).map(([k2, v]) => `<option value="${k2}" ${f.mode_paiement === k2 ? "selected" : ""}>${v.label}</option>`).join("")}</select></div>
+        <div class="field full"><label for="f-obs">Observations</label><textarea class="textarea" id="f-obs" name="observations">${esc(f.observations || "")}</textarea></div>
+        <label class="field full flex"><span class="switch"><input type="checkbox" name="actif" ${f.actif !== false ? "checked" : ""}><span></span></span><span class="small bold">Formateur actif</span></label>
+      </div>`,
+        onMount(fm) {
+          fm.querySelectorAll("[name=site]").forEach((c) => c.onchange = () => c.parentElement.classList.toggle("on", c.checked));
+        },
+        async onSubmit(fm) {
+          const site_ids = siteList.length === 1 ? [siteList[0].id] : [...fm.querySelectorAll("[name=site]:checked")].map((c) => c.value);
+          if (!site_ids.length) throw new Error("Choisissez au moins un site.");
+          const v = {
+            civilite: fm.civilite.value,
+            nom: fm.nom.value.trim().toUpperCase(),
+            prenom: fm.prenom.value.trim() || null,
+            telephone: fm.telephone.value.trim().replace(/^\+242$/, "") || null,
+            email: fm.email.value.trim() || null,
+            adresse: fm.adresse.value.trim() || null,
+            specialites: fm.specialites.value.trim() || null,
+            site_ids,
+            taux_seance: fm.taux_seance.value === "" ? null : Number(fm.taux_seance.value),
+            mode_paiement: fm.mode_paiement.value,
+            observations: fm.observations.value.trim() || null,
+            actif: fm.actif.checked
+          };
+          if (isNew) await store.insert("formateurs", v, `Formateur ${formateurName(v)}`);
+          else await store.update("formateurs", f.id, v, `Formateur ${formateurName(v)}`);
+          toast("Formateur enregistr\xE9");
+          draw();
+        }
+      });
+    }
+    await draw();
+  }
+  var init_formateurs = __esm({
+    "public/js/pages/formateurs.js"() {
+      init_store();
+      init_auth();
+      init_utils();
+      init_ui();
+      init_catalog();
+      init_teaching();
+    }
+  });
+
+  // public/js/pages/emargement.js
+  var emargement_exports = {};
+  __export(emargement_exports, {
+    render: () => render8
+  });
+  async function render8({ el, app: app2, query }) {
+    const [sites, secteurs, filieres, sessions, settings] = await Promise.all([store.all("sites"), store.all("secteurs"), store.all("filieres"), store.all("sessions"), store.settings()]);
+    const F2 = byId(filieres);
+    const visibleSites = app2.site ? sites.filter((s) => s.id === app2.site) : isSuper() ? sites : sites.filter((s) => s.id === me().site_id);
+    const state = { site: visibleSites[0]?.id || "", date: query.date || iso(), month: (query.date || iso()).slice(0, 7), fil: "", formateur: "", q: "" };
+    let D = {};
+    const load3 = async () => {
+      const [emargements, schedules, cours, formateurs, pointages] = await store.many("emargements", "schedules", "cours", "formateurs", "pointages");
+      D = { emargements, schedules, cours, formateurs, pointages, C: byId(cours), FM: byId(formateurs) };
+    };
+    await load3();
+    function draw() {
+      const dayCourses = D.schedules.filter((s) => s.site_id === state.site && s.date === state.date).sort((a, b) => a.heure_debut.localeCompare(b.heure_debut));
+      const done = new Set(D.emargements.map((e) => e.schedule_id).filter(Boolean));
+      let rows = D.emargements.filter((e) => e.site_id === state.site && e.date.startsWith(state.month));
+      if (state.fil) rows = rows.filter((e) => (e.filiere_ids || []).includes(state.fil));
+      if (state.formateur) rows = rows.filter((e) => e.formateur_id === state.formateur);
+      if (state.q) {
+        const n = normalize(state.q);
+        rows = rows.filter((e) => normalize(`${e.module} ${e.chapitre} ${e.points_abordes} ${e.observation} ${e.formateur}`).includes(n));
+      }
+      rows.sort((a, b) => (b.date + b.heure_debut).localeCompare(a.date + a.heure_debut));
+      const pointed = new Set(D.pointages.map((p) => p.emargement_id).filter(Boolean));
+      const [y, m] = state.month.split("-").map(Number);
+      const totalMin = rows.reduce((a, e) => a + dureeMin(e.heure_debut, e.heure_fin), 0);
+      const canC = can("emargement", "c");
+      el.innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Scolarit\xE9 \xB7 cahier d'\xE9margement</p><h1>Suivi des cours</h1></div>
+        <div class="page-actions">
+          <button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Imprimer</button>
+          ${canC ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-plus"></i> Nouvelle s\xE9ance</button>' : ""}</div></div>
+
+      <div class="card solid" style="margin-bottom:1.25rem">
+        <div class="card-head"><div><h3>Cours pr\xE9vus le ${esc(DAYS[parseDate(state.date).getDay()].toLowerCase())} ${fdate(state.date, { day: "numeric", month: "long", year: "numeric" })}</h3><p class="sub">D'apr\xE8s l'emploi du temps \u2014 \xE9margez chaque s\xE9ance effectu\xE9e</p></div>
+          <div class="flex flex-wrap" style="gap:.4rem;max-width:100%">${visibleSites.length > 1 ? `<select class="select" id="f-site" style="width:auto;max-width:100%">${options(visibleSites, state.site)}</select>` : ""}
+            <button class="icon-btn sm" data-day="-1" aria-label="Jour pr\xE9c\xE9dent"><i class="fa-solid fa-chevron-left"></i></button>
+            <input class="input" type="date" id="f-date" value="${state.date}" style="width:auto;min-width:0;flex:1 1 9rem;min-height:2.4rem" aria-label="Date">
+            <button class="icon-btn sm" data-day="1" aria-label="Jour suivant"><i class="fa-solid fa-chevron-right"></i></button></div></div>
+        ${dayCourses.length ? `<div class="grid grid-auto">${dayCourses.map((s) => {
+        const ok = done.has(s.id);
+        return `<div class="list-item" style="${ok ? "border-color:var(--success)" : ""}"><span class="kpi-icon ${ok ? "tone-success" : "tone-primary"}"><i class="fa-solid ${ok ? "fa-check" : "fa-book-open"}"></i></span>
+            <span class="grow"><b>${esc(s.module)}</b><span>${hhmm(s.heure_debut)}-${hhmm(s.heure_fin)} \xB7 ${esc(filieresSigles(s.filiere_ids || [s.filiere_id], F2))} \xB7 ${esc(formateurShort(D.FM[s.formateur_id]) || s.formateur || "")}</span></span>
+            ${ok ? '<span class="badge tone-success">\xC9marg\xE9</span>' : canC ? `<button class="btn btn-sm btn-primary" data-from="${s.id}">\xC9marger</button>` : '<span class="badge tone-warning">\xC0 \xE9marger</span>'}</div>`;
+      }).join("")}</div>` : '<p class="small muted">Aucun cours programm\xE9 ce jour sur ce site.</p>'}
+      </div>
+
+      <div class="card solid">
+        <div class="tt-monthbar" style="margin-bottom:1rem">
+          <button class="icon-btn" data-month="-1" aria-label="Mois pr\xE9c\xE9dent"><i class="fa-solid fa-chevron-left"></i></button>
+          <div class="grow text-center"><b style="font-size:1.1rem;text-transform:capitalize">${MONTHS[m - 1]} ${y}</b><div class="small muted">${rows.length} s\xE9ance(s) \xB7 ${fmtDuree(totalMin)} de cours</div></div>
+          <button class="icon-btn" data-month="1" aria-label="Mois suivant"><i class="fa-solid fa-chevron-right"></i></button></div>
+        <div class="filters mb-2">
+          <div class="search"><i class="fa-solid fa-magnifying-glass"></i><input class="input" id="q" type="search" placeholder="Module, chapitre, points abord\xE9s\u2026" value="${esc(state.q)}" aria-label="Rechercher"></div>
+          <select class="select" id="f-fil" aria-label="Fili\xE8re"><option value="">Toutes les fili\xE8res</option>${options([...filieres].sort((a, b) => a.nom.localeCompare(b.nom)), state.fil, { label: (f) => `${f.nom}${f.sigle ? ` (${f.sigle})` : ""}` })}</select>
+          <select class="select" id="f-form" aria-label="Formateur"><option value="">Tous les formateurs</option>${options([...D.formateurs].sort((a, b) => a.nom.localeCompare(b.nom)), state.formateur, { label: formateurName })}</select>
+        </div>
+        ${rows.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Date</th><th>Horaire</th><th>Cours</th><th>Fili\xE8re(s)</th><th>Formateur</th><th>Chapitre & points abord\xE9s</th><th>Pointage</th><th></th></tr></thead><tbody>
+          ${rows.map((e) => `<tr>
+            <td data-label="Date" class="nowrap"><b>${fdate(e.date, { day: "2-digit", month: "short" })}</b><div class="tiny muted">${DAYS[parseDate(e.date).getDay()]}</div></td>
+            <td data-label="Horaire" class="nowrap">${hhmm(e.heure_debut)} \u2013 ${hhmm(e.heure_fin)}<div class="tiny muted">${fmtDuree(dureeMin(e.heure_debut, e.heure_fin))}</div></td>
+            <td class="cell-main"><b>${esc(e.module)}</b>${e.nb_presents != null ? `<div class="tiny muted">${e.nb_presents} pr\xE9sent(s)</div>` : ""}</td>
+            <td data-label="Fili\xE8res">${filieresChips(e.filiere_ids, F2)}</td>
+            <td data-label="Formateur" class="small">${esc(formateurName(D.FM[e.formateur_id]) || e.formateur || "\u2014")}</td>
+            <td data-label="Contenu" class="small" style="max-width:24rem">${e.chapitre ? `<b>${esc(e.chapitre)}</b><br>` : ""}<span class="muted">${esc((e.points_abordes || "").slice(0, 140))}${(e.points_abordes || "").length > 140 ? "\u2026" : ""}</span>${e.observation ? `<div class="tiny" style="color:var(--accent)"><i class="fa-regular fa-comment"></i> ${esc(e.observation.slice(0, 90))}</div>` : ""}</td>
+            <td data-label="Pointage">${pointed.has(e.id) ? '<span class="badge tone-success">Point\xE9</span>' : e.formateur_id && can("pointage", "c") ? `<button class="btn btn-sm btn-soft" data-point="${e.id}">Pointer</button>` : '<span class="badge tone-warning plain">Non point\xE9</span>'}</td>
+            <td><div class="actions"><button class="icon-btn sm" data-view="${e.id}" title="Fiche de s\xE9ance" aria-label="Voir"><i class="fa-regular fa-eye"></i></button>
+              ${can("emargement", "u") ? `<button class="icon-btn sm" data-edit="${e.id}" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ""}
+              ${can("emargement", "d") ? `<button class="icon-btn sm" data-del="${e.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}</div></td></tr>`).join("")}
+          </tbody></table></div>` : empty("Aucune s\xE9ance \xE9marg\xE9e ce mois-ci", "fa-book-bookmark")}
+      </div>`;
+      bind(rows);
+    }
+    function bind(rows) {
+      el.querySelector("#f-site")?.addEventListener("change", (e) => {
+        state.site = e.target.value;
+        draw();
+      });
+      el.querySelector("#f-date").onchange = (e) => {
+        if (e.target.value) {
+          state.date = e.target.value;
+          state.month = state.date.slice(0, 7);
+          draw();
+        }
+      };
+      el.querySelectorAll("[data-day]").forEach((b) => b.onclick = () => {
+        const d = parseDate(state.date);
+        d.setDate(d.getDate() + Number(b.dataset.day));
+        state.date = iso(d);
+        state.month = state.date.slice(0, 7);
+        draw();
+      });
+      el.querySelectorAll("[data-month]").forEach((b) => b.onclick = () => {
+        const [y, m] = state.month.split("-").map(Number);
+        const d = new Date(y, m - 1 + Number(b.dataset.month), 1);
+        state.month = iso(d).slice(0, 7);
+        draw();
+      });
+      el.querySelector("#q").addEventListener("input", (e) => {
+        state.q = e.target.value;
+        draw();
+        const i = el.querySelector("#q");
+        i.focus();
+        i.setSelectionRange(state.q.length, state.q.length);
+      });
+      el.querySelector("#f-fil").onchange = (e) => {
+        state.fil = e.target.value;
+        draw();
+      };
+      el.querySelector("#f-form").onchange = (e) => {
+        state.formateur = e.target.value;
+        draw();
+      };
+      el.querySelector("#add")?.addEventListener("click", () => form({ date: state.date, site_id: state.site }));
+      el.querySelectorAll("[data-from]").forEach((b) => b.onclick = () => {
+        const s = D.schedules.find((x) => x.id === b.dataset.from);
+        form({ schedule_id: s.id, date: s.date, heure_debut: s.heure_debut, heure_fin: s.heure_fin, filiere_ids: s.filiere_ids || [s.filiere_id], cours_id: s.cours_id, module: s.module, formateur_id: s.formateur_id, formateur: s.formateur, site_id: s.site_id, session_id: s.session_id });
+      });
+      el.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form(D.emargements.find((x) => x.id === b.dataset.edit)));
+      el.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => printFiche(D.emargements.find((x) => x.id === b.dataset.view)));
+      el.querySelectorAll("[data-point]").forEach((b) => b.onclick = async () => {
+        const e = D.emargements.find((x) => x.id === b.dataset.point);
+        try {
+          await createPointage(e);
+          toast("S\xE9ance point\xE9e");
+          await load3();
+          draw();
+        } catch (err) {
+          toast(err.message, "error");
+        }
+      });
+      el.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+        const e = D.emargements.find((x) => x.id === b.dataset.del);
+        const p = D.pointages.find((x) => x.emargement_id === e.id);
+        if (p?.statut === "paye") return toast("Cette s\xE9ance a d\xE9j\xE0 \xE9t\xE9 pay\xE9e au formateur : suppression impossible.", "error", 5e3);
+        if (!await confirmDialog({ title: "Supprimer cette s\xE9ance ?", message: `${esc(e.module)} \u2014 ${fdate(e.date)}${p ? "<br>Le pointage associ\xE9 sera aussi supprim\xE9." : ""}`, confirmLabel: "Supprimer" })) return;
+        try {
+          if (p) await store.remove("pointages", p.id);
+          await store.remove("emargements", e.id, `\xC9margement ${e.module} ${e.date}`, e.site_id);
+          toast("S\xE9ance supprim\xE9e");
+          await load3();
+          draw();
+        } catch (err) {
+          toast(err.message, "error");
+        }
+      });
+      el.querySelector("#print").onclick = (ev) => {
+        const dd = dropdown(ev.currentTarget, `<button data-p="cahier"><i class="fa-solid fa-book"></i> Cahier d'\xE9margement du mois (${rows.length})</button><button data-p="presence"><i class="fa-solid fa-signature"></i> Feuille de pr\xE9sence \xE9tudiants\u2026</button>`);
+        dd.addEventListener("click", (e) => {
+          const p = e.target.closest("[data-p]")?.dataset.p;
+          if (p === "cahier") printCahier(rows);
+          if (p === "presence") presenceSheet();
+        });
+      };
+    }
+    async function createPointage(e, override = {}) {
+      if (!e.formateur_id) throw new Error("Associez un formateur \xE0 la s\xE9ance pour la pointer.");
+      if (D.pointages.some((p) => p.emargement_id === e.id)) throw new Error("Cette s\xE9ance est d\xE9j\xE0 point\xE9e.");
+      const f = D.FM[e.formateur_id];
+      const nb = override.nb_seances ?? nbSeances(e.heure_debut, e.heure_fin, settings);
+      const taux = override.taux ?? tauxFor(f, settings);
+      return store.insert("pointages", {
+        site_id: e.site_id,
+        formateur_id: e.formateur_id,
+        emargement_id: e.id,
+        schedule_id: e.schedule_id || null,
+        date: e.date,
+        heure_debut: e.heure_debut,
+        heure_fin: e.heure_fin,
+        module: e.module,
+        filiere_ids: e.filiere_ids || [],
+        nb_seances: nb,
+        taux,
+        montant: override.montant ?? Math.round(nb * taux),
+        statut: "a_payer",
+        saisi_par: me().nom_complet
+      }, `Pointage ${formateurShort(f)} \u2014 ${e.module} (${e.date})`);
+    }
+    function form(e) {
+      const isNew = !e.id;
+      e = { heure_debut: "08:00", heure_fin: "10:00", filiere_ids: [], ...e };
+      const hasPoint = !isNew && D.pointages.some((p) => p.emargement_id === e.id);
+      const canPoint = can("pointage", "c") && !hasPoint;
+      const activeCours = D.cours.filter((c) => c.actif !== false || c.id === e.cours_id).sort((a, b) => a.intitule.localeCompare(b.intitule));
+      const forms = D.formateurs.filter((f) => (f.actif !== false || f.id === e.formateur_id) && (!e.site_id || (f.site_ids || []).includes(e.site_id) || f.id === e.formateur_id)).sort((a, b) => a.nom.localeCompare(b.nom));
+      const ses = sessions.filter((s) => s.statut !== "cloturee" || s.id === e.session_id).sort((a, b) => b.date_debut.localeCompare(a.date_debut));
+      formModal({
+        title: isNew ? '<i class="fa-solid fa-book-bookmark c-primary"></i> \xC9marger une s\xE9ance' : "Modifier la s\xE9ance",
+        size: "lg",
+        submitLabel: "Enregistrer",
+        body: `<div class="stack">
+        <div class="form-grid">
+          <div class="field"><label for="e-date">Date *</label><input class="input" type="date" id="e-date" name="date" required value="${esc(e.date)}" max="${iso()}"></div>
+          <div class="field"><label for="e-ses">Session</label><select class="select" id="e-ses" name="session_id">${options(ses, e.session_id || ses.find((s) => s.statut === "en_cours")?.id, { empty: "\u2014" })}</select></div>
+          <div class="field"><label for="e-hd">Heure de d\xE9but *</label><input class="input" type="time" id="e-hd" name="heure_debut" required value="${esc(String(e.heure_debut).slice(0, 5))}"></div>
+          <div class="field"><label for="e-hf">Heure de fin *</label><input class="input" type="time" id="e-hf" name="heure_fin" required value="${esc(String(e.heure_fin).slice(0, 5))}"><span class="hint" id="e-dur"></span></div>
+          <div class="field"><label for="e-cours">Cours</label><select class="select" id="e-cours" name="cours_id">${options(activeCours, e.cours_id, { label: "intitule", empty: "\u2014 Choisir dans le catalogue \u2014" })}</select></div>
+          <div class="field"><label for="e-mod">Intitul\xE9 du cours *</label><input class="input" id="e-mod" name="module" required maxlength="120" value="${esc(e.module || "")}"></div>
+          <div class="field"><label for="e-for">Formateur *</label><select class="select" id="e-for" name="formateur_id" required>${options(forms, e.formateur_id, { label: formateurName, empty: "\u2014 Choisir \u2014" })}</select>${!forms.length ? `<span class="hint c-danger">Ajoutez d'abord les formateurs (menu Formateurs).</span>` : ""}</div>
+          <div class="field"><label for="e-pres">Nombre d'\xE9tudiants pr\xE9sents</label><input class="input" type="number" min="0" id="e-pres" name="nb_presents" value="${e.nb_presents ?? ""}"></div>
+          ${visibleSites.length > 1 ? `<div class="field"><label for="e-site">Site *</label><select class="select" id="e-site" name="site_id">${options(visibleSites, e.site_id || state.site)}</select></div>` : ""}
+        </div>
+        <div class="field"><label>Fili\xE8re(s) * <span class="hint">\u2014 une ou plusieurs fili\xE8res dans le m\xEAme cours</span></label>${filierePicker(filieres, secteurs, e.filiere_ids)}</div>
+        <div class="field"><label for="e-chap">Chapitre</label><input class="input" id="e-chap" name="chapitre" maxlength="200" value="${esc(e.chapitre || "")}" placeholder="Ex. Chapitre 3 \u2014 Mise en forme des documents"></div>
+        <div class="field"><label for="e-pts">Points abord\xE9s *</label><textarea class="textarea" id="e-pts" name="points_abordes" required rows="4" placeholder="- Les styles de paragraphe&#10;- Les tabulations&#10;- Exercice pratique">${esc(e.points_abordes || "")}</textarea></div>
+        <div class="field"><label for="e-obs">Observation</label><textarea class="textarea" id="e-obs" name="observation" rows="2" placeholder="Retards, absences, mat\xE9riel, difficult\xE9s rencontr\xE9es\u2026">${esc(e.observation || "")}</textarea></div>
+        ${canPoint ? `<div class="form-section"><h4>Pointage du formateur</h4>
+          <label class="flex"><span class="switch"><input type="checkbox" id="do-point" checked><span></span></span><span class="small bold">Pointer cette s\xE9ance (r\xE9mun\xE9ration du formateur)</span></label>
+          <div class="form-grid mt-1" id="pt-box">
+            <div class="field"><label for="pt-nb">S\xE9ances</label><input class="input" type="number" id="pt-nb" min="0" step="0.5"></div>
+            <div class="field"><label for="pt-taux">Taux / s\xE9ance (FCFA)</label><input class="input" type="number" id="pt-taux" min="0" step="500"></div>
+            <div class="field"><label for="pt-mt">Montant (FCFA)</label><input class="input" type="number" id="pt-mt" min="0" step="500" style="font-weight:700"></div>
+            <p class="small muted" style="align-self:end">1 s\xE9ance = ${Math.round((settings.duree_seance_min || 120) / 60)} h \xB7 montant modifiable</p></div></div>` : hasPoint ? '<p class="small"><span class="badge tone-success">S\xE9ance d\xE9j\xE0 point\xE9e</span> \u2014 modifiez le montant depuis le menu Pointage.</p>' : ""}
+      </div>`,
+        onMount(fm) {
+          bindPicker(fm);
+          const cs = fm.querySelector("#e-cours"), mod = fm.querySelector("#e-mod"), fsel = fm.querySelector("#e-for");
+          const nb = fm.querySelector("#pt-nb"), taux = fm.querySelector("#pt-taux"), mt = fm.querySelector("#pt-mt");
+          let touchedMt = false;
+          const recalc = () => {
+            const d = dureeMin(fm.heure_debut.value, fm.heure_fin.value);
+            fm.querySelector("#e-dur").textContent = d ? `Dur\xE9e : ${fmtDuree(d)}` : "";
+            if (!nb) return;
+            nb.value = nbSeances(fm.heure_debut.value, fm.heure_fin.value, settings);
+            taux.value = tauxFor(D.FM[fsel.value], settings);
+            if (!touchedMt) mt.value = Math.round(Number(nb.value) * Number(taux.value));
+          };
+          cs.onchange = () => {
+            const c = D.C[cs.value];
+            if (!c) return;
+            mod.value = c.intitule;
+            if (c.formateur_id && !fsel.value) fsel.value = c.formateur_id;
+            fm.querySelectorAll("[name=fil]").forEach((x) => {
+              x.checked = (c.filiere_ids || []).includes(x.value);
+              x.parentElement.classList.toggle("on", x.checked);
+            });
+            recalc();
+          };
+          fm.heure_debut.oninput = recalc;
+          fm.heure_fin.oninput = recalc;
+          fsel.onchange = recalc;
+          if (nb) {
+            nb.oninput = taux.oninput = () => {
+              touchedMt = false;
+              mt.value = Math.round(Number(nb.value) * Number(taux.value));
+            };
+            mt.oninput = () => {
+              touchedMt = true;
+            };
+          }
+          fm.querySelector("#do-point")?.addEventListener("change", (ev) => fm.querySelector("#pt-box").classList.toggle("hidden", !ev.target.checked));
+          recalc();
+        },
+        async onSubmit(fm) {
+          const filiere_ids = pickedIds(fm);
+          if (!filiere_ids.length) throw new Error("Cochez au moins une fili\xE8re.");
+          if (fm.heure_fin.value <= fm.heure_debut.value) throw new Error("L'heure de fin doit \xEAtre apr\xE8s l'heure de d\xE9but.");
+          const f = D.FM[fm.formateur_id.value];
+          const v = {
+            date: fm.date.value,
+            heure_debut: fm.heure_debut.value,
+            heure_fin: fm.heure_fin.value,
+            filiere_ids,
+            cours_id: fm.cours_id.value || null,
+            module: fm.module.value.trim(),
+            formateur_id: fm.formateur_id.value || null,
+            formateur: formateurShort(f) || null,
+            chapitre: fm.chapitre.value.trim() || null,
+            points_abordes: fm.points_abordes.value.trim(),
+            observation: fm.observation.value.trim() || null,
+            nb_presents: fm.nb_presents.value === "" ? null : Number(fm.nb_presents.value),
+            site_id: fm.site_id?.value || e.site_id || state.site,
+            session_id: fm.session_id.value || null,
+            schedule_id: e.schedule_id || null
+          };
+          let saved;
+          if (isNew) {
+            v.saisi_par = me().nom_complet;
+            saved = await store.insert("emargements", v, `\xC9margement ${v.module} ${v.date}`);
+          } else saved = await store.update("emargements", e.id, v, `\xC9margement ${v.module} ${v.date}`);
+          if (canPoint && fm.querySelector("#do-point")?.checked) {
+            await createPointage(saved, { nb_seances: Number(fm.querySelector("#pt-nb").value), taux: Number(fm.querySelector("#pt-taux").value), montant: Number(fm.querySelector("#pt-mt").value) });
+            toast("S\xE9ance \xE9marg\xE9e et point\xE9e");
+          } else toast("S\xE9ance enregistr\xE9e");
+          await load3();
+          draw();
+        }
+      });
+    }
+    function printFiche(e) {
+      const p = D.pointages.find((x) => x.emargement_id === e.id);
+      const body = `<table class="doc-table">
+      <tr><th>Date</th><td>${esc(DAYS[parseDate(e.date).getDay()])} ${fdate(e.date, { day: "2-digit", month: "long", year: "numeric" })}</td></tr>
+      <tr><th>Horaire</th><td>${hhmm(e.heure_debut)} \u2013 ${hhmm(e.heure_fin)} (${fmtDuree(dureeMin(e.heure_debut, e.heure_fin))})</td></tr>
+      <tr><th>Cours</th><td><b>${esc(e.module)}</b></td></tr>
+      <tr><th>Fili\xE8re(s)</th><td>${esc((e.filiere_ids || []).map((id) => F2[id] ? `${F2[id].nom}${F2[id].sigle ? ` (${F2[id].sigle})` : ""}` : "").join(" & "))}</td></tr>
+      <tr><th>Formateur</th><td>${esc(formateurName(D.FM[e.formateur_id]) || e.formateur || "")}</td></tr>
+      <tr><th>Site</th><td>${esc(app2.siteName(e.site_id))}</td></tr>
+      ${e.nb_presents != null ? `<tr><th>\xC9tudiants pr\xE9sents</th><td>${e.nb_presents}</td></tr>` : ""}
+      ${p ? `<tr><th>Pointage</th><td>${nbS(p.nb_seances)} s\xE9ance(s) \xD7 ${fcfa(p.taux)} = <b>${fcfa(p.montant)}</b> \u2014 ${p.statut === "paye" ? "pay\xE9" : "\xE0 payer"}</td></tr>` : ""}</table>
+      <h4 class="doc-h">Chapitre</h4><p>${esc(e.chapitre || "\u2014")}</p>
+      <h4 class="doc-h">Points abord\xE9s</h4><p style="white-space:pre-line">${esc(e.points_abordes || "\u2014")}</p>
+      <h4 class="doc-h">Observation</h4><p style="white-space:pre-line">${esc(e.observation || "\u2014")}</p>
+      <div class="doc-signs"><div><b>Le formateur</b><div class="doc-stamp">Signature</div></div><div><b>Le chef de centre</b><div class="doc-stamp">Visa</div></div></div>`;
+      printHTML(officialPage({ settings, sites, title: "FICHE DE SUIVI DE COURS", body }), { title: `S\xE9ance \u2014 ${e.module}` });
+    }
+    function printCahier(rows) {
+      if (!rows.length) return toast("Aucune s\xE9ance \xE0 imprimer", "info");
+      const [y, m] = state.month.split("-").map(Number);
+      const list = [...rows].sort((a, b) => (a.date + a.heure_debut).localeCompare(b.date + b.heure_debut));
+      const sub = [`${MONTHS[m - 1]} ${y}`, app2.siteName(state.site), state.fil && F2[state.fil]?.nom, state.formateur && formateurName(D.FM[state.formateur])].filter(Boolean).join(" \xB7 ");
+      const body = `<p style="text-align:center;font-weight:700;margin:-1mm 0 3mm;text-transform:capitalize">${esc(sub)}</p>
+      <table class="doc-grid"><thead><tr><th>Date</th><th>Horaire</th><th>Fili\xE8re(s)</th><th>Cours / chapitre</th><th>Points abord\xE9s</th><th>Observation</th><th>Formateur</th><th style="width:20mm">\xC9margement</th></tr></thead><tbody>
+      ${list.map((e) => `<tr><td class="nowrap">${fdate(e.date, { day: "2-digit", month: "2-digit" })}</td><td class="nowrap">${hhmm(e.heure_debut)}-${hhmm(e.heure_fin)}</td><td>${esc(filieresSigles(e.filiere_ids, F2))}</td>
+        <td><b>${esc(e.module)}</b>${e.chapitre ? `<br>${esc(e.chapitre)}` : ""}</td><td style="white-space:pre-line">${esc(e.points_abordes || "")}</td><td>${esc(e.observation || "")}</td><td>${esc(formateurShort(D.FM[e.formateur_id]) || e.formateur || "")}</td><td></td></tr>`).join("")}
+      </tbody></table>
+      <div class="doc-signs"><div><b>Le responsable p\xE9dagogique</b></div><div><b>Le chef de centre</b></div></div>`;
+      printHTML(officialPage({ settings, sites, title: "CAHIER D'\xC9MARGEMENT", body }), { title: "Cahier d'\xE9margement", landscape: true });
+    }
+    async function presenceSheet() {
+      const students = (await store.all("students")).filter((s) => s.site_id === state.site && ["actif", "preinscrit"].includes(s.statut));
+      const m = modal({
+        title: "Feuille de pr\xE9sence",
+        size: "sm",
+        body: `<div class="field"><label>Fili\xE8re(s)</label>${filierePicker(filieres, secteurs, state.fil ? [state.fil] : [])}</div>
+        <div class="field mt-2"><label for="ps-ses">Session</label><select class="select" id="ps-ses">${options([...sessions].sort((a, b) => b.date_debut.localeCompare(a.date_debut)), sessions.find((s) => s.statut === "en_cours")?.id, { empty: "Toutes" })}</select></div>`,
+        footer: '<button class="btn btn-ghost" data-close>Annuler</button><button class="btn btn-primary" id="go"><i class="fa-solid fa-print"></i> G\xE9n\xE9rer</button>'
+      });
+      bindPicker(m.el);
+      m.el.querySelector("#go").onclick = () => {
+        const ids = pickedIds(m.el);
+        const ses = m.el.querySelector("#ps-ses").value;
+        if (!ids.length) return toast("Cochez au moins une fili\xE8re", "info");
+        const list = students.filter((s) => ids.includes(s.filiere_id) && (!ses || s.session_id === ses));
+        if (!list.length) return toast("Aucun \xE9tudiant pour cette s\xE9lection", "info");
+        m.close();
+        classListDocument(list, { title: "FEUILLE DE PR\xC9SENCE", subtitle: `${ids.map((id) => F2[id]?.nom).join(" & ")} \xB7 ${app2.siteName(state.site)}`, presence: true });
+      };
+    }
+    draw();
+  }
+  var init_emargement = __esm({
+    "public/js/pages/emargement.js"() {
+      init_store();
+      init_auth();
+      init_utils();
+      init_ui();
+      init_docs();
+      init_teaching();
+      init_teaching();
+    }
+  });
+
+  // public/js/pages/pointage.js
+  var pointage_exports = {};
+  __export(pointage_exports, {
+    render: () => render9
+  });
+  async function render9({ el, app: app2, query }) {
+    const [sites, filieres, settings] = await Promise.all([store.all("sites"), store.all("filieres"), store.settings()]);
+    const F2 = byId(filieres);
+    const visibleSites = app2.site ? sites.filter((s) => s.id === app2.site) : isSuper() ? sites : sites.filter((s) => s.id === me().site_id);
+    const state = { month: query.mois || iso().slice(0, 7), formateur: query.formateur || "", statut: "", all: false };
+    let D = {};
+    const load3 = async () => {
+      const [pointages, formateurs, schedules, expenses] = await store.many("pointages", "formateurs", "schedules", "expenses");
+      D = { pointages: app2.bySite(pointages), formateurs, FM: byId(formateurs), schedules: app2.bySite(schedules), expenses };
+    };
+    await load3();
+    function draw() {
+      var _a;
+      let rows = D.pointages.filter((p) => state.all || p.date.startsWith(state.month));
+      if (state.formateur) rows = rows.filter((p) => p.formateur_id === state.formateur);
+      if (state.statut) rows = rows.filter((p) => p.statut === state.statut);
+      rows.sort((a, b) => (b.date + (b.heure_debut || "")).localeCompare(a.date + (a.heure_debut || "")));
+      const [y, m] = state.month.split("-").map(Number);
+      const byF = {};
+      for (const p of rows) (byF[_a = p.formateur_id] || (byF[_a] = [])).push(p);
+      const allTime = (id) => D.pointages.filter((p) => p.formateur_id === id);
+      const canPay = can("decaissements", "c");
+      el.innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Scolarit\xE9 \xB7 Finances \u2014 1 s\xE9ance de ${Math.round((settings.duree_seance_min || 120) / 60)} h = ${fcfa(settings.taux_seance || DEFAULT_TAUX)}</p><h1>Pointage des formateurs</h1></div>
+        <div class="page-actions">
+          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          ${can("pointage", "c") ? `<button class="btn btn-ghost" id="from-tt"><i class="fa-solid fa-calendar-check"></i> Pointer depuis l'emploi du temps</button><button class="btn btn-primary" id="add"><i class="fa-solid fa-plus"></i> Nouveau pointage</button>` : ""}
+        </div></div>
+      <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
+        ${kpi3("S\xE9ances point\xE9es", nbS(sum(rows, (p) => p.nb_seances)), "fa-user-clock", "primary", `${rows.length} pointage(s)`)}
+        ${kpi3("Montant point\xE9", fcfa(sum(rows, (p) => p.montant)), "fa-sack-dollar", "accent", state.all ? "depuis le d\xE9but" : `${MONTHS[m - 1]} ${y}`)}
+        ${kpi3("D\xE9j\xE0 pay\xE9", fcfa(sum(rows.filter((p) => p.statut === "paye"), (p) => p.montant)), "fa-circle-check", "success", "vers\xE9 aux formateurs")}
+        ${kpi3("Reste \xE0 payer", fcfa(sum(rows.filter((p) => p.statut !== "paye"), (p) => p.montant)), "fa-hand-holding-dollar", "danger", "\xE0 r\xE9gler")}
+      </div>
+      <div class="card solid" style="margin-bottom:1.25rem">
+        <div class="tt-monthbar" style="margin-bottom:1rem">
+          <button class="icon-btn" data-month="-1" aria-label="Mois pr\xE9c\xE9dent" ${state.all ? "disabled" : ""}><i class="fa-solid fa-chevron-left"></i></button>
+          <div class="grow text-center"><b style="font-size:1.1rem;text-transform:capitalize">${state.all ? "Toutes les p\xE9riodes" : `${MONTHS[m - 1]} ${y}`}</b></div>
+          <button class="icon-btn" data-month="1" aria-label="Mois suivant" ${state.all ? "disabled" : ""}><i class="fa-solid fa-chevron-right"></i></button></div>
+        <div class="filters mb-2">
+          <select class="select" id="f-form" aria-label="Formateur"><option value="">Tous les formateurs</option>${options([...D.formateurs].sort((a, b) => a.nom.localeCompare(b.nom)), state.formateur, { label: formateurName })}</select>
+          <select class="select" id="f-st" aria-label="Statut"><option value="">Tous</option><option value="a_payer" ${state.statut === "a_payer" ? "selected" : ""}>\xC0 payer</option><option value="paye" ${state.statut === "paye" ? "selected" : ""}>Pay\xE9s</option></select>
+          <label class="chip-check"><input type="checkbox" id="f-all" ${state.all ? "checked" : ""}> Toutes les p\xE9riodes</label>
+        </div>
+        <h3 class="mb-1" style="font-size:1rem">Salaire par formateur</h3>
+        ${Object.keys(byF).length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Formateur</th><th>S\xE9ances</th><th>Heures</th><th class="text-right">Montant de la p\xE9riode</th><th class="text-right">Pay\xE9</th><th class="text-right">Reste \xE0 payer</th><th class="text-right">Cumul total</th><th></th></tr></thead><tbody>
+          ${Object.entries(byF).sort((a, b) => (D.FM[a[0]]?.nom || "").localeCompare(D.FM[b[0]]?.nom || "")).map(([fid, list]) => {
+        const f = D.FM[fid];
+        const due = sum(list.filter((p) => p.statut !== "paye"), (p) => p.montant);
+        return `<tr><td class="cell-main"><div class="person">${avatar(`${f?.prenom || ""} ${f?.nom || "?"}`, f?.photo)}<span><b>${esc(formateurName(f) || "Formateur supprim\xE9")}</b><span>${fcfa(tauxFor(f, settings))} / s\xE9ance</span></span></div></td>
+              <td data-label="S\xE9ances">${nbS(sum(list, (p) => p.nb_seances))}</td>
+              <td data-label="Heures">${fmtDuree(sum(list, (p) => dureeMin(p.heure_debut, p.heure_fin)))}</td>
+              <td data-label="Montant" class="text-right bold">${fcfa(sum(list, (p) => p.montant))}</td>
+              <td data-label="Pay\xE9" class="text-right c-success">${fcfa(sum(list.filter((p) => p.statut === "paye"), (p) => p.montant))}</td>
+              <td data-label="Reste" class="text-right ${due ? "c-danger bold" : "muted"}">${fcfa(due)}</td>
+              <td data-label="Cumul" class="text-right small">${fcfa(sum(allTime(fid), (p) => p.montant))}</td>
+              <td><div class="actions"><button class="btn btn-sm btn-ghost" data-etat="${fid}"><i class="fa-solid fa-print"></i> \xC9tat</button>
+                ${due && canPay ? `<button class="btn btn-sm btn-primary" data-pay="${fid}"><i class="fa-solid fa-money-bill-wave"></i> Payer</button>` : ""}</div></td></tr>`;
+      }).join("")}</tbody></table></div>` : empty("Aucun pointage sur cette p\xE9riode", "fa-user-clock")}
+      </div>
+      <div class="card solid"><h3 class="mb-1" style="font-size:1rem">D\xE9tail des s\xE9ances point\xE9es</h3>
+        ${rows.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Date</th><th>Formateur</th><th>Cours</th><th>Fili\xE8re(s)</th><th>Horaire</th><th>S\xE9ances</th><th>Taux</th><th class="text-right">Montant</th><th>Statut</th><th></th></tr></thead><tbody>
+          ${rows.map((p) => `<tr><td data-label="Date" class="nowrap">${fdate(p.date, { day: "2-digit", month: "short", year: "numeric" })}</td>
+            <td class="cell-main"><b>${esc(formateurShort(D.FM[p.formateur_id]))}</b></td>
+            <td data-label="Cours" class="small">${esc(p.module || "\u2014")}${p.emargement_id ? ` <i class="fa-solid fa-book-bookmark muted" title="Li\xE9 au cahier d'\xE9margement"></i>` : ""}</td>
+            <td data-label="Fili\xE8res">${filieresChips(p.filiere_ids, F2)}</td>
+            <td data-label="Horaire" class="nowrap small">${p.heure_debut ? `${hhmm(p.heure_debut)}-${hhmm(p.heure_fin)}` : "\u2014"}</td>
+            <td data-label="S\xE9ances">${nbS(p.nb_seances)}</td><td data-label="Taux" class="small">${num(p.taux)}</td>
+            <td data-label="Montant" class="text-right bold">${num(p.montant)}</td>
+            <td data-label="Statut">${p.statut === "paye" ? `${badge("Pay\xE9", "success")}<div class="tiny muted">${fdate(p.date_paiement)}</div>` : badge("\xC0 payer", "warning")}</td>
+            <td><div class="actions">${p.statut !== "paye" && can("pointage", "u") ? `<button class="icon-btn sm" data-edit="${p.id}" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>` : ""}
+              ${p.statut !== "paye" && can("pointage", "d") ? `<button class="icon-btn sm" data-del="${p.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}</div></td></tr>`).join("")}
+          </tbody></table></div>` : empty("Aucune s\xE9ance point\xE9e", "fa-list")}
+      </div>`;
+      bind(rows, byF);
+    }
+    function bind(rows, byF) {
+      el.querySelectorAll("[data-month]").forEach((b) => b.onclick = () => {
+        const [y, m] = state.month.split("-").map(Number);
+        state.month = iso(new Date(y, m - 1 + Number(b.dataset.month), 1)).slice(0, 7);
+        draw();
+      });
+      el.querySelector("#f-form").onchange = (e) => {
+        state.formateur = e.target.value;
+        draw();
+      };
+      el.querySelector("#f-st").onchange = (e) => {
+        state.statut = e.target.value;
+        draw();
+      };
+      el.querySelector("#f-all").onchange = (e) => {
+        state.all = e.target.checked;
+        draw();
+      };
+      el.querySelector("#add")?.addEventListener("click", () => form());
+      el.querySelector("#from-tt")?.addEventListener("click", fromTimetable);
+      el.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form(D.pointages.find((p) => p.id === b.dataset.edit)));
+      el.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+        const p = D.pointages.find((x) => x.id === b.dataset.del);
+        if (!await confirmDialog({ title: "Supprimer ce pointage ?", message: `${esc(formateurShort(D.FM[p.formateur_id]))} \u2014 ${fdate(p.date)} \u2014 ${fcfa(p.montant)}`, confirmLabel: "Supprimer" })) return;
+        try {
+          await store.remove("pointages", p.id, `Pointage ${p.date} (${num(p.montant)} FCFA)`, p.site_id);
+          toast("Pointage supprim\xE9");
+          await load3();
+          draw();
+        } catch (e) {
+          toast(e.message, "error");
+        }
+      });
+      el.querySelectorAll("[data-pay]").forEach((b) => b.onclick = () => pay(b.dataset.pay, byF[b.dataset.pay]));
+      el.querySelectorAll("[data-etat]").forEach((b) => b.onclick = () => printEtat(b.dataset.etat, byF[b.dataset.etat]));
+      el.querySelector("#csv").onclick = () => downloadCSV(`pointage-${state.all ? "tout" : state.month}.csv`, rows, [
+        { label: "Date", value: "date" },
+        { label: "Formateur", value: (p) => formateurName(D.FM[p.formateur_id]) },
+        { label: "Cours", value: "module" },
+        { label: "Fili\xE8res", value: (p) => filieresSigles(p.filiere_ids, F2) },
+        { label: "D\xE9but", value: "heure_debut" },
+        { label: "Fin", value: "heure_fin" },
+        { label: "S\xE9ances", value: "nb_seances" },
+        { label: "Taux", value: "taux" },
+        { label: "Montant", value: "montant" },
+        { label: "Statut", value: (p) => p.statut === "paye" ? "Pay\xE9" : "\xC0 payer" },
+        { label: "Site", value: (p) => app2.siteName(p.site_id) }
+      ]);
+    }
+    function form(p) {
+      const isNew = !p;
+      p = p || { date: iso(), heure_debut: "08:00", heure_fin: "10:00", formateur_id: state.formateur, site_id: visibleSites[0]?.id };
+      const forms = D.formateurs.filter((f) => f.actif !== false || f.id === p.formateur_id).sort((a, b) => a.nom.localeCompare(b.nom));
+      formModal({
+        title: isNew ? '<i class="fa-solid fa-user-clock c-primary"></i> Nouveau pointage' : "Modifier le pointage",
+        body: `<div class="form-grid">
+        <div class="field full"><label for="p-f">Formateur *</label><select class="select" id="p-f" name="formateur_id" required>${options(forms, p.formateur_id, { label: formateurName, empty: "\u2014 Choisir \u2014" })}</select></div>
+        <div class="field"><label for="p-d">Date *</label><input class="input" type="date" id="p-d" name="date" required value="${esc(p.date)}"></div>
+        ${visibleSites.length > 1 ? `<div class="field"><label for="p-s">Site *</label><select class="select" id="p-s" name="site_id">${options(visibleSites, p.site_id)}</select></div>` : "<div></div>"}
+        <div class="field"><label for="p-hd">D\xE9but</label><input class="input" type="time" id="p-hd" name="heure_debut" value="${esc(String(p.heure_debut || "").slice(0, 5))}"></div>
+        <div class="field"><label for="p-hf">Fin</label><input class="input" type="time" id="p-hf" name="heure_fin" value="${esc(String(p.heure_fin || "").slice(0, 5))}"></div>
+        <div class="field full"><label for="p-m">Cours</label><input class="input" id="p-m" name="module" value="${esc(p.module || "")}"></div>
+        <div class="field"><label for="p-nb">Nombre de s\xE9ances *</label><input class="input" type="number" id="p-nb" name="nb_seances" required min="0" step="0.5" value="${p.nb_seances ?? 1}"><span class="hint">1 s\xE9ance = ${Math.round((settings.duree_seance_min || 120) / 60)} h</span></div>
+        <div class="field"><label for="p-t">Taux / s\xE9ance (FCFA) *</label><input class="input" type="number" id="p-t" name="taux" required min="0" step="500" value="${p.taux ?? ""}"></div>
+        <div class="field"><label for="p-mt">Montant (FCFA) *</label><input class="input" type="number" id="p-mt" name="montant" required min="0" step="500" value="${p.montant ?? ""}" style="font-weight:700"></div>
+        <div class="field"><label for="p-o">Observation</label><input class="input" id="p-o" name="observation" value="${esc(p.observation || "")}"></div>
+      </div>`,
+        onMount(fm) {
+          const sync = () => {
+            fm.montant.value = Math.round(Number(fm.nb_seances.value || 0) * Number(fm.taux.value || 0));
+          };
+          const hrs = () => {
+            if (fm.heure_debut.value && fm.heure_fin.value && fm.heure_fin.value > fm.heure_debut.value) {
+              fm.nb_seances.value = nbSeances(fm.heure_debut.value, fm.heure_fin.value, settings);
+              sync();
+            }
+          };
+          fm.formateur_id.onchange = () => {
+            fm.taux.value = tauxFor(D.FM[fm.formateur_id.value], settings);
+            sync();
+          };
+          fm.nb_seances.oninput = sync;
+          fm.taux.oninput = sync;
+          fm.heure_debut.oninput = hrs;
+          fm.heure_fin.oninput = hrs;
+          if (isNew) {
+            fm.taux.value = tauxFor(D.FM[fm.formateur_id.value], settings);
+            hrs();
+            sync();
+          }
+        },
+        async onSubmit(fm) {
+          const v = {
+            formateur_id: fm.formateur_id.value,
+            date: fm.date.value,
+            site_id: fm.site_id?.value || p.site_id || visibleSites[0]?.id,
+            heure_debut: fm.heure_debut.value || null,
+            heure_fin: fm.heure_fin.value || null,
+            module: fm.module.value.trim() || null,
+            nb_seances: Number(fm.nb_seances.value),
+            taux: Number(fm.taux.value),
+            montant: Number(fm.montant.value),
+            observation: fm.observation.value.trim() || null
+          };
+          if (!v.formateur_id) throw new Error("Choisissez un formateur.");
+          if (isNew) {
+            v.statut = "a_payer";
+            v.filiere_ids = [];
+            v.saisi_par = me().nom_complet;
+            await store.insert("pointages", v, `Pointage ${formateurShort(D.FM[v.formateur_id])} (${num(v.montant)} FCFA)`);
+          } else await store.update("pointages", p.id, v, `Pointage ${v.date}`);
+          toast("Pointage enregistr\xE9");
+          await load3();
+          draw();
+        }
+      });
+    }
+    function fromTimetable() {
+      let date = iso();
+      const m = modal({ title: `<i class="fa-solid fa-calendar-check c-primary"></i> Pointer depuis l'emploi du temps`, size: "lg", body: "", footer: '<button class="btn btn-ghost" data-close>Annuler</button><button class="btn btn-primary" id="go"><i class="fa-solid fa-check"></i> Pointer la s\xE9lection</button>' });
+      const paint = () => {
+        const done = new Set(D.pointages.map((p) => p.schedule_id).filter(Boolean));
+        const list = D.schedules.filter((s) => s.date === date && s.formateur_id).sort((a, b) => a.heure_debut.localeCompare(b.heure_debut));
+        const noF = D.schedules.filter((s) => s.date === date && !s.formateur_id).length;
+        m.body.innerHTML = `<div class="flex mb-2"><label for="ft-d" class="small bold">Date</label><input class="input" type="date" id="ft-d" value="${date}" style="width:auto"></div>
+        ${list.length ? `<div class="list">${list.map((s) => {
+          const f = D.FM[s.formateur_id];
+          const nb = nbSeances(s.heure_debut, s.heure_fin, settings);
+          const ok = done.has(s.id);
+          return `<label class="list-item" style="cursor:${ok ? "default" : "pointer"};${ok ? "opacity:.55" : ""}"><input type="checkbox" value="${s.id}" ${ok ? "disabled" : "checked"} style="accent-color:var(--primary)">
+            <span class="grow"><b>${esc(s.module)}</b><span>${hhmm(s.heure_debut)}-${hhmm(s.heure_fin)} \xB7 ${esc(filieresSigles(s.filiere_ids || [s.filiere_id], F2))} \xB7 ${esc(formateurShort(f))} \xB7 ${esc(app2.siteName(s.site_id))}</span></span>
+            <b class="nowrap">${ok ? "D\xE9j\xE0 point\xE9" : `${nbS(nb)} \xD7 ${num(tauxFor(f, settings))} = ${num(nb * tauxFor(f, settings))}`}</b></label>`;
+        }).join("")}</div>` : empty("Aucun cours avec formateur ce jour-l\xE0", "fa-calendar-xmark")}
+        ${noF ? `<p class="small c-warning mt-1"><i class="fa-solid fa-triangle-exclamation"></i> ${noF} cours sans formateur associ\xE9 (\xE0 corriger dans l'emploi du temps).</p>` : ""}
+        <p class="small muted mt-1">Astuce : \xE9margez de pr\xE9f\xE9rence les s\xE9ances dans \xAB Suivi des cours \xBB \u2014 le pointage y est cr\xE9\xE9 avec le contenu du cours.</p>`;
+        m.body.querySelector("#ft-d").onchange = (e) => {
+          date = e.target.value;
+          paint();
+        };
+      };
+      paint();
+      m.el.querySelector("#go").onclick = async () => {
+        const ids = [...m.body.querySelectorAll("input[type=checkbox]:checked")].map((c) => c.value);
+        if (!ids.length) return toast("Rien \xE0 pointer", "info");
+        const rows = ids.map((id) => D.schedules.find((s) => s.id === id)).map((s) => {
+          const f = D.FM[s.formateur_id];
+          const nb = nbSeances(s.heure_debut, s.heure_fin, settings);
+          const taux = tauxFor(f, settings);
+          return { site_id: s.site_id, formateur_id: s.formateur_id, schedule_id: s.id, date: s.date, heure_debut: s.heure_debut, heure_fin: s.heure_fin, module: s.module, filiere_ids: s.filiere_ids || [s.filiere_id], nb_seances: nb, taux, montant: Math.round(nb * taux), statut: "a_payer", saisi_par: me().nom_complet };
+        });
+        try {
+          await store.insertMany("pointages", rows);
+          store.log("cr\xE9ation", "pointages", `${rows.length} s\xE9ance(s) point\xE9e(s) le ${date}`).catch(() => {
+          });
+          m.close();
+          toast(`${rows.length} s\xE9ance(s) point\xE9e(s)`);
+          await load3();
+          draw();
+        } catch (e) {
+          toast(e.message, "error");
+        }
+      };
+    }
+    function pay(fid, list) {
+      const f = D.FM[fid];
+      const unpaid = list.filter((p) => p.statut !== "paye").sort((a, b) => a.date.localeCompare(b.date));
+      const periode = state.all ? "toutes p\xE9riodes" : `${MONTHS[Number(state.month.slice(5)) - 1]} ${state.month.slice(0, 4)}`;
+      formModal({
+        title: `<i class="fa-solid fa-money-bill-wave c-success"></i> Payer ${esc(formateurName(f))}`,
+        size: "lg",
+        submitLabel: "Payer et enregistrer le d\xE9caissement",
+        body: `<p class="small muted mb-2">Le paiement cr\xE9e automatiquement un <b>d\xE9caissement</b> (cat\xE9gorie \xAB Salaires & honoraires \xBB) dans les Finances et marque les s\xE9ances comme pay\xE9es.</p>
+        <div class="list mb-2" style="max-height:16rem;overflow:auto">${unpaid.map((p) => `<label class="list-item" style="cursor:pointer"><input type="checkbox" name="pt" value="${p.id}" checked style="accent-color:var(--primary)">
+          <span class="grow"><b>${fdate(p.date)} \u2014 ${esc(p.module || "S\xE9ance")}</b><span>${nbS(p.nb_seances)} s\xE9ance(s) \xD7 ${num(p.taux)} \xB7 ${esc(app2.siteName(p.site_id))}</span></span><b>${num(p.montant)}</b></label>`).join("")}</div>
+        <div class="form-grid">
+          <div class="field"><label>Total \xE0 payer</label><div class="kpi-value" id="pay-total" style="font-size:1.5rem">${fcfa(sum(unpaid, (p) => p.montant))}</div></div>
+          <div class="field"><label for="pay-d">Date du paiement *</label><input class="input" type="date" id="pay-d" name="date" required value="${iso()}" max="${iso()}"></div>
+          <div class="field"><label for="pay-m">Mode de paiement</label><select class="select" id="pay-m" name="mode">${Object.entries(MODES_PAIEMENT).map(([k2, v]) => `<option value="${k2}" ${(f?.mode_paiement || "especes") === k2 ? "selected" : ""}>${v.label}</option>`).join("")}</select></div>
+          <div class="field"><label for="pay-r">R\xE9f\xE9rence</label><input class="input" id="pay-r" name="ref" placeholder="N\xB0 transaction, ch\xE8que\u2026"></div>
+        </div>`,
+        onMount(fm) {
+          fm.querySelectorAll("[name=pt]").forEach((c) => c.onchange = () => {
+            const ids = [...fm.querySelectorAll("[name=pt]:checked")].map((x) => x.value);
+            fm.querySelector("#pay-total").textContent = fcfa(sum(unpaid.filter((p) => ids.includes(p.id)), (p) => p.montant));
+          });
+        },
+        async onSubmit(fm) {
+          const ids = [...fm.querySelectorAll("[name=pt]:checked")].map((x) => x.value);
+          const chosen = unpaid.filter((p) => ids.includes(p.id));
+          if (!chosen.length) throw new Error("S\xE9lectionnez au moins une s\xE9ance.");
+          const bySite = {};
+          chosen.forEach((p) => {
+            var _a;
+            return (bySite[_a = p.site_id] || (bySite[_a] = [])).push(p);
+          });
+          const allExp = await store.all("expenses", { force: true });
+          const created = [];
+          for (const [site_id, ps] of Object.entries(bySite)) {
+            const montant = sum(ps, (p) => p.montant);
+            const exp = await store.insert("expenses", {
+              piece_no: nextNumber([...allExp, ...created], "piece_no", "D"),
+              site_id,
+              categorie: "salaires",
+              libelle: `Honoraires formateur ${formateurName(f)} \u2014 ${nbS(sum(ps, (p) => p.nb_seances))} s\xE9ance(s) (${periode})`,
+              beneficiaire: formateurName(f),
+              montant,
+              mode: fm.mode.value,
+              date_depense: fm.date.value,
+              justificatif: fm.ref.value.trim() || "Pointage formateur",
+              saisi_par: me().nom_complet
+            }, `Paiement formateur ${formateurShort(f)} (${num(montant)} FCFA)`);
+            created.push(exp);
+            for (const p of ps) await store.update("pointages", p.id, { statut: "paye", expense_id: exp.id, date_paiement: fm.date.value });
+          }
+          toast(`Paiement enregistr\xE9 \u2014 ${fcfa(sum(chosen, (p) => p.montant))}`);
+          await load3();
+          draw();
+          if (await confirmDialog({ title: "Paiement enregistr\xE9", message: "Imprimer l'\xE9tat de paiement sign\xE9 par le formateur ?", confirmLabel: "Imprimer", cancelLabel: "Fermer", tone: "success", icon: "fa-check" }))
+            printEtat(fid, chosen.map((p) => ({ ...p, statut: "paye", date_paiement: fm.date.value })), true);
+        }
+      });
+    }
+    function printEtat(fid, list, recu = false) {
+      const f = D.FM[fid];
+      const rows = [...list].sort((a, b) => a.date.localeCompare(b.date));
+      const total = sum(rows, (p) => p.montant), paid = sum(rows.filter((p) => p.statut === "paye"), (p) => p.montant);
+      const periode = state.all ? "Toutes p\xE9riodes" : `${MONTHS[Number(state.month.slice(5)) - 1]} ${state.month.slice(0, 4)}`;
+      const body = `<table class="doc-table doc-id"><tr><th>Formateur</th><td><b>${esc(formateurName(f))}</b></td><th>P\xE9riode</th><td style="text-transform:capitalize">${esc(periode)}</td></tr>
+        <tr><th>T\xE9l\xE9phone</th><td>${esc(f?.telephone || "\u2014")}</td><th>Taux / s\xE9ance</th><td>${fcfa(tauxFor(f, settings))} (${Math.round((settings.duree_seance_min || 120) / 60)} h)</td></tr></table>
+      <table class="doc-grid"><thead><tr><th>Date</th><th>Cours</th><th>Fili\xE8re(s)</th><th>Horaire</th><th>S\xE9ances</th><th>Taux</th><th>Montant</th></tr></thead><tbody>
+        ${rows.map((p) => `<tr><td class="nowrap">${esc(DAYS[parseDate(p.date).getDay()].slice(0, 3))}. ${fdate(p.date, { day: "2-digit", month: "2-digit", year: "numeric" })}</td><td>${esc(p.module || "")}</td><td>${esc(filieresSigles(p.filiere_ids, F2))}</td><td class="nowrap">${p.heure_debut ? `${hhmm(p.heure_debut)}-${hhmm(p.heure_fin)}` : ""}</td><td class="c">${nbS(p.nb_seances)}</td><td class="r">${num(p.taux)}</td><td class="r">${num(p.montant)}</td></tr>`).join("")}
+        <tr class="doc-grp"><td colspan="4">TOTAL</td><td class="c">${nbS(sum(rows, (p) => p.nb_seances))}</td><td></td><td class="r">${num(total)}</td></tr></tbody></table>
+      <table class="doc-table doc-total"><tr><th>Montant total</th><td><b>${fcfa(total)}</b></td><th>Pay\xE9</th><td>${fcfa(paid)}</td><th>Reste</th><td>${fcfa(total - paid)}</td></tr></table>
+      <p>Arr\xEAt\xE9 le pr\xE9sent \xE9tat \xE0 la somme de <b>${esc(numberToFrench(recu ? paid : total))} francs CFA</b>.</p>
+      <div class="doc-signs"><div><b>Le formateur</b><div class="doc-stamp">${recu ? "Pour acquit" : "Signature"}</div></div><div><b>Le chef de centre</b><div class="doc-stamp">Signature et cachet</div></div></div>`;
+      printHTML(officialPage({ settings, sites, title: recu ? "\xC9TAT DE PAIEMENT \u2014 HONORAIRES FORMATEUR" : "\xC9TAT DE POINTAGE DU FORMATEUR", body }), { title: `\xC9tat \u2014 ${formateurName(f)}` });
+    }
+    draw();
+  }
+  function kpi3(label, value, icon, tone, foot) {
+    return `<div class="card kpi"><div class="kpi-top"><span class="kpi-label">${esc(label)}</span><span class="kpi-icon tone-${tone}"><i class="fa-solid ${icon}"></i></span></div><div class="kpi-value" style="font-size:1.45rem">${value}</div><div class="kpi-foot">${esc(foot)}</div></div>`;
+  }
+  var init_pointage = __esm({
+    "public/js/pages/pointage.js"() {
+      init_store();
+      init_auth();
+      init_utils();
+      init_ui();
+      init_docs();
+      init_domain();
+      init_catalog();
+      init_teaching();
+      init_teaching();
+    }
+  });
+
   // public/js/pages/evaluations.js
   var evaluations_exports = {};
   __export(evaluations_exports, {
-    render: () => render6
+    render: () => render10
   });
-  async function render6({ el, app: app2, query }) {
+  async function render10({ el, app: app2, query }) {
     const state = { type: "", filiere: "", session: "", statut: "", q: "" };
     const [sites, filieres, sessions] = await store.many("sites", "filieres", "sessions");
     const F2 = byId(filieres), SES = byId(sessions);
@@ -3815,9 +4694,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/decaissements.js
   var decaissements_exports = {};
   __export(decaissements_exports, {
-    render: () => render7
+    render: () => render11
   });
-  async function render7({ el, app: app2, query }) {
+  async function render11({ el, app: app2, query }) {
     const d = /* @__PURE__ */ new Date();
     const state = { q: "", cat: "", page: 1, range: [iso(new Date(d.getFullYear(), d.getMonth(), 1)), iso(d)] };
     let sites = await store.all("sites");
@@ -4015,9 +4894,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/solde.js
   var solde_exports = {};
   __export(solde_exports, {
-    render: () => render8
+    render: () => render12
   });
-  async function render8({ el, app: app2 }) {
+  async function render12({ el, app: app2 }) {
     const [sites, paymentsAll, expensesAll] = await store.many("sites", "payments", "expenses");
     const payments = app2.bySite(paymentsAll), expenses = app2.bySite(expensesAll);
     const years = [.../* @__PURE__ */ new Set([...payments.map((p) => p.date_paiement.slice(0, 4)), ...expenses.map((e) => e.date_depense.slice(0, 4)), String((/* @__PURE__ */ new Date()).getFullYear())])].sort().reverse();
@@ -4098,9 +4977,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   var utilisateurs_exports = {};
   __export(utilisateurs_exports, {
     changeOwnPassword: () => changeOwnPassword,
-    render: () => render9
+    render: () => render13
   });
-  async function render9({ el, app: app2 }) {
+  async function render13({ el, app: app2 }) {
     const state = { q: "", role: "" };
     const sites = await store.all("sites");
     const siteName = (id) => sites.find((s) => s.id === id)?.nom || "\u2014";
@@ -4307,9 +5186,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/diplomes.js
   var diplomes_exports = {};
   __export(diplomes_exports, {
-    render: () => render10
+    render: () => render14
   });
-  async function render10({ el, app: app2 }) {
+  async function render14({ el, app: app2 }) {
     let tab = "eligibles", q = "";
     let D;
     const load3 = async () => {
@@ -4469,9 +5348,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/parametres.js
   var parametres_exports = {};
   __export(parametres_exports, {
-    render: () => render11
+    render: () => render15
   });
-  async function render11({ el, app: app2, query }) {
+  async function render15({ el, app: app2, query }) {
     const tabs = [
       ["institut", "fa-building-columns", "Institut", isSuper() || can("parametres", "r")],
       ["sites", "fa-location-dot", "Sites", isSuper() || isAdmin() || can("parametres", "r")],
@@ -4505,6 +5384,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         <div class="field"><label>Email de contact</label><input class="input" type="email" name="email" value="${esc(s.email || "")}"></div>
         <div class="field full"><label>T\xE9l\xE9phones</label><input class="input" name="telephones" value="${esc(s.telephones || "")}"></div>
         <div class="field full"><label>Slogan</label><input class="input" name="slogan" value="${esc(s.slogan || "")}"></div>
+        <div class="field"><label>Tarif d'une s\xE9ance de cours \u2014 pointage formateur (FCFA)</label><input class="input" type="number" min="0" step="500" name="taux_seance" value="${s.taux_seance ?? 5e3}"><span class="hint">Appliqu\xE9 aux formateurs sans taux personnalis\xE9</span></div>
+        <div class="field"><label>Dur\xE9e d'une s\xE9ance (minutes)</label><input class="input" type="number" min="15" step="15" name="duree_seance_min" value="${s.duree_seance_min ?? 120}"><span class="hint">120 min = 2 h = 1 s\xE9ance</span></div>
         <div class="field full"><label>Minist\xE8re de tutelle (en-t\xEAte des documents)</label><input class="input" name="ministere" value="${esc(s.ministere || "")}"></div>
         <div class="field"><label>Page Facebook</label><input class="input" name="facebook" value="${esc(s.facebook || "")}"></div>
         <div class="field full"><label>Notes \xAB N.B \xBB des emplois du temps (une par ligne)</label><textarea class="textarea" name="note_emploi_temps">${esc(s.note_emploi_temps || "")}</textarea></div>
@@ -4666,14 +5547,12 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     }
     async function donnees() {
       box.innerHTML = `<div class="stack" style="max-width:48rem">
-      <div class="list-item"><span class="kpi-icon tone-${store.mode === "demo" ? "warning" : "success"}"><i class="fa-solid fa-database"></i></span><span class="grow"><b>${store.mode === "demo" ? "Mode d\xE9monstration" : "Base Supabase connect\xE9e"}</b><span>${store.mode === "demo" ? "Les donn\xE9es sont enregistr\xE9es uniquement dans ce navigateur." : esc(ENV.SUPABASE_URL)}</span></span></div>
+      <div class="list-item"><span class="kpi-icon tone-success"><i class="fa-solid fa-database"></i></span><span class="grow"><b>Base Supabase connect\xE9e</b><span>${esc(ENV.SUPABASE_URL || "")}</span></span></div>
       <div class="list-item"><span class="kpi-icon tone-primary"><i class="fa-solid fa-download"></i></span><span class="grow"><b>Sauvegarde compl\xE8te (JSON)</b><span>Exporte toutes les tables visibles</span></span><button class="btn btn-sm btn-primary" id="backup">T\xE9l\xE9charger</button></div>
-      ${store.mode === "demo" ? `<div class="list-item"><span class="kpi-icon tone-danger"><i class="fa-solid fa-rotate-left"></i></span><span class="grow"><b>R\xE9initialiser les donn\xE9es de d\xE9monstration</b><span>Efface toutes les modifications locales</span></span><button class="btn btn-sm btn-danger" id="reset">R\xE9initialiser</button></div>` : ""}
-      ${ENV.SUPABASE_URL ? `<div class="list-item"><span class="kpi-icon tone-info"><i class="fa-solid fa-flask"></i></span><span class="grow"><b>${localStorage.getItem("ctech.forceDemo") === "1" ? "Revenir \xE0 Supabase" : "Basculer en mode d\xE9mo sur cet appareil"}</b><span>Utile pour former le personnel sans toucher aux vraies donn\xE9es</span></span><button class="btn btn-sm btn-ghost" id="toggle-demo">Basculer</button></div>` : ""}
     </div>`;
       box.querySelector("#backup").onclick = async () => {
         const out = {};
-        for (const t of ["settings", "sites", "secteurs", "filieres", "sessions", "students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas"]) out[t] = await store.all(t, { force: true });
+        for (const t of ["settings", "sites", "secteurs", "filieres", "sessions", "students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "jours_feries", "formateurs", "cours", "emargements", "pointages"]) out[t] = await store.all(t, { force: true });
         out.profiles = (await store.all("profiles")).map(({ password, ...p }) => p);
         const a = document.createElement("a");
         a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" }));
@@ -4681,17 +5560,6 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         a.click();
         toast("Sauvegarde t\xE9l\xE9charg\xE9e");
       };
-      box.querySelector("#reset")?.addEventListener("click", async () => {
-        if (await confirmDialog({ title: "R\xE9initialiser la d\xE9mo ?", message: "Toutes les donn\xE9es locales seront remplac\xE9es par le jeu de d\xE9monstration. Vous serez d\xE9connect\xE9.", confirmLabel: "R\xE9initialiser" })) {
-          store.resetDemo();
-          location.hash = "#/connexion";
-          location.reload();
-        }
-      });
-      box.querySelector("#toggle-demo")?.addEventListener("click", () => {
-        localStorage.getItem("ctech.forceDemo") === "1" ? localStorage.removeItem("ctech.forceDemo") : localStorage.setItem("ctech.forceDemo", "1");
-        location.reload();
-      });
     }
     async function apropos() {
       box.innerHTML = `<div class="grid grid-2">
@@ -4748,9 +5616,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/tv.js
   var tv_exports = {};
   __export(tv_exports, {
-    render: () => render12
+    render: () => render16
   });
-  async function render12({ el, app: app2 }) {
+  async function render16({ el, app: app2 }) {
     const [settings, sites, filieres, secteurs, studentsAll, evaluationsAll, diplomasAll] = await Promise.all([
       store.settings(),
       ...["sites", "filieres", "secteurs", "students", "evaluations", "diplomas"].map((t) => store.all(t))
@@ -4836,9 +5704,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/profil.js
   var profil_exports = {};
   __export(profil_exports, {
-    render: () => render13
+    render: () => render17
   });
-  async function render13({ el, app: app2, query }) {
+  async function render17({ el, app: app2, query }) {
     let tab = ["infos", "apparence", "securite"].includes(query.tab) ? query.tab : "infos";
     const u = () => store.user;
     let draft = { photo: u().photo || null, avatar: u().avatar || (u().photo ? "photo" : null) };
@@ -5108,11 +5976,10 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/login.js
   var login_exports = {};
   __export(login_exports, {
-    render: () => render14
+    render: () => render18
   });
-  async function render14({ el }) {
+  async function render18({ el }) {
     document.title = "Connexion \xB7 C-Tech MyAdmin";
-    const demo = store.mode === "demo";
     el.innerHTML = `
   <div class="auth">
     <section class="auth-visual" aria-hidden="true">
@@ -5140,10 +6007,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
             <button type="button" class="icon-btn sm" id="toggle-pw" style="position:absolute;right:.4rem;top:50%;transform:translateY(-50%);border:0" aria-label="Afficher le mot de passe"><i class="fa-regular fa-eye"></i></button></div></div>
           <button class="btn btn-primary btn-lg btn-block" type="submit"><i class="fa-solid fa-right-to-bracket"></i> Se connecter</button>
         </form>
-        ${demo ? `
-        <div class="divider">Comptes de d\xE9monstration \xB7 mot de passe <b>demo1234</b></div>
-        <div class="demo-accounts">${DEMO.map((d) => `<button type="button" data-email="${d.email}"><b>${esc(d.label)}</b><span>${esc(d.sub)}</span></button>`).join("")}</div>
-        <p class="tiny muted mt-2"><i class="fa-solid fa-circle-info"></i> Mode d\xE9mo : les donn\xE9es sont stock\xE9es dans ce navigateur. ${localStorage.getItem("ctech.forceDemo") === "1" ? '<button type="button" class="btn btn-sm btn-soft" id="back-prod">Revenir \xE0 la base Supabase</button>' : "Renseignez vos cl\xE9s Supabase pour passer en production."}</p>` : `<p class="tiny muted mt-2"><i class="fa-solid fa-lock"></i> Mot de passe oubli\xE9 ? Contactez votre administrateur de site.</p>`}
+        <p class="tiny muted mt-2"><i class="fa-solid fa-lock"></i> Mot de passe oubli\xE9 ? Contactez votre administrateur de site.</p>
         <p class="tiny muted mt-3 text-center">\xA9 ${(/* @__PURE__ */ new Date()).getFullYear()} C-Tech MyAdmin \xB7 Institut Congo Technologie \xB7 Brazzaville \xB7 Pointe-Noire</p>
       </div>
     </section>
@@ -5155,21 +6019,12 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       i = (i + 1) % imgs.length;
       imgs[i].classList.add("on");
     }, 5e3);
-    el.querySelector("#back-prod")?.addEventListener("click", () => {
-      localStorage.removeItem("ctech.forceDemo");
-      location.reload();
-    });
     const form = el.querySelector("#login");
     el.querySelector("#toggle-pw").onclick = (e) => {
       const pw = form.password;
       pw.type = pw.type === "password" ? "text" : "password";
       e.currentTarget.innerHTML = `<i class="fa-regular ${pw.type === "password" ? "fa-eye" : "fa-eye-slash"}"></i>`;
     };
-    el.querySelectorAll("[data-email]").forEach((b) => b.onclick = () => {
-      form.email.value = b.dataset.email;
-      form.password.value = "demo1234";
-      form.requestSubmit();
-    });
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!form.reportValidity()) return;
@@ -5193,19 +6048,13 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     });
     return () => clearInterval(timer);
   }
-  var PHOTOS2, DEMO;
+  var PHOTOS2;
   var init_login = __esm({
     "public/js/pages/login.js"() {
       init_store();
       init_ui();
       init_utils();
       PHOTOS2 = [1, 2, 3, 4, 5].map((i) => `assets/img/ceremonie-${i}.jpg`);
-      DEMO = [
-        { email: "dg@ctech.cg", label: "Super Admin", sub: "Directeur G\xE9n\xE9ral" },
-        { email: "chef.och@ctech.cg", label: "Administrateur", sub: "Chef de centre OCH" },
-        { email: "chef.pnr1@ctech.cg", label: "Administrateur", sub: "Superviseur PNR 1" },
-        { email: "secretariat.och@ctech.cg", label: "Standard", sub: "Secr\xE9taire OCH" }
-      ];
     }
   });
 
@@ -5316,7 +6165,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       <div class="sidebar-foot">
         <div class="sidebar-card"><b><i class="fa-solid fa-tv"></i> Mode affichage</b><p>Diffusez les chiffres cl\xE9s et les photos sur la Smart TV de l'accueil.</p>
           <a class="btn btn-sm" style="background:#fff;color:var(--primary)" href="#/tv">Lancer</a></div>
-        ${store.mode === "demo" ? '<span class="badge tone-warning" title="Donn\xE9es stock\xE9es dans ce navigateur">Mode d\xE9mo</span>' : '<span class="badge tone-success">Connect\xE9 \xE0 Supabase</span>'}
+        ${store.mode === "dev" ? '<span class="badge tone-warning">D\xE9veloppement local</span>' : ""}
       </div>
     </aside>
     <div class="scrim" data-action="close-drawer"></div>
@@ -5529,6 +6378,10 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         inscriptions: () => Promise.resolve().then(() => (init_inscriptions(), inscriptions_exports)),
         filieres: () => Promise.resolve().then(() => (init_filieres(), filieres_exports)),
         emploi_temps: () => Promise.resolve().then(() => (init_planning(), planning_exports)),
+        cours: () => Promise.resolve().then(() => (init_cours(), cours_exports)),
+        formateurs: () => Promise.resolve().then(() => (init_formateurs(), formateurs_exports)),
+        emargement: () => Promise.resolve().then(() => (init_emargement(), emargement_exports)),
+        pointage: () => Promise.resolve().then(() => (init_pointage(), pointage_exports)),
         evaluations: () => Promise.resolve().then(() => (init_evaluations(), evaluations_exports)),
         encaissements: () => Promise.resolve().then(() => (init_encaissements(), encaissements_exports)),
         decaissements: () => Promise.resolve().then(() => (init_decaissements(), decaissements_exports)),
@@ -5546,7 +6399,11 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         { route: "inscriptions", path: "#/inscription", icon: "fa-user-plus", label: "Inscription", perm: "inscriptions" },
         { section: "Scolarit\xE9" },
         { route: "filieres", path: "#/scolarite/filieres", icon: "fa-layer-group", label: "Secteurs & fili\xE8res", perm: "filieres" },
+        { route: "cours", path: "#/scolarite/cours", icon: "fa-book-open", label: "Cours", perm: "cours" },
+        { route: "formateurs", path: "#/scolarite/formateurs", icon: "fa-chalkboard-user", label: "Formateurs", perm: "formateurs" },
         { route: "emploi_temps", path: "#/scolarite/emploi-du-temps", icon: "fa-calendar-week", label: "Emploi du temps", perm: "emploi_temps" },
+        { route: "emargement", path: "#/scolarite/suivi-des-cours", icon: "fa-book-bookmark", label: "Suivi des cours", perm: "emargement" },
+        { route: "pointage", path: "#/scolarite/pointage", icon: "fa-user-clock", label: "Pointage formateurs", perm: "pointage" },
         { route: "evaluations", path: "#/scolarite/evaluations", icon: "fa-file-pen", label: "Devoirs, examens & expos\xE9s", perm: "evaluations" },
         { section: "Finances" },
         { route: "encaissements", path: "#/finances/encaissements", icon: "fa-arrow-down-to-line fa-circle-arrow-down", label: "Encaissements", perm: "encaissements" },
@@ -5562,6 +6419,10 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         ["#/inscription", "inscriptions"],
         ["#/scolarite/filieres", "filieres"],
         ["#/scolarite/emploi-du-temps", "emploi_temps"],
+        ["#/scolarite/cours", "cours"],
+        ["#/scolarite/formateurs", "formateurs"],
+        ["#/scolarite/suivi-des-cours", "emargement"],
+        ["#/scolarite/pointage", "pointage"],
         ["#/scolarite/evaluations", "evaluations"],
         ["#/finances/encaissements", "encaissements"],
         ["#/finances/decaissements", "decaissements"],
@@ -5635,7 +6496,6 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         <h2 style="margin-bottom:.5rem">Connexion impossible</h2><p class="muted">${esc(e.message)}</p>
         <div class="flex mt-3" style="justify-content:center;flex-wrap:wrap">
           <button class="btn btn-primary" onclick="location.reload()"><i class="fa-solid fa-rotate"></i> R\xE9essayer</button>
-          <button class="btn btn-ghost" onclick="localStorage.setItem('ctech.forceDemo','1');location.reload()">Ouvrir le mode d\xE9mo</button>
         </div></div></div>`;
           return;
         }

@@ -1,80 +1,12 @@
-// Couche d'accès aux données : Supabase (production) ou localStorage (démo / hors-ligne)
+// Couche d'accès aux données : Supabase
 import { ENV } from '../config.js';
-import { buildSeed } from './seed.js';
-import { uid } from '../utils.js';
 import { setCurrentUser, siteScope } from '../auth.js';
 
-export const TABLES = ['settings', 'sites', 'secteurs', 'filieres', 'sessions', 'profiles', 'students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity', 'jours_feries'];
+export const TABLES = ['settings', 'sites', 'secteurs', 'filieres', 'sessions', 'profiles', 'students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity', 'jours_feries', 'formateurs', 'cours', 'emargements', 'pointages'];
 // Tables cloisonnées par site
-const SCOPED = new Set(['students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity']);
-
-const LS_DB = 'ctech.db.v4';
-const LS_SESSION = 'ctech.session.v1';
+const SCOPED = new Set(['students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity', 'emargements', 'pointages']);
 const listeners = new Set();
 const cache = new Map();
-
-/* ------------------------- Backend local ------------------------- */
-class LocalBackend {
-  constructor() {
-    this.mode = 'demo';
-    try { this.db = JSON.parse(localStorage.getItem(LS_DB)); } catch { this.db = null; }
-    if (!this.db || !this.db.sites) { this.db = buildSeed(); this.persist(); }
-    for (const t of TABLES) this.db[t] ||= [];
-  }
-  persist() {
-    try { localStorage.setItem(LS_DB, JSON.stringify(this.db)); }
-    catch (e) { console.warn('Stockage local plein', e); throw new Error('Stockage local saturé : supprimez des photos ou connectez Supabase.'); }
-  }
-  reset() { this.db = buildSeed(); this.persist(); }
-  async session() {
-    const id = localStorage.getItem(LS_SESSION);
-    return id ? this.db.profiles.find(p => p.id === id && p.actif !== false) || null : null;
-  }
-  async signIn(email, password) {
-    const p = this.db.profiles.find(x => x.email.toLowerCase() === String(email).trim().toLowerCase());
-    if (!p || p.password !== password) throw new Error('Email ou mot de passe incorrect.');
-    if (p.actif === false) throw new Error('Ce compte est désactivé. Contactez votre administrateur.');
-    localStorage.setItem(LS_SESSION, p.id);
-    return p;
-  }
-  async signOut() { localStorage.removeItem(LS_SESSION); }
-  async list(table) { return structuredClone(this.db[table] || []); }
-  async insert(table, row) {
-    const r = { id: row.id || uid(), created_at: new Date().toISOString(), ...row };
-    this.db[table].push(r); this.persist(); return structuredClone(r);
-  }
-  async insertMany(table, rows) {
-    const out = rows.map(row => ({ id: row.id || uid(), created_at: new Date().toISOString(), ...row }));
-    this.db[table].push(...out); this.persist(); return structuredClone(out);
-  }
-  async update(table, id, patch) {
-    const r = this.db[table].find(x => x.id === id);
-    if (!r) throw new Error('Enregistrement introuvable');
-    Object.assign(r, patch, { updated_at: new Date().toISOString() }); this.persist(); return structuredClone(r);
-  }
-  async remove(table, id) {
-    this.db[table] = this.db[table].filter(x => x.id !== id); this.persist();
-  }
-  async removeWhere(table, field, value) {
-    this.db[table] = this.db[table].filter(x => x[field] !== value); this.persist();
-  }
-  async createUser({ password, ...profile }) {
-    if (this.db.profiles.some(p => p.email.toLowerCase() === profile.email.toLowerCase())) throw new Error('Un compte existe déjà avec cet email.');
-    return this.insert('profiles', { ...profile, password });
-  }
-  async setPassword(id, password) { return this.update('profiles', id, { password }); }
-  async deleteUser(id) { return this.remove('profiles', id); }
-  async updateOwnPassword(id, password) { return this.update('profiles', id, { password }); }
-  async usernameAvailable(id, username) {
-    return !this.db.profiles.some(p => p.id !== id && (p.username || '').toLowerCase() === username.toLowerCase());
-  }
-  async updateOwnEmail(id, email) {
-    if (this.db.profiles.some(p => p.id !== id && p.email.toLowerCase() === email.toLowerCase())) throw new Error('Cet email est déjà utilisé par un autre compte.');
-    await this.update('profiles', id, { email });
-    return { pending: false };
-  }
-  async uploadPhoto(_path, dataUrl) { return dataUrl; }
-}
 
 /* ------------------------- Backend Supabase ------------------------- */
 class SupabaseBackend {
@@ -171,7 +103,11 @@ export const store = {
   get mode() { return backend?.mode; },
 
   async init() {
-    if (ENV.SUPABASE_URL && ENV.SUPABASE_ANON_KEY && localStorage.getItem('ctech.forceDemo') !== '1') {
+    if (ENV.DEV_LOCAL) {
+      // Base locale réservée aux tests de développement (jamais activée en production)
+      const { DevBackend } = await import('./dev-backend.js');
+      backend = new DevBackend(TABLES);
+    } else if (ENV.SUPABASE_URL && ENV.SUPABASE_ANON_KEY) {
       try {
         const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/+esm');
         const client = createClient(ENV.SUPABASE_URL, ENV.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
@@ -184,7 +120,7 @@ export const store = {
         throw err;
       }
     } else {
-      backend = new LocalBackend();
+      throw new Error('Configuration Supabase manquante (js/env.js).');
     }
     try { this.user = await backend.session(); }
     catch (e) { console.error(e); this.user = null; }
@@ -210,6 +146,7 @@ export const store = {
     const scope = siteScope(this.user);
     if (scope && SCOPED.has(table)) rows = rows.filter(r => r.site_id === scope);
     if (scope && table === 'profiles') rows = rows.filter(r => r.site_id === scope || r.id === this.user.id);
+    if (scope && table === 'formateurs') rows = rows.filter(r => (r.site_ids || []).includes(scope));
     return rows;
   },
   async many(...tables) { return Promise.all(tables.map(t => this.all(t))); },
@@ -260,8 +197,6 @@ export const store = {
     cache.delete('activity');
   },
 
-  resetDemo() { if (backend instanceof LocalBackend) { backend.reset(); cache.clear(); localStorage.removeItem(LS_SESSION); } },
-  exportDemo() { return backend instanceof LocalBackend ? backend.db : null; },
   invalidate(table) { table ? cache.delete(table) : cache.clear(); },
   on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 };

@@ -15,17 +15,23 @@ extensible à d'autres sites et d'autres villes.
 | Menu | Contenu |
 |---|---|
 | **Tableau de bord** | Indicateurs (aujourd'hui / semaine / mois / année), encaissements vs décaissements sur 12 mois, étudiants par secteur, situation des paiements, effectifs par site, retards, prochaines évaluations |
-| **Inscription** | Liste filtrable (secteur, filière, session, état de paiement, statut), sélection multiple, export CSV, formulaire d'inscription avec photo, encaissement immédiat des frais, matricule automatique `CT-<SITE>-<AA>-0001`, dossier étudiant (échéancier mensuel, paiements, notes), carte d'étudiant et attestation d'inscription imprimables, relance WhatsApp |
+| **Inscription** | Liste filtrable (secteur, filière, session, état de paiement, statut), sélection multiple, export CSV, formulaire d'inscription avec photo, encaissement immédiat des frais, matricule automatique `CT-<SITE>-<AA>-0001`, dossier étudiant (échéancier mensuel, paiements, notes), documents imprimables (carte d'étudiant recto-verso, fiche d'inscription, attestation d'inscription, certificat de scolarité, relevé de notes, situation financière), liste de classe et feuille de présence, relance WhatsApp |
 | **Scolarité** | Secteurs & filières (tarifs, durées 6/10 mois, CQP/DQP), emploi du temps au format C-Tech (par groupe de filières, mois par mois, semaine par semaine du lundi au samedi, cours datés répétables, copie de semaine, jours fériés, impression officielle A4 avec en-tête et adresses des sites), calendrier de formation de la session (phases, congés, évaluations, exposé), devoirs, examens de mi-parcours et de fin de session, exposés, saisie des notes, relevés de notes avec classement |
 | **Finances** | Encaissements (inscription, mensualités, examens, diplômes, autres ; espèces, MTN MoMo, Airtel Money, virement, chèque ; reçu imprimable en double exemplaire avec montant en lettres), impayés et relances, décaissements par catégorie (bon de décaissement), solde et trésorerie (mensuel, cumulé, comparatif par site) |
 | **Utilisateurs** | Comptes, rôles, site d'affectation, matrice d'autorisations par module (voir / créer / modifier / supprimer) |
 | **Diplômes** | Étudiants en fin de formation (moyenne, scolarité soldée), édition des CQP/DQP avec numérotation `CTECH/AAAA/0001`, impression du parchemin, suivi de remise |
 | **Paramètres** | Institut, sites (ouverture de nouveaux sites/villes), sessions, apparence (clair/sombre), sauvegarde JSON |
+| **Cours** | Catalogue des modules ; un cours peut être suivi par une ou plusieurs filières (cours commun) ; volume prévu, heures programmées et réalisées |
+| **Formateurs** | Fiches (sites d'intervention, taux personnalisé de la séance, mode de paiement), salaire cumulé et reste à payer |
+| **Suivi des cours** | Cahier d'émargement : heure de début et de fin, filière(s), chapitre, points abordés, observation, présents ; émargement en un clic depuis l'emploi du temps ; pointage automatique du formateur ; cahier mensuel, fiche de séance et feuille de présence imprimables |
+| **Pointage formateurs** | 1 séance = 2 h = 5 000 FCFA (tarif et durée modifiables dans Paramètres, taux modifiable par formateur et par séance) ; pointage depuis l'emploi du temps ; salaire par formateur ; paiement → décaissement automatique (« Salaires & honoraires ») ; état de pointage / de paiement imprimable |
 | **Profil** | Prénom, nom, nom d'utilisateur (@unique), adresse, email (avec confirmation), téléphone, photo de profil (import ou appareil photo) ou avatar illustré (16 au choix), mot de passe |
 | **Déconnexion** | |
 | *Mode Smart TV* | `#/tv` : diaporama des cérémonies, chiffres clés, prochaines évaluations, bandeau d'annonce — pour l'écran de l'accueil |
 
 Le menu latéral est déplié par défaut ; le bouton ☰ le réduit à ses icônes (PC, tablette) ou ouvre le tiroir (téléphone). Le choix est mémorisé.
+
+Tous les documents s'ouvrent dans un **aperçu avant impression** (cadre isolé) : impression ou enregistrement en PDF depuis PC, tablette ou téléphone.
 
 ## Rôles
 
@@ -49,19 +55,8 @@ Le cloisonnement est appliqué deux fois : dans l'interface (`public/js/auth.js`
 
 La configuration Supabase est dans `public/js/env.js` (déjà renseignée pour le projet `puraqxkrlqfgpugcmckc`).
 
-### Mode démo
-Videz les deux valeurs de `public/js/env.js` (ou cliquez « Ouvrir le mode démo » si le serveur est injoignable, ou *Paramètres > Données*) : un jeu de données réaliste (5 sites, 19 filières, environ 390 étudiants, paiements, notes, dépenses) est généré dans le navigateur. Comptes de démo (mot de passe **demo1234**) :
-
-| Email | Rôle |
-|---|---|
-| dg@ctech.cg | Super Administrateur |
-| chef.och@ctech.cg | Administrateur — Site OCH (Brazzaville) |
-| chef.potopoto@ctech.cg | Administrateur — Site Poto-Poto |
-| chef.pnr1@ctech.cg | Administrateur — Pointe-Noire 1 |
-| secretariat.och@ctech.cg | Standard — Secrétaire OCH |
-| caisse.pnr1@ctech.cg | Standard — Caissier PNR 1 |
-
-> Le service worker exige HTTP(S) : n'ouvrez pas `index.html` directement depuis le disque.
+### Développement local (tests uniquement)
+Pour tester sans Supabase, servez `public/` en HTTP et définissez dans `js/env.js` : `window.CTECH_ENV = { DEV_LOCAL: true, DEV_EMAIL: 'dev@local', DEV_PASSWORD: '…' }`. La base locale ne contient que le référentiel de l'institut (aucune donnée fictive). **Ne jamais déployer cette configuration.**
 
 ## 2. Mise en production avec Supabase
 
@@ -118,7 +113,7 @@ ctech-app/
 │       ├── env.js              ← configuration Supabase
 │       ├── domain.js           ← règles métier (tarifs, soldes, moyennes)
 │       ├── ui.js, charts.js, daterange.js, utils.js
-│       ├── data/               ← store (Supabase | local), catalogue, données de démo
+│       ├── data/               ← store Supabase, catalogue de référence, base de développement
 │       └── pages/              ← un module par écran
 ├── supabase/
 │   ├── schema.sql              ← tables, RLS, triggers, stockage, temps réel

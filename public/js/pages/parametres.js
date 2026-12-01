@@ -40,6 +40,8 @@ export async function render({ el, app, query }) {
         <div class="field"><label>Email de contact</label><input class="input" type="email" name="email" value="${esc(s.email || '')}"></div>
         <div class="field full"><label>Téléphones</label><input class="input" name="telephones" value="${esc(s.telephones || '')}"></div>
         <div class="field full"><label>Slogan</label><input class="input" name="slogan" value="${esc(s.slogan || '')}"></div>
+        <div class="field"><label>Tarif d'une séance de cours — pointage formateur (FCFA)</label><input class="input" type="number" min="0" step="500" name="taux_seance" value="${s.taux_seance ?? 5000}"><span class="hint">Appliqué aux formateurs sans taux personnalisé</span></div>
+        <div class="field"><label>Durée d'une séance (minutes)</label><input class="input" type="number" min="15" step="15" name="duree_seance_min" value="${s.duree_seance_min ?? 120}"><span class="hint">120 min = 2 h = 1 séance</span></div>
         <div class="field full"><label>Ministère de tutelle (en-tête des documents)</label><input class="input" name="ministere" value="${esc(s.ministere || '')}"></div>
         <div class="field"><label>Page Facebook</label><input class="input" name="facebook" value="${esc(s.facebook || '')}"></div>
         <div class="field full"><label>Notes « N.B » des emplois du temps (une par ligne)</label><textarea class="textarea" name="note_emploi_temps">${esc(s.note_emploi_temps || '')}</textarea></div>
@@ -174,22 +176,16 @@ export async function render({ el, app, query }) {
 
   async function donnees() {
     box.innerHTML = `<div class="stack" style="max-width:48rem">
-      <div class="list-item"><span class="kpi-icon tone-${store.mode === 'demo' ? 'warning' : 'success'}"><i class="fa-solid fa-database"></i></span><span class="grow"><b>${store.mode === 'demo' ? 'Mode démonstration' : 'Base Supabase connectée'}</b><span>${store.mode === 'demo' ? 'Les données sont enregistrées uniquement dans ce navigateur.' : esc(ENV.SUPABASE_URL)}</span></span></div>
+      <div class="list-item"><span class="kpi-icon tone-success"><i class="fa-solid fa-database"></i></span><span class="grow"><b>Base Supabase connectée</b><span>${esc(ENV.SUPABASE_URL || '')}</span></span></div>
       <div class="list-item"><span class="kpi-icon tone-primary"><i class="fa-solid fa-download"></i></span><span class="grow"><b>Sauvegarde complète (JSON)</b><span>Exporte toutes les tables visibles</span></span><button class="btn btn-sm btn-primary" id="backup">Télécharger</button></div>
-      ${store.mode === 'demo' ? `<div class="list-item"><span class="kpi-icon tone-danger"><i class="fa-solid fa-rotate-left"></i></span><span class="grow"><b>Réinitialiser les données de démonstration</b><span>Efface toutes les modifications locales</span></span><button class="btn btn-sm btn-danger" id="reset">Réinitialiser</button></div>` : ''}
-      ${ENV.SUPABASE_URL ? `<div class="list-item"><span class="kpi-icon tone-info"><i class="fa-solid fa-flask"></i></span><span class="grow"><b>${localStorage.getItem('ctech.forceDemo') === '1' ? 'Revenir à Supabase' : 'Basculer en mode démo sur cet appareil'}</b><span>Utile pour former le personnel sans toucher aux vraies données</span></span><button class="btn btn-sm btn-ghost" id="toggle-demo">Basculer</button></div>` : ''}
     </div>`;
     box.querySelector('#backup').onclick = async () => {
       const out = {};
-      for (const t of ['settings', 'sites', 'secteurs', 'filieres', 'sessions', 'students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas']) out[t] = await store.all(t, { force: true });
+      for (const t of ['settings', 'sites', 'secteurs', 'filieres', 'sessions', 'students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'jours_feries', 'formateurs', 'cours', 'emargements', 'pointages']) out[t] = await store.all(t, { force: true });
       out.profiles = (await store.all('profiles')).map(({ password, ...p }) => p);
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' })); a.download = `ctech-sauvegarde-${iso()}.json`; a.click();
       toast('Sauvegarde téléchargée');
     };
-    box.querySelector('#reset')?.addEventListener('click', async () => {
-      if (await confirmDialog({ title: 'Réinitialiser la démo ?', message: 'Toutes les données locales seront remplacées par le jeu de démonstration. Vous serez déconnecté.', confirmLabel: 'Réinitialiser' })) { store.resetDemo(); location.hash = '#/connexion'; location.reload(); }
-    });
-    box.querySelector('#toggle-demo')?.addEventListener('click', () => { localStorage.getItem('ctech.forceDemo') === '1' ? localStorage.removeItem('ctech.forceDemo') : localStorage.setItem('ctech.forceDemo', '1'); location.reload(); });
   }
 
   async function apropos() {

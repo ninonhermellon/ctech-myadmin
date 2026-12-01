@@ -15,7 +15,11 @@ export const MODULES = [
   { key: 'dashboard', label: 'Tableau de bord', group: 'Général', actions: 'r' },
   { key: 'inscriptions', label: 'Inscriptions & étudiants', group: 'Inscription', actions: 'rcud' },
   { key: 'filieres', label: 'Secteurs & filières', group: 'Scolarité', actions: 'rcud' },
+  { key: 'cours', label: 'Cours (catalogue des modules)', group: 'Scolarité', actions: 'rcud' },
+  { key: 'formateurs', label: 'Formateurs', group: 'Scolarité', actions: 'rcud' },
   { key: 'emploi_temps', label: 'Emploi du temps', group: 'Scolarité', actions: 'rcud' },
+  { key: 'emargement', label: 'Suivi des cours (cahier d\'émargement)', group: 'Scolarité', actions: 'rcud' },
+  { key: 'pointage', label: 'Pointage des formateurs', group: 'Scolarité · Finances', actions: 'rcud' },
   { key: 'evaluations', label: 'Devoirs, examens & exposés', group: 'Scolarité', actions: 'rcud' },
   { key: 'encaissements', label: 'Encaissements', group: 'Finances', actions: 'rcud' },
   { key: 'decaissements', label: 'Décaissements', group: 'Finances', actions: 'rcud' },
@@ -68,4 +72,4 @@ export function assignableRoles(u = current) {
   return ['standard'];
 }
 
-export const DEFAULT_STANDARD_PERMS = { dashboard: 'r', inscriptions: 'rc', filieres: 'r', emploi_temps: 'r', evaluations: 'r', encaissements: 'rc' };
+export const DEFAULT_STANDARD_PERMS = { dashboard: 'r', inscriptions: 'rc', filieres: 'r', cours: 'r', formateurs: 'r', emploi_temps: 'r', emargement: 'rc', evaluations: 'r', encaissements: 'rc' };

@@ -5,6 +5,7 @@ import { toast, formModal, confirmDialog, avatar, badge, empty, paginate, pager,
 import { makeCtx, studentBalance, BALANCE_STATES, fullName, nextMatricule, studentFees, studentAverage, nextNumber } from '../domain.js';
 import { STATUTS_ETUDIANT, MODES_PAIEMENT, TYPES_EVALUATION } from '../data/catalog.js';
 import { openPaymentForm, receiptHTML } from './encaissements.js';
+import { studentDocument, studentDocsMenu, classListDocument } from '../docs.js';
 
 export async function render(ctx) {
   if (ctx.params[0]) return renderProfile(ctx, ctx.params[0]);
@@ -26,6 +27,7 @@ async function renderList({ el, app, query }) {
       <div><p class="eyebrow">Gérez les inscriptions et le dossier de chaque étudiant</p><h1>Inscription</h1></div>
       <div class="page-actions">
         <button class="btn btn-ghost" id="export"><i class="fa-solid fa-file-export"></i> Exporter</button>
+        <button class="btn btn-ghost" id="liste"><i class="fa-solid fa-print"></i> Listes</button>
         ${can('inscriptions', 'c') ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-user-plus"></i> Nouvelle inscription</button>' : ''}
       </div>
     </div>
@@ -139,6 +141,17 @@ async function renderList({ el, app, query }) {
   el.querySelector('#f-paiement').onchange = e => { state.paiement = e.target.value; state.page = 1; drawTable(); };
   el.querySelector('#add')?.addEventListener('click', () => openStudentForm(null, data, app, async () => { data = await load(app); redraw(); }));
   el.querySelector('#export').onclick = () => exportCSV(filtered().map(r => r.s), data);
+  el.querySelector('#liste').onclick = e => {
+    const rows = filtered().map(r => r.s);
+    if (!rows.length) return toast('Aucun étudiant dans la sélection', 'info');
+    const parts = [state.filiere && data.dctx.filieres[state.filiere]?.nom, state.session && data.dctx.sessions[state.session]?.nom, app.site && app.siteName(app.site)].filter(Boolean);
+    const sub = parts.join(' · ') || 'Tous les étudiants affichés';
+    const dd = dropdown(e.currentTarget, `<button data-l="classe"><i class="fa-solid fa-list"></i> Liste de classe (${rows.length})</button><button data-l="presence"><i class="fa-solid fa-signature"></i> Feuille de présence</button>`);
+    dd.addEventListener('click', ev => {
+      const l = ev.target.closest('[data-l]')?.dataset.l; if (!l) return;
+      classListDocument(rows, l === 'classe' ? { title: 'LISTE DE CLASSE', subtitle: sub } : { title: 'FEUILLE DE PRÉSENCE', subtitle: sub, presence: true });
+    });
+  };
 
   el.addEventListener('click', async e => {
     const t = e.target;
@@ -346,7 +359,7 @@ async function renderProfile({ el, app, query }, id) {
     <div class="page-head"><div><p class="eyebrow"><a href="#/inscription"><i class="fa-solid fa-arrow-left"></i> Inscription</a> / Dossier étudiant</p><h1>${esc(fullName(s))}</h1></div>
       <div class="page-actions">
         <button class="btn btn-ghost" id="card"><i class="fa-regular fa-id-card"></i> Carte étudiant</button>
-        <button class="btn btn-ghost" id="attest"><i class="fa-solid fa-file-signature"></i> Attestation</button>
+        <button class="btn btn-ghost" id="docs"><i class="fa-solid fa-print"></i> Documents <i class="fa-solid fa-chevron-down small"></i></button>
         ${can('inscriptions', 'u') ? '<button class="btn btn-ghost" id="edit"><i class="fa-solid fa-pen"></i> Modifier</button>' : ''}
         ${can('encaissements', 'c') && b.remaining > 0 ? '<button class="btn btn-primary" id="pay"><i class="fa-solid fa-circle-arrow-down"></i> Encaisser</button>' : ''}
       </div></div>
@@ -412,27 +425,6 @@ async function renderProfile({ el, app, query }, id) {
   });
   el.querySelector('#edit')?.addEventListener('click', () => openStudentForm(s, data, app, () => app.refresh()));
   el.querySelector('#pay')?.addEventListener('click', () => openPaymentForm({ student: s, onDone: () => app.refresh() }));
-  el.querySelector('#card').onclick = () => printHTML(`<div style="display:flex;gap:10mm;flex-wrap:wrap">${studentCardHTML(s, fil, site, ses)}</div>`);
-  el.querySelector('#attest').onclick = () => printHTML(attestationHTML(s, fil, sec, site, ses, settings));
-}
-
-export function studentCardHTML(s, fil, site, ses) {
-  return `<div class="student-card"><div class="sc-top"><img src="assets/img/logo.png" alt=""><div><b style="font-size:8.5pt">INSTITUT C-TECH</b><br>CARTE D'ÉTUDIANT · ${esc(ses?.nom?.replace('Session ', '') || '')}</div></div>
-    <div class="sc-body"><div class="sc-photo">${s.photo ? `<img src="${esc(s.photo)}" alt="">` : esc((s.prenom?.[0] || '') + (s.nom?.[0] || ''))}</div>
-    <div class="sc-info"><b>${esc(s.nom)} ${esc(s.prenom)}</b>Matricule : ${esc(s.matricule)}<br>Filière : ${esc(fil?.nom || '')}<br>Site : ${esc(site?.nom || '')} — ${esc(site?.ville || '')}<br>Durée : ${s.duree_mois} mois</div></div>
-    <div class="sc-foot"><span>Agrément N° 0360/METP-CAB/DGAS/DEPETP</span><span>${esc(site?.telephone || '')}</span></div></div>`;
-}
-
-function attestationHTML(s, fil, sec, site, ses, settings) {
-  return `<div class="doc" style="padding:12mm;font-size:11pt;line-height:1.7">
-    <div style="display:flex;align-items:center;gap:6mm;border-bottom:3px solid #1e4fa1;padding-bottom:4mm">
-      <img src="assets/img/logo.png" style="width:26mm" alt=""><div><b style="font-size:18pt;color:#1e4fa1">INSTITUT C-TECH</b><br>Institut Congo Technologie<br><small>Agrément définitif ${esc(settings.agrement || 'N° 0360/METP-CAB/DGAS/DEPETP')}</small></div></div>
-    <h2 style="text-align:center;margin:14mm 0 10mm;letter-spacing:.1em">ATTESTATION D'INSCRIPTION</h2>
-    <p>Je soussigné(e), le Directeur Général de l'Institut Congo Technologie (C-Tech), atteste que :</p>
-    <p style="margin:6mm 0 6mm 10mm"><b>${esc(s.sexe === 'F' ? 'Mademoiselle / Madame' : 'Monsieur')} ${esc(s.nom)} ${esc(s.prenom)}</b><br>
-    Né(e) le ${fdate(s.date_naissance, { day: '2-digit', month: 'long', year: 'numeric' })} ${s.lieu_naissance ? 'à ' + esc(s.lieu_naissance) : ''}<br>Matricule : <b>${esc(s.matricule)}</b></p>
-    <p>est régulièrement inscrit(e) au titre de la <b>${esc(ses?.nom || '')}</b> en <b>${esc(fil?.nom || '')}</b> (${esc(sec?.nom || '')}), pour une durée de <b>${s.duree_mois} mois</b>, au ${esc(site?.nom || '')} de ${esc(site?.ville || '')}.</p>
-    <p class="mt-2">En foi de quoi, la présente attestation lui est délivrée pour servir et valoir ce que de droit.</p>
-    <p style="text-align:right;margin-top:12mm">Fait à ${esc(site?.ville || 'Brazzaville')}, le ${fdate(iso(), { day: '2-digit', month: 'long', year: 'numeric' })}<br><br><b>Le Directeur Général</b></p>
-    <p style="position:fixed;bottom:10mm;left:12mm;right:12mm;font-size:8pt;color:#666;border-top:1px solid #ddd;padding-top:2mm">${esc(site?.adresse || '')} · ${esc(settings.telephones || '')}</p></div>`;
+  el.querySelector('#card').onclick = () => studentDocument('carte', s);
+  el.querySelector('#docs').onclick = e => studentDocsMenu(e.currentTarget, s);
 }

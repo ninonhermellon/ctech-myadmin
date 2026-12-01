@@ -232,7 +232,7 @@ p { margin: 0; }
   border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 1.25rem; box-shadow: var(--shadow); min-width: 0;
 }
 .card.solid { background: var(--surface); }
-.card-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; flex-wrap: wrap; }
 .card-head h3 { font-size: 1.02rem; font-weight: 600; }
 .card-head .sub { font-size: .78rem; color: var(--muted); font-weight: 400; margin-top: .15rem; }
 .grid { display: grid; gap: 1.25rem; }
@@ -419,11 +419,14 @@ p { margin: 0; }
   border: 1px solid var(--border);
 }
 .modal.lg { width: min(100%, 56rem); }
+.modal.xl { width: min(100%, 64rem); }
+.print-preview { background: #e5e7eb; border-radius: 1rem; overflow: hidden; }
+.print-preview iframe { width: 100%; height: min(72vh, 60rem); border: 0; display: block; background: #e5e7eb; }
 .modal.sm { width: min(100%, 26rem); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.25rem 1.5rem .75rem; }
 .modal-head h3 { font-size: 1.15rem; }
 .modal-body { padding: .5rem 1.5rem 1rem; overflow-y: auto; }
-.modal-foot { display: flex; justify-content: flex-end; gap: .6rem; padding: 1rem 1.5rem 1.4rem; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.modal-foot { display: flex; align-items: center; justify-content: flex-end; gap: .6rem; padding: 1rem 1.5rem 1.4rem; border-top: 1px solid var(--border); flex-wrap: wrap; }
 .dialog { text-align: center; padding: 2rem 1.75rem 1.5rem; }
 .dialog .dialog-icon { width: 4rem; height: 4rem; border-radius: 50%; margin: 0 auto 1rem; display: grid; place-items: center; font-size: 1.4rem; box-shadow: 0 0 0 .6rem color-mix(in srgb, currentColor 10%, transparent); }
 .dialog h3 { font-size: 1.3rem; margin-bottom: .4rem; }
@@ -763,3 +766,53 @@ p { margin: 0; }
 .tt-doc.w5 .od-tt td { height: 17mm; font-size: 7.6pt; padding: .5mm; }
 .tt-doc.w5 .od-nb { margin: 1mm 3mm; font-size: 8.5pt; }
 .tt-doc.w5 .od-foot { margin-top: 2mm; font-size: 6.8pt; }
+
+/* ---------- Documents officiels (attestations, fiches, relevés…) ---------- */
+.doc-page { font-size: 10.5pt; line-height: 1.55; }
+.doc-page + .doc-page, .od-page + .doc-page, .doc-page + .od-page { page-break-before: always; break-before: page; }
+.doc-body { padding: 2mm 6mm 0; min-height: 150mm; }
+.doc-body p { margin: 0 0 3mm; text-align: justify; }
+.doc-who { margin: 4mm 0 4mm 10mm !important; text-align: left !important; line-height: 1.7; }
+.doc-h { font-size: 10.5pt; color: #002060; border-bottom: 2px solid #002060; margin: 4mm 0 2mm; padding-bottom: .5mm; text-transform: uppercase; letter-spacing: .04em; }
+.doc-table { width: 100%; border-collapse: collapse; font-size: 9.5pt; margin-bottom: 2mm; }
+.doc-table th { text-align: left; background: #dce6f1; color: #002060; padding: 1.3mm 2.5mm; width: 32%; border: 1px solid #b4c6e7; font-weight: 700; }
+.doc-table td { padding: 1.3mm 2.5mm; border: 1px solid #b4c6e7; }
+.doc-id th { width: auto; white-space: nowrap; }
+.doc-total th { width: auto; background: #002060; color: #fff; }
+.doc-grid { width: 100%; border-collapse: collapse; font-size: 9pt; margin: 2mm 0; }
+.doc-grid th { background: #002060; color: #fff; padding: 1.3mm 2mm; border: 1px solid #002060; text-align: left; }
+.doc-grid td { padding: 1.1mm 2mm; border: 1px solid #9aa9c2; }
+.doc-grid tr:nth-child(even) td { background: #f3f6fb; }
+.doc-grid .doc-grp td { background: #ffff00 !important; font-weight: 800; color: #002060; }
+.doc-grid .c, .doc-grid .c * { text-align: center; }
+.doc-grid .r { text-align: right; white-space: nowrap; }
+.doc-signs { display: flex; justify-content: space-between; margin-top: 4mm; gap: 10mm; }
+.doc-signs > div { flex: 1; text-align: center; min-height: 26mm; }
+.doc-signs > div:empty { visibility: hidden; }
+.doc-stamp { color: #888; font-size: 8pt; margin-top: 16mm; border-top: 1px dotted #999; padding-top: 1mm; }
+.doc-fiche-top { display: flex; gap: 6mm; align-items: center; margin-bottom: 2mm; }
+.doc-fiche-top p { margin: 0 0 1mm; }
+.doc-photo { width: 30mm; height: 38mm; border: 1px solid #002060; display: grid; place-items: center; color: #999; font-size: 9pt; overflow: hidden; flex-shrink: 0; }
+.doc-photo img { width: 100%; height: 100%; object-fit: cover; }
+.doc-cards { padding: 6mm; }
+.sc-pair { display: flex; gap: 8mm; flex-wrap: wrap; }
+.student-card.verso { background: #fff; color: #10213f; border: 1px solid #1e4fa1; font-size: 6.5pt; line-height: 1.4; }
+.student-card.verso ol { margin: 1.5mm 0; padding-left: 4mm; flex: 1; }
+.student-card.verso .sc-foot { color: #1e4fa1; }
+
+/* ---------- Sélecteur de filières (groupées par secteur) ---------- */
+.fil-picker-wrap { display: flex; flex-direction: column; gap: .55rem; }
+.fil-sec { display: flex; gap: .6rem; align-items: flex-start; }
+.fil-sec-name { font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; min-width: 6.5rem; padding-top: .5rem; }
+@media (max-width: 767px) { .fil-sec { flex-direction: column; gap: .3rem; } .fil-sec-name { padding-top: 0; } }
+
+/* ---------- Emploi du temps : navigation par filière ---------- */
+.tt-layout { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.tt-side { position: sticky; top: calc(var(--topbar-h) + 1rem); max-height: calc(100dvh - var(--topbar-h) - 2rem); overflow-y: auto; padding: 1rem .75rem; }
+.tt-side-sec { font-size: .68rem; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; margin: .75rem .4rem .3rem; }
+.tt-side-item { display: flex; align-items: center; justify-content: space-between; gap: .4rem; width: 100%; border: 0; background: transparent; text-align: left; padding: .45rem .6rem; border-radius: .6rem; font-size: .8rem; color: var(--text-2); cursor: pointer; }
+.tt-side-item:hover { background: var(--surface-2); }
+.tt-side-item.active { background: var(--primary); color: #fff; }
+.tt-side-item.active .tag { background: rgba(255,255,255,.25); color: #fff; }
+.tt-fil-select { display: none; max-width: 100%; }
+@media (max-width: 1099px) { .tt-layout { grid-template-columns: 1fr; } .tt-side { display: none; } .tt-fil-select { display: block; } }

@@ -10,6 +10,10 @@ const PAGES = {
   inscriptions: () => import('./pages/inscriptions.js'),
   filieres: () => import('./pages/filieres.js'),
   emploi_temps: () => import('./pages/planning.js'),
+  cours: () => import('./pages/cours.js'),
+  formateurs: () => import('./pages/formateurs.js'),
+  emargement: () => import('./pages/emargement.js'),
+  pointage: () => import('./pages/pointage.js'),
   evaluations: () => import('./pages/evaluations.js'),
   encaissements: () => import('./pages/encaissements.js'),
   decaissements: () => import('./pages/decaissements.js'),
@@ -29,7 +33,11 @@ const NAV = [
   { route: 'inscriptions', path: '#/inscription', icon: 'fa-user-plus', label: 'Inscription', perm: 'inscriptions' },
   { section: 'Scolarité' },
   { route: 'filieres', path: '#/scolarite/filieres', icon: 'fa-layer-group', label: 'Secteurs & filières', perm: 'filieres' },
+  { route: 'cours', path: '#/scolarite/cours', icon: 'fa-book-open', label: 'Cours', perm: 'cours' },
+  { route: 'formateurs', path: '#/scolarite/formateurs', icon: 'fa-chalkboard-user', label: 'Formateurs', perm: 'formateurs' },
   { route: 'emploi_temps', path: '#/scolarite/emploi-du-temps', icon: 'fa-calendar-week', label: 'Emploi du temps', perm: 'emploi_temps' },
+  { route: 'emargement', path: '#/scolarite/suivi-des-cours', icon: 'fa-book-bookmark', label: 'Suivi des cours', perm: 'emargement' },
+  { route: 'pointage', path: '#/scolarite/pointage', icon: 'fa-user-clock', label: 'Pointage formateurs', perm: 'pointage' },
   { route: 'evaluations', path: '#/scolarite/evaluations', icon: 'fa-file-pen', label: 'Devoirs, examens & exposés', perm: 'evaluations' },
   { section: 'Finances' },
   { route: 'encaissements', path: '#/finances/encaissements', icon: 'fa-arrow-down-to-line fa-circle-arrow-down', label: 'Encaissements', perm: 'encaissements' },
@@ -43,7 +51,7 @@ const NAV = [
 
 const ROUTES = [
   ['#/tableau-de-bord', 'dashboard'], ['#/inscription', 'inscriptions'], ['#/scolarite/filieres', 'filieres'],
-  ['#/scolarite/emploi-du-temps', 'emploi_temps'], ['#/scolarite/evaluations', 'evaluations'],
+  ['#/scolarite/emploi-du-temps', 'emploi_temps'], ['#/scolarite/cours', 'cours'], ['#/scolarite/formateurs', 'formateurs'], ['#/scolarite/suivi-des-cours', 'emargement'], ['#/scolarite/pointage', 'pointage'], ['#/scolarite/evaluations', 'evaluations'],
   ['#/finances/encaissements', 'encaissements'], ['#/finances/decaissements', 'decaissements'], ['#/finances/solde', 'solde'],
   ['#/utilisateurs', 'utilisateurs'], ['#/diplomes', 'diplomes'], ['#/parametres', 'parametres'], ['#/tv', 'tv'], ['#/profil', 'profil'], ['#/connexion', 'login'],
 ];
@@ -158,7 +166,7 @@ async function renderShell(root) {
       <div class="sidebar-foot">
         <div class="sidebar-card"><b><i class="fa-solid fa-tv"></i> Mode affichage</b><p>Diffusez les chiffres clés et les photos sur la Smart TV de l'accueil.</p>
           <a class="btn btn-sm" style="background:#fff;color:var(--primary)" href="#/tv">Lancer</a></div>
-        ${store.mode === 'demo' ? '<span class="badge tone-warning" title="Données stockées dans ce navigateur">Mode démo</span>' : '<span class="badge tone-success">Connecté à Supabase</span>'}
+        ${store.mode === 'dev' ? '<span class="badge tone-warning">Développement local</span>' : ''}
       </div>
     </aside>
     <div class="scrim" data-action="close-drawer"></div>
@@ -364,7 +372,6 @@ window.addEventListener('hashchange', route);
         <h2 style="margin-bottom:.5rem">Connexion impossible</h2><p class="muted">${esc(e.message)}</p>
         <div class="flex mt-3" style="justify-content:center;flex-wrap:wrap">
           <button class="btn btn-primary" onclick="location.reload()"><i class="fa-solid fa-rotate"></i> Réessayer</button>
-          <button class="btn btn-ghost" onclick="localStorage.setItem('ctech.forceDemo','1');location.reload()">Ouvrir le mode démo</button>
         </div></div></div>`;
     return;
   }

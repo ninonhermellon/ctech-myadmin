@@ -6,6 +6,7 @@ import { esc, iso, parseDate, addMonths, byId, DAYS, MONTHS, options } from '../
 import { toast, formModal, confirmDialog, empty, printHTML, modal, dropdown } from '../ui.js';
 import { docHeader, docFooter, sessionTitle } from '../print.js';
 import { sessionPeriods, dayStatus, PERIOD_TONES, calendarHTML } from '../calendar.js';
+import { formateurName, formateurShort, filierePicker, bindPicker, pickedIds } from '../teaching.js';
 
 const JOURS = [1, 2, 3, 4, 5, 6]; // lundi → samedi
 const ddmm = d => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -40,7 +41,7 @@ export async function render({ el, app, query }) {
   const state = {
     site: visibleSites[0]?.id || '',
     session: defaultSession?.id || '',
-    group: localStorage.getItem('ctech.tt.group') || '',
+    fil: query.filiere || localStorage.getItem('ctech.tt.fil') || '',
     formateur: '',
     month: query.mois || `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`,
   };
@@ -55,39 +56,59 @@ export async function render({ el, app, query }) {
   const sig = ids => (ids || []).map(id => F[id]?.sigle || F[id]?.nom || '?').join(' & ');
   const isGreen = ids => (ids || []).some(id => (F[id]?.duree_mois || 6) >= 10);
 
-  let all = [], feries = [];
-  const load = async () => { [all, feries] = await store.many('schedules', 'jours_feries'); };
+  let all = [], feries = [], coursList = [], formList = [], C = {}, FM = {};
+  const load = async () => {
+    [all, feries, coursList, formList] = await store.many('schedules', 'jours_feries', 'cours', 'formateurs');
+    C = byId(coursList); FM = byId(formList);
+  };
   await load();
+  const profOf = r => formateurShort(FM[r.formateur_id]) || r.formateur || '';
 
   const scoped = () => all.filter(r => r.date && r.site_id === state.site && (!state.session || r.session_id === state.session));
 
-  /** Groupes : combinaisons de filières déjà utilisées + chaque filière seule */
-  function groups() {
-    const map = new Map();
-    for (const r of scoped()) { const ids = idsOf(r); map.set(groupKey(ids), ids); }
-    const list = [...map.entries()].map(([key, ids]) => ({ key, ids, label: label(ids), used: true }));
-    for (const f of filieres.filter(f => f.actif !== false)) if (!map.has(f.id)) list.push({ key: f.id, ids: [f.id], label: label([f.id]), used: false });
-    return list.sort((a, b) => (b.used - a.used) || a.label.localeCompare(b.label));
-  }
-  /** Cours d'un groupe : un cours commun apparaît pour chacune de ses filières */
+  /** Cours d'une filière (un cours commun apparaît dans chacune de ses filières), ou d'un formateur */
   function rowsFor(groupIds, formateur) {
     const rows = scoped();
-    if (formateur) return rows.filter(r => (r.formateur || '').toLowerCase() === formateur.toLowerCase());
+    if (formateur) return rows.filter(r => formateur.startsWith('txt:') ? (!r.formateur_id && (r.formateur || '').toLowerCase() === formateur.slice(4).toLowerCase()) : r.formateur_id === formateur);
     if (!groupIds?.length) return rows;
     return rows.filter(r => idsOf(r).some(id => groupIds.includes(id)));
   }
+  /** Signature des cours d'une filière sur le mois : sert à regrouper les filières qui ont le même emploi du temps */
+  const monthSig = (filId, month = state.month) => rowsFor([filId]).filter(r => r.date.startsWith(month)).map(r => r.id).sort().join(',');
+  /** Filières ayant exactement les mêmes cours que filId ce mois-ci (ex. AD & SB) */
+  function twinsOf(filId) {
+    const sg = monthSig(filId);
+    if (!sg) return [filId];
+    const out = filieres.filter(f => f.id === filId || monthSig(f.id) === sg).map(f => f.id);
+    return out.sort((a, b) => (F[a]?.sigle || F[a]?.nom || '').localeCompare(F[b]?.sigle || F[b]?.nom || ''));
+  }
+  /** Liste des filières classées par secteur, avec le nombre de cours du mois */
+  function filiereList() {
+    return filieres.filter(f => f.actif !== false).map(f => ({ f, n: rowsFor([f.id]).filter(r => r.date.startsWith(state.month)).length }))
+      .sort((a, b) => (S[a.f.secteur_id]?.ordre || 9) - (S[b.f.secteur_id]?.ordre || 9) || a.f.nom.localeCompare(b.f.nom));
+  }
+  function formateurOptions() {
+    const ids = [...new Set(scoped().map(r => r.formateur_id).filter(Boolean))].filter(id => FM[id]).sort((a, b) => FM[a].nom.localeCompare(FM[b].nom));
+    const legacy = [...new Set(scoped().filter(r => !r.formateur_id && r.formateur).map(r => r.formateur))];
+    return [...ids.map(id => ({ v: id, l: formateurName(FM[id]) })), ...legacy.map(n => ({ v: `txt:${n}`, l: n }))];
+  }
 
   function draw() {
-    const gl = groups();
-    if (!gl.some(g => g.key === state.group)) state.group = gl.find(g => g.used)?.key || gl[0]?.key || '';
-    const g = gl.find(x => x.key === state.group);
+    const fl = filiereList();
+    if (!fl.some(x => x.f.id === state.fil)) state.fil = (fl.find(x => x.n) || fl[0])?.f.id || '';
+    const twins = twinsOf(state.fil);
+    state.twins = twins;
+    const g = { key: state.fil, ids: [state.fil], twins, label: label(twins) };
     const [y, m] = state.month.split('-').map(Number);
     const weeks = weeksOfMonth(y, m - 1);
     const ses = sessions.find(s => s.id === state.session);
     const periods = sessionPeriods(ses);
     const rows = rowsFor(g?.ids, state.formateur);
-    const formateurs = [...new Set(scoped().map(r => r.formateur).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const formateurs = formateurOptions();
+    const profLabel = formateurs.find(x => x.v === state.formateur)?.l || '';
     const green = !state.formateur && isGreen(g?.ids);
+    const bySec = {};
+    fl.forEach(x => (bySec[x.f.secteur_id] ||= []).push(x));
     const canC = can('emploi_temps', 'c');
     const monthRows = rows.filter(r => r.date.startsWith(state.month));
     const hours = monthRows.reduce((a, r) => a + Math.max(0, (toMin(r.heure_fin) - toMin(r.heure_debut)) / 60), 0);
@@ -101,21 +122,24 @@ export async function render({ el, app, query }) {
           <button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Imprimer</button>
           ${canC ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-plus"></i> Ajouter un cours</button>' : ''}
         </div></div>
-      <div class="card solid">
+      <div class="tt-layout">
+      <aside class="card solid tt-side" aria-label="Filières">
+        <div class="small bold mb-1" style="text-transform:uppercase;letter-spacing:.06em;color:var(--muted)">Filières</div>
+        ${Object.entries(bySec).map(([sid, list]) => `<div class="tt-side-sec" style="color:${S[sid]?.couleur || 'inherit'}">${esc((S[sid]?.nom || '').replace(/^Secteur\s+/i, ''))}</div>
+          ${list.map(x => `<button class="tt-side-item ${!state.formateur && twins.includes(x.f.id) ? 'active' : ''}" data-fil="${x.f.id}" title="${esc(x.f.nom)}"><span class="truncate">${esc(x.f.sigle ? x.f.sigle + ' · ' : '')}${esc(x.f.nom)}</span>${x.n ? `<span class="tag">${x.n}</span>` : ''}</button>`).join('')}`).join('')}
+      </aside>
+      <div class="card solid tt-main">
         <div class="filters mb-2">
           ${visibleSites.length > 1 ? `<select class="select" id="f-site" aria-label="Site">${options(visibleSites, state.site, { label: s => `${s.nom} — ${s.ville}` })}</select>` : `<span class="badge tone-primary"><i class="fa-solid fa-location-dot"></i> ${esc(visibleSites[0]?.nom || '')}</span>`}
           <select class="select" id="f-session" aria-label="Session">${options(sortedSessions, state.session)}</select>
-          <select class="select" id="f-group" aria-label="Groupe ou filière" ${state.formateur ? 'disabled' : ''} style="max-width:24rem">
-            ${gl.some(x => x.used) ? `<optgroup label="Groupes ayant des cours">${gl.filter(x => x.used).map(x => `<option value="${esc(x.key)}" ${x.key === state.group ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</optgroup>` : ''}
-            <optgroup label="Autres filières">${gl.filter(x => !x.used).map(x => `<option value="${esc(x.key)}" ${x.key === state.group ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</optgroup>
-          </select>
-          <select class="select" id="f-form" aria-label="Formateur"><option value="">Vue par groupe</option>${formateurs.map(f => `<option ${state.formateur === f ? 'selected' : ''} value="${esc(f)}">Formateur : ${esc(f)}</option>`).join('')}</select>
+          <select class="select tt-fil-select" id="f-group" aria-label="Filière" ${state.formateur ? 'disabled' : ''}>${Object.entries(bySec).map(([sid, list]) => `<optgroup label="${esc(S[sid]?.nom || '')}">${list.map(x => `<option value="${x.f.id}" ${x.f.id === state.fil ? 'selected' : ''}>${esc(x.f.nom)}${x.f.sigle ? ` (${esc(x.f.sigle)})` : ''} — ${x.n} cours</option>`).join('')}</optgroup>`).join('')}</select>
+          <select class="select" id="f-form" aria-label="Formateur"><option value="">Vue par filière</option>${formateurs.map(f => `<option ${state.formateur === f.v ? 'selected' : ''} value="${esc(f.v)}">Formateur : ${esc(f.l)}</option>`).join('')}</select>
         </div>
         <div class="tt-monthbar">
           <button class="icon-btn" data-month="-1" aria-label="Mois précédent"><i class="fa-solid fa-chevron-left"></i></button>
           <div class="tt-title ${green ? 'green' : ''}">
             <b>EMPLOIS DU TEMPS ${esc(sessionTitle(ses?.nom))}</b>
-            <span>${esc(state.formateur ? `FORMATEUR : ${state.formateur.toUpperCase()}` : (g?.label || '').toUpperCase())}</span>
+            <span>${esc(state.formateur ? `FORMATEUR : ${profLabel.toUpperCase()}` : (g?.label || '').toUpperCase())}</span>
           </div>
           <button class="icon-btn" data-month="1" aria-label="Mois suivant"><i class="fa-solid fa-chevron-right"></i></button>
         </div>
@@ -124,8 +148,9 @@ export async function render({ el, app, query }) {
           <span class="tt-legend"><i style="background:#0f172a"></i>Pas de cours <i style="background:${PERIOD_TONES.ferie.screen}"></i>Férié <i style="background:${PERIOD_TONES.conge.screen}"></i>Congé <i style="background:${PERIOD_TONES.eval.screen}"></i>Évaluation</span>
         </div>
         ${weeks.map(w => weekHTML(w, rows, periods, m - 1, canC, green)).join('')}
-        ${!rows.length ? `<p class="small muted mt-2"><i class="fa-solid fa-circle-info"></i> Aucun cours pour ce groupe sur cette session.${canC ? ' Cliquez sur un jour pour ajouter un cours.' : ''}</p>` : ''}
-      </div>`;
+        ${!rows.length ? `<p class="small muted mt-2"><i class="fa-solid fa-circle-info"></i> Aucun cours pour cette filière sur cette session.${canC ? ' Cliquez sur un jour pour ajouter un cours.' : ''}</p>` : ''}
+        ${!state.formateur && twins.length > 1 ? `<p class="small muted mt-2"><i class="fa-solid fa-people-group"></i> ${esc(twins.map(id => F[id]?.sigle || F[id]?.nom).join(' & '))} suivent exactement les mêmes cours ce mois-ci : leur emploi du temps est commun.</p>` : ''}
+      </div></div>`;
     bind(g);
   }
 
@@ -146,8 +171,8 @@ export async function render({ el, app, query }) {
           ${st ? `<div class="tt-tag" style="background:${tone.screen};color:${tone.fg}">${esc(st.label.replace('\n', ' — '))}</div>` : ''}
           ${list.map(r => `<button class="tt-course" data-id="${r.id}">
               <b>${esc(r.module)}</b><span class="tt-time">${hh(r.heure_debut)}-${hh(r.heure_fin)}</span>
-              <span class="tt-prof">${esc(r.formateur || '')}</span>
-              ${state.formateur || idsOf(r).length > 1 ? `<span class="tt-grp">${esc(sig(idsOf(r)))}</span>` : ''}
+              <span class="tt-prof">${esc(profOf(r))}</span>
+              ${state.formateur ? `<span class="tt-grp">${esc(sig(idsOf(r)))}</span>` : idsOf(r).length > 1 && idsOf(r).some(id => !(state.twins || []).includes(id)) ? `<span class="tt-grp" title="Cours commun">commun : ${esc(sig(idsOf(r).filter(id => id !== state.fil)))}</span>` : ''}
               ${r.salle ? `<span class="tt-room">${esc(r.salle)}</span>` : ''}</button>`).join('')}
           ${canC && list.length ? `<button class="tt-plus" data-add-day="${ds}" aria-label="Ajouter un cours"><i class="fa-solid fa-plus"></i></button>` : ''}
         </div>`;
@@ -162,7 +187,9 @@ export async function render({ el, app, query }) {
       if (s && (state.month < s.date_debut.slice(0, 7) || (s.date_fin && state.month > s.date_fin.slice(0, 7)))) state.month = s.date_debut.slice(0, 7);
       draw();
     };
-    el.querySelector('#f-group').onchange = e => { state.group = e.target.value; localStorage.setItem('ctech.tt.group', state.group); draw(); };
+    const pickFil = id => { state.fil = id; state.formateur = ''; localStorage.setItem('ctech.tt.fil', id); draw(); };
+    el.querySelector('#f-group').onchange = e => pickFil(e.target.value);
+    el.querySelectorAll('[data-fil]').forEach(b => b.onclick = () => pickFil(b.dataset.fil));
     el.querySelector('#f-form').onchange = e => { state.formateur = e.target.value; draw(); };
     el.querySelectorAll('[data-month]').forEach(b => b.onclick = () => {
       const [y, m] = state.month.split('-').map(Number); const d = addMonths(new Date(y, m - 1, 1), Number(b.dataset.month));
@@ -192,14 +219,13 @@ export async function render({ el, app, query }) {
   function courseForm(r, g) {
     const isNew = !r?.id;
     const editable = isNew ? can('emploi_temps', 'c') : can('emploi_temps', 'u');
-    const ids = r.id ? idsOf(r) : (g?.ids || []);
+    const ids = r.id ? idsOf(r) : (g?.twins || g?.ids || []);
     r = { heure_debut: '08:00', heure_fin: '10:00', site_id: state.site, session_id: state.session, ...r };
     const dayName = d => DAYS[parseDate(d).getDay()];
     const sesList = sortedSessions.filter(s => s.statut !== 'cloturee' || s.id === r.session_id);
     const knownModules = [...new Set(all.map(x => x.module).filter(Boolean))].sort();
-    const knownProfs = [...new Set(all.map(x => x.formateur).filter(Boolean))].sort();
-    const fils = [...filieres].filter(f => f.actif !== false || ids.includes(f.id))
-      .sort((a, b) => (S[a.secteur_id]?.ordre || 9) - (S[b.secteur_id]?.ordre || 9) || a.nom.localeCompare(b.nom));
+    const cList = coursList.filter(c => c.actif !== false || c.id === r.cours_id).sort((a, b) => a.intitule.localeCompare(b.intitule));
+    const fList = formList.filter(f => (f.actif !== false && (f.site_ids || []).includes(r.site_id)) || f.id === r.formateur_id).sort((a, b) => a.nom.localeCompare(b.nom));
     const ses = sessions.find(s => s.id === r.session_id);
     const defaultUntil = ses?.calendrier?.fin_cours || ses?.date_fin || iso(addMonths(parseDate(r.date), 1));
 
@@ -209,9 +235,10 @@ export async function render({ el, app, query }) {
       extraFooter: !isNew && can('emploi_temps', 'd') ? '<button class="btn btn-ghost" type="button" id="del" style="margin-right:auto;color:var(--danger)"><i class="fa-regular fa-trash-can"></i> Supprimer</button>' : '',
       body: `<fieldset ${editable ? '' : 'disabled'} style="border:0;padding:0;margin:0" class="stack">
         <div class="form-grid">
-          <div class="field full"><label for="c-mod">Module / matière *</label><input class="input" id="c-mod" name="module" required maxlength="120" value="${esc(r.module || '')}" list="dl-mod" placeholder="Ex. Microsoft Word"><datalist id="dl-mod">${knownModules.map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
+          <div class="field"><label for="c-cours">Cours (catalogue)</label><select class="select" id="c-cours" name="cours_id">${options(cList, r.cours_id, { label: 'intitule', empty: cList.length ? '— Choisir un cours —' : '— Catalogue vide —' })}</select></div>
+          <div class="field"><label for="c-mod">Intitulé affiché *</label><input class="input" id="c-mod" name="module" required maxlength="120" value="${esc(r.module || '')}" list="dl-mod" placeholder="Ex. Microsoft Word"><datalist id="dl-mod">${knownModules.map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
           <div class="field"><label for="c-date">Date *</label><input class="input" type="date" name="date" id="c-date" required value="${esc(r.date)}"><span class="hint" id="c-day">${r.date ? dayName(r.date) : ''}</span></div>
-          <div class="field"><label for="c-prof">Formateur *</label><input class="input" id="c-prof" name="formateur" required maxlength="80" value="${esc(r.formateur || '')}" list="dl-prof" placeholder="Ex. M. BAKA, Mme ABARAKA"><datalist id="dl-prof">${knownProfs.map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
+          <div class="field"><label for="c-prof">Formateur *</label><select class="select" id="c-prof" name="formateur_id" required>${options(fList, r.formateur_id, { label: formateurName, empty: '— Choisir —' })}</select>${!fList.length ? '<span class="hint c-danger">Aucun formateur pour ce site : ajoutez-le dans le menu Formateurs.</span>' : ''}</div>
           <div class="field"><label for="c-hd">Début *</label><input class="input" type="time" id="c-hd" name="heure_debut" required step="900" value="${esc(String(r.heure_debut).slice(0, 5))}"></div>
           <div class="field"><label for="c-hf">Fin *</label><input class="input" type="time" id="c-hf" name="heure_fin" required step="900" value="${esc(String(r.heure_fin).slice(0, 5))}"></div>
           <div class="field"><label for="c-salle">Salle</label><input class="input" id="c-salle" name="salle" maxlength="60" value="${esc(r.salle || '')}"></div>
@@ -219,7 +246,7 @@ export async function render({ el, app, query }) {
           ${visibleSites.length > 1 ? `<div class="field"><label for="c-site">Site *</label><select class="select" id="c-site" name="site_id">${options(visibleSites, r.site_id)}</select></div>` : ''}
         </div>
         <div class="field"><label>Filière(s) concernée(s) * <span class="hint">— cochez plusieurs filières pour un cours commun (ex. AD &amp; SB)</span></label>
-          <div class="fil-picker">${fils.map(f => `<label class="chip-check ${ids.includes(f.id) ? 'on' : ''}" title="${esc(f.nom)}"><input type="checkbox" name="fil" value="${f.id}" ${ids.includes(f.id) ? 'checked' : ''}> ${esc(f.sigle || f.nom)}</label>`).join('')}</div></div>
+          ${filierePicker(filieres, secteurs, ids)}</div>
         ${isNew ? `<div class="form-section"><h4>Répétition</h4>
           <label class="flex"><span class="switch"><input type="checkbox" id="rep"><span></span></span><span class="small bold">Répéter chaque semaine (même jour, même horaire)</span></label>
           <div class="form-grid mt-1 hidden" id="rep-box"><div class="field"><label for="rep-until">Jusqu'au</label><input class="input" type="date" id="rep-until" value="${esc(defaultUntil)}"></div>
@@ -230,7 +257,14 @@ export async function render({ el, app, query }) {
         if (!editable) m.el.querySelector('[data-submit]').remove();
         form.querySelector('#c-date').oninput = e => { form.querySelector('#c-day').textContent = e.target.value ? dayName(e.target.value) : ''; };
         form.querySelector('#rep')?.addEventListener('change', e => form.querySelector('#rep-box').classList.toggle('hidden', !e.target.checked));
-        form.querySelectorAll('[name=fil]').forEach(c => c.onchange = () => c.parentElement.classList.toggle('on', c.checked));
+        bindPicker(form);
+        const cs = form.querySelector('#c-cours');
+        cs.onchange = () => {
+          const c = C[cs.value]; if (!c) return;
+          form.querySelector('#c-mod').value = c.intitule;
+          if (c.formateur_id && !form.formateur_id.value && [...form.formateur_id.options].some(o => o.value === c.formateur_id)) form.formateur_id.value = c.formateur_id;
+          if ((c.filiere_ids || []).length) form.querySelectorAll('[name=fil]').forEach(x => { x.checked = c.filiere_ids.includes(x.value); x.parentElement.classList.toggle('on', x.checked); });
+        };
         m.el.querySelector('#del')?.addEventListener('click', async () => {
           const same = similar(r);
           let scope = 'one';
@@ -250,7 +284,7 @@ export async function render({ el, app, query }) {
         const filIds = fd.getAll('fil');
         if (!filIds.length) throw new Error('Cochez au moins une filière.');
         const v = {
-          module: fd.get('module').trim(), date: fd.get('date'), formateur: fd.get('formateur').trim(), salle: (fd.get('salle') || '').trim() || null,
+          module: fd.get('module').trim(), date: fd.get('date'), formateur_id: fd.get('formateur_id') || null, formateur: formateurShort(FM[fd.get('formateur_id')]) || null, cours_id: fd.get('cours_id') || null, salle: (fd.get('salle') || '').trim() || null,
           heure_debut: fd.get('heure_debut'), heure_fin: fd.get('heure_fin'), session_id: fd.get('session_id'),
           site_id: fd.get('site_id') || state.site, filiere_ids: filIds, filiere_id: filIds[0],
         };
@@ -272,9 +306,9 @@ export async function render({ el, app, query }) {
         }
         // Conflits formateur / salle
         const clash = all.find(x => x.id !== r.id && dates.includes(x.date) && x.heure_debut < v.heure_fin && v.heure_debut < x.heure_fin
-          && ((v.formateur && x.formateur?.toLowerCase() === v.formateur.toLowerCase()) || (v.salle && x.site_id === v.site_id && x.salle?.toLowerCase() === v.salle.toLowerCase())));
+          && ((v.formateur_id && x.formateur_id === v.formateur_id) || (v.salle && x.site_id === v.site_id && x.salle?.toLowerCase() === v.salle.toLowerCase())));
         if (clash) {
-          const who = clash.formateur?.toLowerCase() === v.formateur.toLowerCase() ? v.formateur : `La salle ${v.salle}`;
+          const who = v.formateur_id && clash.formateur_id === v.formateur_id ? v.formateur : `La salle ${v.salle}`;
           if (!(await confirmDialog({ title: 'Conflit détecté', message: `${esc(who)} est déjà pris(e) le ${esc(clash.date.split('-').reverse().join('/'))} : <b>${esc(clash.module)}</b> (${hh(clash.heure_debut)}-${hh(clash.heure_fin)}, ${esc(sig(idsOf(clash)))}).<br>Enregistrer quand même ?`, confirmLabel: 'Enregistrer', tone: 'warning', icon: 'fa-triangle-exclamation' }))) throw new Error('Enregistrement annulé');
         }
 
@@ -296,8 +330,7 @@ export async function render({ el, app, query }) {
           }
           toast(same.length ? `${same.length + 1} cours modifiés` : 'Cours modifié');
         }
-        state.group = groupKey(v.filiere_ids);
-        localStorage.setItem('ctech.tt.group', state.group);
+        if (!v.filiere_ids.includes(state.fil)) { state.fil = v.filiere_ids[0]; localStorage.setItem('ctech.tt.fil', state.fil); }
         state.site = v.site_id; state.session = v.session_id; state.month = v.date.slice(0, 7);
         await load(); draw();
       },
@@ -315,7 +348,7 @@ export async function render({ el, app, query }) {
   async function copyPrevWeek(monday, g) {
     const prevMon = addDays(monday, -7);
     const src = rowsFor(g?.ids).filter(r => r.date >= iso(prevMon) && r.date <= iso(addDays(prevMon, 5)));
-    if (!src.length) return toast('La semaine précédente ne contient aucun cours pour ce groupe', 'info');
+    if (!src.length) return toast('La semaine précédente ne contient aucun cours pour cette filière', 'info');
     const periods = sessionPeriods(sessions.find(s => s.id === state.session));
     const existing = new Set(scoped().map(r => `${r.date}|${r.heure_debut}|${r.module}|${groupKey(idsOf(r))}`));
     const toCreate = src.map(r => ({ ...r, date: iso(addDays(parseDate(r.date), 7)) }))
@@ -332,18 +365,28 @@ export async function render({ el, app, query }) {
 
   /* ----------------------------- Impression ----------------------------- */
   function printMenu(anchor, g) {
-    const dd = dropdown(anchor, `<button data-p="one"><i class="fa-solid fa-file"></i> ${state.formateur ? 'Ce formateur' : 'Ce groupe'} — ce mois</button>
-      <button data-p="all"><i class="fa-solid fa-copy"></i> Tous les groupes du site — ce mois</button>
+    const dd = dropdown(anchor, `<button data-p="one"><i class="fa-solid fa-file"></i> ${state.formateur ? 'Ce formateur' : 'Cette filière'} — ce mois</button>
+      <button data-p="all"><i class="fa-solid fa-copy"></i> Toutes les filières du site — ce mois</button>
       <button data-p="cal"><i class="fa-solid fa-calendar-days"></i> Calendrier de formation de la session</button>`);
     dd.addEventListener('click', async e => {
       const p = e.target.closest('[data-p]')?.dataset.p; if (!p) return;
       const settings = await store.settings();
       const ses = sessions.find(s => s.id === state.session);
-      if (p === 'cal') return printHTML(calendarHTML(ses, settings, sites));
-      const list = p === 'one' ? [state.formateur ? { ids: null, label: `Formateur : ${state.formateur}`, formateur: state.formateur } : g]
-        : groups().filter(x => x.used && rowsFor(x.ids).some(r => r.date.startsWith(state.month)));
-      if (!list.length || !list[0]) return toast('Aucun cours à imprimer ce mois-ci', 'info');
-      printHTML(list.map(x => monthDoc(x, ses, settings)).join(''));
+      if (p === 'cal') return printHTML(calendarHTML(ses, settings, sites), { title: 'Calendrier de formation' });
+      let list;
+      if (p === 'one') list = [state.formateur ? { ids: null, label: `Formateur : ${formateurOptions().find(x => x.v === state.formateur)?.l || ''}`, formateur: state.formateur } : { ids: g.twins, label: g.label }];
+      else {
+        // Une page par filière ; les filières ayant exactement les mêmes cours partagent la même page (ex. AD & SB)
+        const seen = new Map();
+        for (const { f } of filiereList()) {
+          const sg = monthSig(f.id); if (!sg) continue;
+          if (!seen.has(sg)) seen.set(sg, []);
+          seen.get(sg).push(f.id);
+        }
+        list = [...seen.values()].map(ids => ({ ids, label: label(ids) }));
+      }
+      if (!list.length || !rowsFor(list[0].ids, list[0].formateur).some(r => r.date.startsWith(state.month))) return toast('Aucun cours à imprimer ce mois-ci', 'info');
+      printHTML(list.map(x => monthDoc(x, ses, settings)).join(''), { title: p === 'all' ? `Emplois du temps — ${list.length} page(s)` : `Emploi du temps — ${list[0].label}` });
     });
   }
 
@@ -367,7 +410,7 @@ export async function render({ el, app, query }) {
             const st = dayStatus(ds, feries, periods, state.site);
             if (st && !list.length) { const t = PERIOD_TONES[st.tone]; return `<td class="st" style="background:${t.bg};color:${t.fg}">${esc(st.label).replace(/\n/g, '<br>')}</td>`; }
             if (!list.length) return '<td class="off"></td>';
-            return `<td class="${list.length > 1 ? 'multi' : ''}">${list.map(r => `<div class="od-c"><div class="od-mod">${esc(r.module)}</div><div class="od-h"><span>${hh(r.heure_debut)}-${hh(r.heure_fin)}</span></div><div class="od-prof">${esc(r.formateur || '')}</div>${g.formateur ? `<div class="od-grp">${esc(sig(idsOf(r)))}</div>` : ''}</div>`).join('')}</td>`;
+            return `<td class="${list.length > 1 ? 'multi' : ''}">${list.map(r => `<div class="od-c"><div class="od-mod">${esc(r.module)}</div><div class="od-h"><span>${hh(r.heure_debut)}-${hh(r.heure_fin)}</span></div><div class="od-prof">${esc(profOf(r))}</div>${g.formateur ? `<div class="od-grp">${esc(sig(idsOf(r)))}</div>` : idsOf(r).some(id => !(g.ids || []).includes(id)) ? `<div class="od-grp">Commun : ${esc(sig(idsOf(r)))}</div>` : ''}</div>`).join('')}</td>`;
           }).join('')}</tr></tbody></table></div>`;
       }).join('')}
       <div class="od-nb"><u>N.B</u> :<ul>${notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></div>
