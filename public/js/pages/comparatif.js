@@ -48,7 +48,7 @@ export async function render({ el, app }) {
     const medal = i => ['🥇', '🥈', '🥉'][i] || `${i + 1}ᵉ`;
     el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Direction Générale · performances comparées · ${esc(label)}</p><h1>Comparatif des sites</h1></div>
-        <div class="page-actions"><button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button></div></div>
+        <div class="page-actions"><button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button></div></div>
       <div class="filters mb-2">
         <div class="segmented">${[['mois', 'Mois'], ['annee', 'Année']].map(([k, l]) => `<button data-per="${k}" class="${state.periode === k ? 'active' : ''}">${l}</button>`).join('')}</div>
         ${state.periode === 'mois' ? `<input class="input" type="month" id="f-month" value="${state.month}" style="width:auto" aria-label="Mois">` : `<select class="select" id="f-year" aria-label="Année">${[0, 1, 2, 3].map(i => now.getFullYear() - i).map(y => `<option ${String(y) === state.year ? 'selected' : ''}>${y}</option>`).join('')}</select>`}

@@ -11,6 +11,10 @@
   },
   "license": "UNLICENSED",
   "devDependencies": {
+    "exceljs": "^4.4.0",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
+    "jszip": "^3.10.1",
     "qrcode-generator": "^2.0.4"
   }
 }

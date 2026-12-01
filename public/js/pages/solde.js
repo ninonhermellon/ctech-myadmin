@@ -31,7 +31,7 @@ export async function render({ el, app }) {
     el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Finances · trésorerie consolidée${app.site ? ' — ' + esc(app.siteName(app.site)) : ''}</p><h1>Solde</h1></div>
         <div class="page-actions"><div class="segmented">${years.slice(0, 4).map(y => `<button data-y="${y}" class="${y === year ? 'active' : ''}">${y}</button>`).join('')}</div>
-        <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button><button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Imprimer</button></div></div>
+        <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button><button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Imprimer</button></div></div>
       <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
         ${k('Encaissements', fcfa(inc), 'fa-circle-arrow-down', 'success', `${P.length} opérations`)}
         ${k('Décaissements', fcfa(out), 'fa-circle-arrow-up', 'danger', `${E.length} opérations · part Fonds DG : ${fcfa(dg)}`)}

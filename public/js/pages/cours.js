@@ -22,7 +22,7 @@ export async function render({ el, app }) {
 
     el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Scolarité · catalogue des modules enseignés</p><h1>Cours</h1></div>
-        <div class="page-actions"><button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+        <div class="page-actions"><button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
           ${can('cours', 'c') ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-plus"></i> Nouveau cours</button>' : ''}</div></div>
       <div class="card solid">
         <div class="filters mb-2"><div class="search"><i class="fa-solid fa-magnifying-glass"></i><input class="input" id="q" type="search" placeholder="Intitulé, code…" value="${esc(q)}" aria-label="Rechercher"></div>

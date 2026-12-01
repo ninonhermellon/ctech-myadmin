@@ -24,7 +24,7 @@ export async function render({ el, app }) {
     el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Scolarité · intervenants de l'Institut</p><h1>Formateurs</h1></div>
         <div class="page-actions">
-          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
           ${can('formateurs', 'c') ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-user-plus"></i> Nouveau formateur</button>' : ''}
         </div></div>
       <div class="grid grid-3" style="margin-bottom:1.25rem">

@@ -8,9 +8,10 @@ export function docHeader(s = {}) {
     <img src="assets/img/logo.png" alt="" class="od-logo">
     <div class="od-head-txt">
       <div class="od-rep">RÉPUBLIQUE DU CONGO</div>
-      <div class="od-min">${esc((s.ministere || 'Ministère de l\'Enseignement Technique et Professionnel').toUpperCase())}</div>
+      <div class="od-min">${esc((s.ministere || 'Ministère de l\'Enseignement Supérieur').toUpperCase())}</div>
       <div class="od-inst"><span>I</span>NSTITUT <span>C</span>ONGO-<span>T</span>ECHNOLOGIE</div>
-      <div class="od-agr">AGRÉMENT DÉFINITIF ${esc(s.agrement || 'N° 0360/METP-CAB/DGAS/DEPETP')}</div>
+      ${s.agrement_ouverture ? `<div class="od-agr">Agrément de Création <u>${esc(s.agrement || '')}</u></div><div class="od-agr">Agrément d'Ouverture <u>${esc(s.agrement_ouverture)}</u></div>`
+        : `<div class="od-agr">AGRÉMENT ${esc(s.agrement || '')}</div>`}
       <div class="od-contact">Tél : ${esc(tel)}${s.facebook ? ` – Facebook : ${esc(s.facebook)}` : ''}</div>
       ${s.email ? `<div class="od-contact">Mail : <u>${esc(s.email)}</u></div>` : ''}
     </div>

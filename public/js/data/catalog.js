@@ -2,13 +2,14 @@
 export const INSTITUT = {
   nom: 'Institut C-Tech',
   nom_long: 'Institut Congo Technologie',
-  agrement: 'N° 0360/METP-CAB/DGAS/DEPETP',
+  agrement: 'N° 0384/MESRSIT-CAB.DGESUP-DAAC',
+  agrement_ouverture: 'N° 0422/MES-CAB.DGESUP-DAAC',
   slogan: 'Former aujourd\'hui les professionnels de demain',
-  telephones: '+242 06 497 03 01 · 05 079 57 58 · +242 05 557 58 32 · 05 020 74 94',
-  email: 'contact@ctech.cg',
+  telephones: '+242 06 822 91 78 / 05 557 58 32 / 06 497 03 01',
+  email: 'formationctech380@gmail.com',
   devise: 'FCFA',
   directeur: 'Directeur Général',
-  ministere: 'Ministère de l\'Enseignement Technique et Professionnel',
+  ministere: 'Ministère de l\'Enseignement Supérieur',
   facebook: 'C-Tech',
   note_emploi_temps: 'Pour des raisons organisationnelles, cet emploi du temps peut être modifié.\nL\'accès à la salle est interdit 30 minutes après le début du cours.',
 };
@@ -114,12 +115,12 @@ export const MENTIONS = n => n >= 16 ? 'Très bien' : n >= 14 ? 'Bien' : n >= 12
 
 // Composition du dossier d'inscription (pièces et fournitures à déposer)
 export const PIECES_DOSSIER = [
-  { key: 'acte_naissance', label: 'Une (1) copie en couleur de l\'acte de naissance', icon: 'fa-file-image' },
-  { key: 'diplome', label: 'Une (1) copie du dernier diplôme', icon: 'fa-scroll' },
-  { key: 'photos', label: 'Deux (2) photos format d\'identité', icon: 'fa-camera-retro' },
-  { key: 'chemise', label: 'Une (1) chemise cartonnée', icon: 'fa-folder' },
-  { key: 'markers', label: 'Un (1) paquet de markers non permanents', icon: 'fa-marker' },
-  { key: 'rame', label: 'Un (1) paquet de Rame', icon: 'fa-copy' },
-  { key: 'enveloppe', label: 'Une (1) enveloppe kaki format A4', icon: 'fa-envelope' },
-  { key: 'polo', label: 'Frais de polo', icon: 'fa-shirt', frais: true },
+  { key: 'acte_naissance', label: 'Copie en couleur de l\'acte de naissance', icon: 'fa-file-image' },
+  { key: 'diplome', label: 'Copie légalisée du dernier diplôme', icon: 'fa-scroll' },
+  { key: 'photos', label: '2 photos format d\'identité', icon: 'fa-camera-retro' },
+  { key: 'polo', label: 'Polo C-Tech', icon: 'fa-shirt', frais: true },
+  { key: 'chemise', label: '1 chemise cartonnée', icon: 'fa-folder' },
+  { key: 'enveloppe', label: '1 enveloppe kaki', icon: 'fa-envelope' },
+  { key: 'rame', label: '1 rame de papier', icon: 'fa-copy' },
+  { key: 'markers', label: '1 paquet de marker à tableau blanc', icon: 'fa-marker' },
 ];

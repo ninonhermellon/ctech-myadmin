@@ -32,7 +32,7 @@ export async function render({ el, app }) {
     el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">CQP (6 mois) · DQP (10 mois)</p><h1>Diplômes</h1></div>
         <div class="page-actions"><div class="search" style="min-width:15rem"><i class="fa-solid fa-magnifying-glass"></i><input class="input" id="q" type="search" placeholder="Nom, matricule, n° diplôme…" value="${esc(q)}"></div>
-        <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button></div></div>
+        <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button></div></div>
       <div class="hero" style="--hero-img:url('${new URL('assets/img/ceremonie-1.jpg', location.href).href}');margin-bottom:1.25rem;min-height:9rem">
         <span class="tag"><i class="fa-solid fa-graduation-cap"></i> Cérémonie de remise des diplômes</span>
         <h2>${num(D.diplomas.length)} diplômes délivrés · ${num(el2.filter(x => x.finished).length)} étudiants en fin de parcours</h2>

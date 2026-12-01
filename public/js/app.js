@@ -25,7 +25,6 @@ const PAGES = {
   utilisateurs: () => import('./pages/utilisateurs.js'),
   diplomes: () => import('./pages/diplomes.js'),
   parametres: () => import('./pages/parametres.js'),
-  tv: () => import('./pages/tv.js'),
   profil: () => import('./pages/profil.js'),
   login: () => import('./pages/login.js'),
   notifications: () => import('./pages/notifications.js'),
@@ -83,7 +82,7 @@ const ROUTES = [
   ['#/finances/encaissements', 'encaissements'], ['#/finances/decaissements', 'decaissements'], ['#/finances/solde', 'solde'], ['#/finances/rapports', 'rapports'], ['#/finances/fonds-dg', 'fonds_dg'], ['#/audit', 'audit'],
   ['#/finances/clotures', 'clotures'], ['#/finances/budgets', 'budgets'], ['#/finances/relances', 'relances'], ['#/finances/rapprochement', 'rapprochement'], ['#/comparatif-sites', 'comparatif'],
   ['#/notifications', 'notifications'], ['#/alertes', 'alertes'], ['#/espace-etudiant', 'portail'], ['#/verifier', 'verifier'], ['#/presence', 'presence'],
-  ['#/utilisateurs', 'utilisateurs'], ['#/diplomes', 'diplomes'], ['#/parametres', 'parametres'], ['#/tv', 'tv'], ['#/profil', 'profil'], ['#/connexion', 'login'],
+  ['#/utilisateurs', 'utilisateurs'], ['#/diplomes', 'diplomes'], ['#/parametres', 'parametres'], ['#/profil', 'profil'], ['#/connexion', 'login'],
 ];
 
 export const app = {
@@ -134,12 +133,6 @@ async function route() {
     return;
   }
   if (!key || key === 'login') { location.replace(firstAllowed()); return; }
-  if (key === 'tv') {
-    const mod = await PAGES.tv();
-    app.cleanup = await mod.render({ el: root, app, params, query }) || null;
-    document.querySelector('.app')?.remove();
-    return;
-  }
   if (!allowed(key)) { toast('Accès non autorisé à ce module', 'error'); location.replace(firstAllowed()); return; }
 
   if (!document.querySelector('.app')) await renderShell(root);
@@ -154,6 +147,7 @@ async function route() {
     const mod = await PAGES[key]();
     const ctx = { el: page, app, params, query };
     app.cleanup = await mod.render(ctx) || null;
+    import('./importspecs.js').then(m => m.attachIO(key, page, app)).catch(e => console.warn('IO', e));
     page.focus({ preventScroll: true });
     window.scrollTo({ top: 0 });
   } catch (e) {
@@ -208,8 +202,7 @@ async function renderShell(root) {
         <a href="#" data-action="logout" title="Déconnexion"><i class="fa-solid fa-right-from-bracket"></i><span>Déconnexion</span></a>
       </nav>
       <div class="sidebar-foot">
-        <div class="sidebar-card"><b><i class="fa-solid fa-tv"></i> Mode affichage</b><p>Diffusez les chiffres clés et les photos sur la Smart TV de l'accueil.</p>
-          <a class="btn btn-sm" style="background:#fff;color:var(--primary)" href="#/tv">Lancer</a></div>
+        <div class="sidebar-card welcome-card" id="welcome-card">${welcomeCard(u)}</div>
         ${store.mode === 'dev' ? '<span class="badge tone-warning">Développement local</span>' : ''}
       </div>
     </aside>
@@ -223,7 +216,6 @@ async function renderShell(root) {
         </div>
         <div class="topbar-actions">
           ${siteSelector}
-          <button class="icon-btn hide-sm" data-action="tv" title="Mode Smart TV" aria-label="Mode Smart TV"><i class="fa-solid fa-tv"></i></button>
           <button class="icon-btn" data-action="theme" title="Thème clair / sombre" aria-label="Changer de thème"><i class="fa-solid fa-circle-half-stroke"></i></button>
           <span class="sync-pill hidden" id="sync-pill" role="status"></span>
           <button class="icon-btn" data-action="activity" title="Activité récente" aria-label="Activité récente"><i class="fa-solid fa-clock-rotate-left"></i><span class="dot hidden" id="notif-dot"></span></button>
@@ -260,7 +252,6 @@ async function renderShell(root) {
     }
     if (act === 'close-drawer') appEl.classList.remove('drawer-open');
     if (act === 'theme') toggleTheme();
-    if (act === 'tv') location.hash = '#/tv';
     if (act === 'logout') logout();
     if (act === 'user') userMenu(a);
     if (act === 'notifs') bellPanel(a);
@@ -344,7 +335,6 @@ function userMenu(anchor) {
     <a href="#/profil?tab=apparence"><i class="fa-solid fa-image"></i> Photo & avatar</a>
     <a href="#/profil?tab=securite"><i class="fa-solid fa-key"></i> Email & mot de passe</a>
     <a href="#/parametres"><i class="fa-solid fa-gear"></i> Paramètres</a>
-    <a href="#/tv"><i class="fa-solid fa-tv"></i> Mode Smart TV</a>
     <button data-m="install" class="${window.__deferredInstall ? '' : 'hidden'}"><i class="fa-solid fa-download"></i> Installer l'application</button>
     <hr><button data-m="logout" style="color:var(--danger)"><i class="fa-solid fa-right-from-bracket"></i> Déconnexion</button>`)
     .addEventListener('click', e => {
@@ -354,9 +344,32 @@ function userMenu(anchor) {
     });
 }
 
+/* ---------------- Carte de bienvenue (pied du menu) ---------------- */
+const ENCOURAGEMENTS = [
+  'Chaque inscription est une vie qui change. Merci pour votre engagement !',
+  'La rigueur d\'aujourd\'hui fait la réputation de C-Tech demain.',
+  'Un accueil chaleureux vaut la meilleure des publicités. Bonne journée !',
+  'Former les professionnels de demain commence par votre travail d\'aujourd\'hui.',
+  'Une caisse juste, des dossiers complets : la qualité se voit dans les détails.',
+  'Ensemble, faisons de C-Tech la référence de la formation au Congo.',
+  'Votre sérieux inspire nos étudiants. Continuez ainsi !',
+  'Petits progrès chaque jour = grands résultats en fin de session.',
+  'Le succès de nos étudiants est aussi le vôtre. Bravo pour vos efforts !',
+  'Organisation, ponctualité, bienveillance : la recette C-Tech.',
+];
+function welcomeCard(u) {
+  const h = new Date().getHours();
+  const salut = h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir';
+  const day = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0)) / 864e5);
+  const msg = ENCOURAGEMENTS[(day + (u.nom_complet || '').length) % ENCOURAGEMENTS.length];
+  return `<a href="#/profil" class="wc-id" title="Mon profil">${avatar(displayName(u), userPic(u))}<span><b>${esc(u.nom_complet || displayName(u))}</b>${u.username ? `<small>@${esc(u.username)}</small>` : `<small>${esc(u.email || '')}</small>`}</span></a>
+    <p class="wc-msg"><i class="fa-solid fa-quote-left"></i> <b>${salut} ${esc(u.prenom || displayName(u).split(' ')[0])} !</b> ${esc(msg)}</p>`;
+}
+
 /** Met à jour l'avatar et le nom de l'en-tête après une modification du profil */
 export function refreshUserChip() {
   const u = store.user; if (!u) return;
+  const w = document.getElementById('welcome-card'); if (w) w.innerHTML = welcomeCard(u);
   const a = document.getElementById('chip-avatar'); if (a) a.innerHTML = avatar(displayName(u), userPic(u));
   const n = document.getElementById('chip-name'); if (n) n.textContent = displayName(u);
 }

@@ -51,7 +51,7 @@ export async function render({ el, app }) {
     el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Comptage des espèces et validation quotidienne · heure conseillée : ${esc(D.settings.heure_cloture || '18:00')}</p><h1>Clôture de caisse</h1></div>
         <div class="page-actions">
-          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
           ${can('clotures', 'c') ? `<button class="btn btn-primary" id="new"><i class="fa-solid fa-cash-register"></i> ${todayDone ? 'Clôturer une journée' : 'Clôturer la caisse du jour'}</button>` : ''}</div></div>
       <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
         ${kpi('À valider', num(pending.length), 'fa-hourglass-half', 'warning', canValidate ? 'clôtures en attente de votre validation' : 'en attente du chef de centre')}

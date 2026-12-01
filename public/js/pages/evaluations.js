@@ -126,7 +126,7 @@ export async function render({ el, app, query }) {
           <td><input class="input" type="number" step="0.25" min="0" max="${ev.bareme}" data-note="${s.id}" value="${g?.note ?? ''}" ${editable ? '' : 'disabled'} style="min-height:2.3rem;padding:.4rem .6rem" aria-label="Note de ${esc(fullName(s))}"></td>
           <td><input class="input" data-app="${s.id}" value="${esc(g?.appreciation || '')}" ${editable ? '' : 'disabled'} style="min-height:2.3rem;padding:.4rem .6rem" placeholder="—" aria-label="Appréciation"></td></tr>`; }).join('')}
         </tbody></table></div>` : empty('Aucun étudiant dans ce groupe')}`,
-      footer: `<button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button><button class="btn btn-ghost" data-close>Fermer</button>${editable && list.length ? '<button class="btn btn-primary" id="save"><i class="fa-solid fa-check"></i> Enregistrer les notes</button>' : ''}`,
+      footer: `<button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button><button class="btn btn-ghost" data-close>Fermer</button>${editable && list.length ? '<button class="btn btn-primary" id="save"><i class="fa-solid fa-check"></i> Enregistrer les notes</button>' : ''}`,
     });
     m.el.querySelector('#csv').onclick = () => downloadCSV(`notes-${ev.titre}-${ev.date}.csv`, list, [{ label: 'Matricule', value: 'matricule' }, { label: 'Nom', value: s => fullName(s) }, { label: 'Note', value: s => existing[s.id]?.note ?? '' }, { label: 'Appréciation', value: s => existing[s.id]?.appreciation ?? '' }]);
     m.el.querySelector('#save')?.addEventListener('click', async e => {

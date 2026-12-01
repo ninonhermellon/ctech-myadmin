@@ -55,7 +55,7 @@ export function studentCardHTML(s, fil, site, ses, settings = {}) {
 /* ------------------------------- Documents ------------------------------- */
 const DOCS = {
   carte: { label: 'Carte d\'étudiant', icon: 'fa-id-card' },
-  fiche: { label: 'Fiche d\'inscription', icon: 'fa-file-lines' },
+  fiche: { label: 'Formulaire d\'inscription (officiel)', icon: 'fa-file-lines' },
   attestation: { label: 'Attestation d\'inscription', icon: 'fa-file-signature' },
   certificat: { label: 'Certificat de scolarité', icon: 'fa-stamp' },
   releve: { label: 'Relevé de notes', icon: 'fa-list-ol' },
@@ -93,20 +93,8 @@ export async function studentDocument(kind, s) {
   }
 
   if (kind === 'fiche') {
-    const b = studentBalance(s, await store.all('payments'), ctx);
-    const settingsPolo = (await store.settings()).frais_polo || 5000;
-    const row = (k, v) => `<tr><th>${esc(k)}</th><td>${v || '—'}</td></tr>`;
-    html = page('FICHE D\'INSCRIPTION', `
-      <div class="doc-fiche-top"><div class="doc-photo">${s.photo ? `<img src="${esc(s.photo)}" alt="">` : 'Photo'}</div>
-        <div><p><b style="font-size:13pt">${esc(s.nom)} ${esc(s.prenom)}</b></p><p>Matricule : <b>${esc(s.matricule)}</b></p><p>Inscrit${s.sexe === 'F' ? 'e' : ''} le ${longDate(s.date_inscription)}</p><p>${esc(ses?.nom || '')}</p></div></div>
-      <h4 class="doc-h">Identité</h4><table class="doc-table">${row('Sexe', s.sexe === 'F' ? 'Féminin' : 'Masculin')}${row('Date et lieu de naissance', `${s.date_naissance ? longDate(s.date_naissance) : ''}${s.lieu_naissance ? ' à ' + esc(s.lieu_naissance) : ''}`)}${row('Niveau d\'études', esc(s.niveau_etude))}</table>
-      <h4 class="doc-h">Coordonnées</h4><table class="doc-table">${row('Téléphone', esc(s.telephone))}${row('Email', esc(s.email))}${row('Adresse', esc(s.adresse))}${row('Parent / tuteur', `${esc(s.tuteur_nom || '')} ${s.tuteur_telephone ? '— ' + esc(s.tuteur_telephone) : ''}`)}</table>
-      <h4 class="doc-h">Formation</h4><table class="doc-table">${row('Secteur', esc(sec?.nom))}${row('Filière', `${esc(fil?.nom || '')}${fil?.sigle ? ` (${esc(fil.sigle)})` : ''}`)}${row('Durée', `${s.duree_mois} mois — ${esc(DIPLOMES[s.duree_mois >= 10 ? 10 : 6])}`)}${row('Site', `${esc(site?.nom || '')} — ${esc(site?.ville || '')}`)}</table>
-      <h4 class="doc-h">Frais de formation</h4><table class="doc-table">${row('Frais d\'inscription', fcfa(b.ins))}${row('Mensualité', `${fcfa(b.men)} × ${b.duree} mois`)}${row('Coût total', `<b>${fcfa(b.total)}</b>`)}${row('Déjà versé', fcfa(b.paid))}</table>
-      <h4 class="doc-h">Composition du dossier d'inscription</h4><table class="doc-table">${PIECES_DOSSIER.map(x => { const ok = x.frais ? (b.payments || []).some(p => p.type === 'polo' && p.montant > (p.montant_rembourse || 0)) : !!s.dossier?.[x.key];
-        return `<tr><th style="width:8mm;text-align:center">${ok ? '☑' : '☐'}</th><td>${esc(x.label)}${x.frais ? ` (${num(settingsPolo)} FCFA)` : ''}</td></tr>`; }).join('')}</table>
-      <p class="small" style="margin-top:4mm">Je soussigné${s.sexe === 'F' ? 'e' : ''} certifie l'exactitude des renseignements ci-dessus et m'engage à respecter le règlement intérieur de l'Institut. Les frais versés ne sont ni remboursables ni transférables.</p>
-      <div class="doc-signs" style="margin-top:6mm"><div><b>L'étudiant${s.sexe === 'F' ? 'e' : ''}</b><div class="doc-stamp">Lu et approuvé</div></div><div><b>L'administration</b><div class="doc-stamp">Signature et cachet</div></div></div>`);
+    const payments = await store.all('payments');
+    html = officialForm({ s, ctx, settings, sites, payments });
   }
 
   if (kind === 'releve') {
@@ -176,3 +164,53 @@ export async function classListDocument(students, { title = 'LISTE DE CLASSE', s
 }
 
 export { DOCS, sessionTitle };
+
+/* ------------------------- Formulaire officiel d'inscription ------------------------- */
+const line = (v, min = '') => `<span class="of-line" style="${min ? `min-width:${min}` : ''}">${v ? esc(v) : '&nbsp;'}</span>`;
+const box = on => `<span class="of-box">${on ? '✔' : ''}</span>`;
+const ageOf = d => { const b = parseDate(d); if (!b) return ''; const n = new Date(); let a = n.getFullYear() - b.getFullYear(); if (n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) a--; return String(a); };
+const tel = t => String(t || '').replace(/^\+?242\s*/, '');
+
+/** Formulaire d'inscription conforme au modèle papier de l'Institut ; s = null → formulaire vierge */
+export function officialForm({ s = null, ctx = null, settings = {}, sites = [], payments = [] }) {
+  const fil = s && ctx?.filieres[s.filiere_id], ses = s && ctx?.sessions[s.session_id];
+  const fees = s && fil ? studentBalance(s, payments, ctx) : null;
+  const dn = s?.date_naissance ? parseDate(s.date_naissance) : null;
+  const polo = s && payments.some(p => p.student_id === s.id && p.type === 'polo' && p.montant > (p.montant_rembourse || 0));
+  const has = k => (k === 'polo' ? polo : !!s?.dossier?.[k]);
+  const piece = x => `<tr><td>${esc(x.label)}${x.frais ? ` (${num(settings.frais_polo || 5000)} FCFA)` : ''}</td><td class="of-yn">OUI ${box(s && has(x.key))}</td><td class="of-yn">NON ${box(s && !has(x.key))}</td></tr>`;
+  const half = Math.ceil(PIECES_DOSSIER.length / 2);
+  return `<div class="od-page doc-page of-page">
+    ${docHeader(settings)}
+    <div class="od-band of-title">FORMULAIRE D'INSCRIPTION</div>
+    <div class="of-top">
+      <div class="of-card"><h5>INSCRIPTION <span>(Réservé à l'administration)</span> :</h5>
+        <p>Date de l'inscription : ${line(s ? fdate(s.date_inscription, { day: '2-digit', month: '2-digit', year: 'numeric' }) : '')}</p>
+        <p>Motif d'inscription (formation choisie) : ${line(fil ? `${fil.nom}${s.duree_mois ? ` — ${s.duree_mois} mois` : ''}` : '')}</p>
+        <p>Session de : ${line(ses?.nom?.replace(/^Session\s+(de\s+)?/i, '') || '')}</p>
+        <p>Frais d'inscription : ${line(fees ? num(fees.ins) : '', '30mm')} FCFA${s?.matricule ? ` &nbsp; · &nbsp; Matricule : <b>${esc(s.matricule)}</b>` : ''}</p></div>
+      <div class="of-photo">${s?.photo ? `<img src="${esc(s.photo)}" alt="">` : 'PHOTO'}</div>
+    </div>
+    <div class="of-card"><h5>IDENTITÉ :</h5>
+      <p>Nom(s) : ${line(s?.nom)}</p>
+      <p>Prénom(s) : ${line(s?.prenom)}</p>
+      <p>Âge : ${line(s ? ageOf(s.date_naissance) : '', '12mm')} ans &nbsp; Lieu de naissance : ${line(s?.lieu_naissance, '45mm')} Date de naissance : ${line(dn ? `${String(dn.getDate()).padStart(2, '0')} / ${String(dn.getMonth() + 1).padStart(2, '0')} / ${dn.getFullYear()}` : '&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;/', '30mm')}</p>
+      <p>Sexe : M ${box(s?.sexe === 'M')} &nbsp; F ${box(s?.sexe === 'F')} (cocher) &nbsp;&nbsp; Nationalité : ${line(s?.nationalite)}</p>
+      <p>Adresse : ${line(s?.adresse, '55mm')} Quartier : ${line(s?.quartier, '30mm')} Arr. N° ${line(s?.arrondissement, '12mm')}</p>
+      <p>Téléphone : +242 ${line(tel(s?.telephone), '32mm')} / ${line(tel(s?.telephone2), '32mm')} / ${line(tel(s?.telephone3), '32mm')}</p>
+      <p>Niveau d'étude : ${line(s?.niveau_etude, '40mm')} Dernier diplôme obtenu : ${line(s?.dernier_diplome)}</p>
+      <p>Nom du Tuteur : ${line(s?.tuteur_nom, '55mm')} Profession : ${line(s?.tuteur_profession)}</p>
+      <p>Téléphone du Tuteur : +242 ${line(tel(s?.tuteur_telephone))}</p></div>
+    <div class="of-card"><h5>COMPOSITION DU DOSSIER DE L'ÉTUDIANT(E) :</h5>
+      <div class="of-pieces"><table>${PIECES_DOSSIER.slice(0, half).map(piece).join('')}</table><table>${PIECES_DOSSIER.slice(half).map(piece).join('')}</table></div></div>
+    <div class="of-card"><h5>MODALITÉ DE PAIEMENT DES FRAIS D'ÉCOLAGE :</h5>
+      <p class="of-rule">Les frais d'écolage sont payables <u>au plus tard</u> le <u>05 de chaque mois en espèces</u>.<br>Aucun remboursement n'est possible après encaissement des frais d'inscription !!!</p></div>
+    <div class="of-card of-signs"><div><u>Signature apprenant(e)</u></div><div><u>Cachet et visa du Secrétariat</u></div></div>
+    ${docFooter(sites)}
+  </div>`;
+}
+
+export async function printBlankForm() {
+  const { settings, sites } = await context();
+  printHTML(officialForm({ settings, sites }), { title: 'Formulaire d\'inscription vierge' });
+}

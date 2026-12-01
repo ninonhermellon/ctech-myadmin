@@ -49,7 +49,7 @@ export async function render({ el, app, query }) {
       <div class="page-head"><div><p class="eyebrow">Finances · deuxième caisse — ${num(taux)} % des encaissements de chaque journée</p><h1>Fonds spécial DG</h1></div>
         <div class="page-actions">
           ${visibleSites.length > 1 ? `<select class="select" id="f-site" style="width:auto">${'<option value="">Tous les sites</option>' + options(visibleSites, state.site)}</select>` : ''}
-          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
           <button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Relevé</button>
           ${canT ? '<button class="btn btn-primary" id="transfer"><i class="fa-solid fa-building-columns"></i> Transférer au DG</button>' : ''}
         </div></div>

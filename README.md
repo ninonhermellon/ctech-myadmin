@@ -39,7 +39,9 @@ extensible à d'autres sites et d'autres villes.
 | **Pointage formateurs** | 1 séance = 2 h = 5 000 FCFA (tarif et durée modifiables dans Paramètres, taux modifiable par formateur et par séance) ; pointage depuis l'emploi du temps ; salaire par formateur ; paiement → décaissement automatique (« Salaires & honoraires ») ; état de pointage / de paiement imprimable |
 | **Profil** | Prénom, nom, nom d'utilisateur (@unique), adresse, email (avec confirmation), téléphone, photo de profil (import ou appareil photo) ou avatar illustré (16 au choix), mot de passe |
 | **Déconnexion** | |
-| *Mode Smart TV* | `#/tv` : diaporama des cérémonies, chiffres clés, prochaines évaluations, bandeau d'annonce — pour l'écran de l'accueil |
+| **Import / export** | Bouton « Exporter » (PDF, Word DOCX, Excel XLSX, CSV) sur : formateurs, inscriptions, secteurs & filières, cours, emplois du temps, suivi des cours, pointage, devoirs/examens/exposés, encaissements, décaissements, solde, Fonds spécial DG, clôtures, rapports, budgets, utilisateurs, diplômes, comparatif des sites, audit, relances, rapprochement. Bouton « Importer » (XLSX, DOCX, CSV et PDF exportés par l'application) avec modèle Excel téléchargeable, contrôle ligne par ligne et aperçu avant import, sur : inscriptions, formateurs, secteurs & filières, cours, emplois du temps, devoirs/examens/exposés, budgets, encaissements, décaissements, utilisateurs |
+
+En pied de menu, une carte de bienvenue affiche la photo, le nom complet et le nom d'utilisateur de la personne connectée, avec un message d'encouragement qui change chaque jour.
 
 Le menu latéral est déplié par défaut ; le bouton ☰ le réduit à ses icônes (PC, tablette) ou ouvre le tiroir (téléphone). Le choix est mémorisé.
 
@@ -47,6 +49,9 @@ Tous les documents s'ouvrent dans un **aperçu avant impression** (cadre isolé)
 
 ### Verrouillage des opérations financières
 Un **encaissement**, un **décaissement**, un **pointage** ou un **transfert du Fonds DG** ne peut plus être modifié ni supprimé **6 heures** après son enregistrement (règle appliquée dans la base Supabase ; la date d'enregistrement ne peut pas être modifiée). Le **Super Administrateur n'est pas soumis à ce verrou**. Le paiement d'un pointage reste possible.
+
+### Formulaire officiel d'inscription
+Le document « Formulaire d'inscription (officiel) » reproduit le modèle papier de l'Institut (en-tête République du Congo / Ministère de l'Enseignement Supérieur / agréments de création et d'ouverture, cadres Inscription, Photo, Identité, Composition du dossier OUI/NON, Modalité de paiement, signatures) pré-rempli avec le dossier de l'étudiant ; un **formulaire vierge** s'imprime depuis la page Inscription. Le formulaire de saisie comprend tous les champs : nationalité, âge calculé, quartier, arrondissement, trois téléphones, dernier diplôme obtenu, profession du tuteur.
 
 ### Dossier d'inscription
 Le formulaire d'inscription comprend la composition du dossier : copie couleur de l'acte de naissance, copie du dernier diplôme, deux photos d'identité, chemise cartonnée, paquet de markers non permanents, paquet de rame, enveloppe kaki A4 et frais de polo (5 000 FCFA, modifiable dans Paramètres, encaissés avec l'inscription). Suivi dans l'onglet « Dossier » de chaque étudiant et sur la fiche d'inscription imprimée.

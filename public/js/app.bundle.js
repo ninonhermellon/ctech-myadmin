@@ -117,6 +117,631 @@
     }
   });
 
+  // public/js/ui.js
+  function toast(message, type = "success", ms = 3200) {
+    const icons = { success: "fa-circle-check", error: "fa-circle-exclamation", info: "fa-circle-info" };
+    const el = document.createElement("div");
+    el.className = `toast ${type}`;
+    el.innerHTML = `<i class="fa-solid ${icons[type] || icons.info}"></i><span>${esc(message)}</span>`;
+    document.getElementById("toasts").appendChild(el);
+    setTimeout(() => {
+      el.style.transition = "opacity .3s";
+      el.style.opacity = "0";
+      setTimeout(() => el.remove(), 300);
+    }, ms);
+  }
+  function modal({ title = "", body = "", footer = "", size = "", drawer = false, onClose } = {}) {
+    const overlay = document.createElement("div");
+    overlay.className = `overlay ${drawer ? "drawer-overlay" : ""}`;
+    overlay.innerHTML = `
+    <div class="${drawer ? "drawer" : "modal"} ${size}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      ${title ? `<div class="modal-head"><h3>${title}</h3><button class="icon-btn sm" data-close aria-label="Fermer"><i class="fa-solid fa-xmark"></i></button></div>` : ""}
+      <div class="modal-body">${body}</div>
+      ${footer ? `<div class="modal-foot">${footer}</div>` : ""}
+    </div>`;
+    const prevFocus = document.activeElement;
+    const close = () => {
+      overlay.remove();
+      document.removeEventListener("keydown", onKey);
+      if (--openCount <= 0) {
+        openCount = 0;
+        document.body.style.overflow = "";
+      }
+      prevFocus?.focus?.();
+      onClose?.();
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape" && overlay === document.querySelector(".overlay:last-of-type")) close();
+    };
+    overlay.addEventListener("mousedown", (e) => {
+      if (e.target === overlay) close();
+    });
+    overlay.addEventListener("click", (e) => {
+      if (e.target.closest("[data-close]")) close();
+    });
+    document.addEventListener("keydown", onKey);
+    document.body.appendChild(overlay);
+    document.body.style.overflow = "hidden";
+    openCount++;
+    setTimeout(() => overlay.querySelector("input:not([type=hidden]):not([readonly]), select, textarea, .btn-primary, [data-close]")?.focus(), 50);
+    return { el: overlay, body: overlay.querySelector(".modal-body"), close };
+  }
+  function confirmDialog({ title = "Confirmer", message = "", confirmLabel = "Confirmer", cancelLabel = "Annuler", tone = "danger", icon = "fa-exclamation" } = {}) {
+    return new Promise((resolve) => {
+      let done = false;
+      const m = modal({
+        size: "sm",
+        body: `<div class="dialog">
+        <div class="dialog-icon tone-${tone}"><i class="fa-solid ${icon}"></i></div>
+        <h3>${esc(title)}</h3><p>${message}</p>
+        <div class="dialog-actions">
+          <button class="btn btn-ghost" data-act="no">${esc(cancelLabel)}</button>
+          <button class="btn ${tone === "danger" ? "btn-danger" : "btn-primary"}" data-act="yes">${esc(confirmLabel)}</button>
+        </div></div>`,
+        onClose: () => {
+          if (!done) resolve(false);
+        }
+      });
+      m.el.classList.add("center-sm");
+      m.el.querySelector(".modal").style.borderRadius = "1.75rem";
+      m.el.querySelector("[data-act=no]").onclick = () => {
+        done = true;
+        resolve(false);
+        m.close();
+      };
+      m.el.querySelector("[data-act=yes]").onclick = () => {
+        done = true;
+        resolve(true);
+        m.close();
+      };
+      setTimeout(() => m.el.querySelector("[data-act=no]").focus(), 60);
+    });
+  }
+  function formModal({ title, body, submitLabel = "Enregistrer", size = "", onSubmit, onMount, drawer = false, extraFooter = "" }) {
+    const m = modal({
+      title,
+      size,
+      drawer,
+      body: `<form id="mf" novalidate>${body}<button type="submit" hidden></button></form>`,
+      footer: `${extraFooter}<button class="btn btn-ghost" data-close type="button">Annuler</button>
+             <button class="btn btn-primary" type="button" data-submit><i class="fa-solid fa-check"></i> ${esc(submitLabel)}</button>`
+    });
+    const form2 = m.el.querySelector("#mf");
+    const btn = m.el.querySelector("[data-submit]");
+    const submit = async () => {
+      if (!form2.reportValidity()) return;
+      btn.disabled = true;
+      const prev = btn.innerHTML;
+      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Enregistrement\u2026';
+      try {
+        await onSubmit(form2, m);
+        m.close();
+      } catch (e) {
+        console.error(e);
+        toast(e.message || "Une erreur est survenue", "error", 5e3);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = prev;
+      }
+    };
+    btn.onclick = submit;
+    form2.addEventListener("submit", (e) => {
+      e.preventDefault();
+      submit();
+    });
+    onMount?.(form2, m);
+    return m;
+  }
+  function dropdown(anchor, html, { align = "right", width } = {}) {
+    document.querySelectorAll(".dropdown").forEach((d) => d.remove());
+    const dd = document.createElement("div");
+    dd.className = "dropdown";
+    dd.innerHTML = html;
+    if (width) dd.style.width = width;
+    document.body.appendChild(dd);
+    const r = anchor.getBoundingClientRect();
+    const w = dd.offsetWidth;
+    let left = align === "right" ? r.right - w : r.left;
+    left = Math.max(8, Math.min(left, innerWidth - w - 8));
+    dd.style.left = left + "px";
+    dd.style.top = Math.min(r.bottom + 8, innerHeight - dd.offsetHeight - 8) + scrollY + "px";
+    const off = (e) => {
+      if (!dd.contains(e.target) && !anchor.contains(e.target)) {
+        dd.remove();
+        document.removeEventListener("mousedown", off);
+      }
+    };
+    setTimeout(() => document.addEventListener("mousedown", off));
+    dd.addEventListener("click", (e) => {
+      if (e.target.closest("a,button")) setTimeout(() => dd.remove(), 0);
+    });
+    return dd;
+  }
+  function avatar(name, photo, cls = "") {
+    return `<span class="avatar ${cls}">${photo ? `<img src="${esc(photo)}" alt="" loading="lazy">` : esc(initials(name))}</span>`;
+  }
+  function empty(text = "Aucune donn\xE9e", icon = "fa-inbox", action = "") {
+    return `<div class="empty"><i class="fa-solid ${icon}"></i><p>${esc(text)}</p>${action ? `<div class="mt-2">${action}</div>` : ""}</div>`;
+  }
+  function printDoc(html, { landscape = false, title = "Document" } = {}) {
+    const base2 = new URL(".", location.href).href;
+    return `<!doctype html><html lang="fr" data-theme="light"><head><meta charset="utf-8"><title>${esc(title)}</title>
+<base href="${base2}">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="css/app.css">
+<style>@page{size:A4 ${landscape ? "landscape" : "portrait"};margin:8mm}
+html,body{background:#fff!important;margin:0}
+body.printing{padding:6mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body.printing .print-area{display:block!important}
+@media print{body.printing{padding:0}}
+@media screen{body.printing .od-page,body.printing .doc-page{box-shadow:0 2px 14px rgba(0,0,0,.12);padding:6mm;margin:0 auto 8mm;max-width:${landscape ? "281mm" : "194mm"}}}</style>
+</head><body class="printing"><div class="print-area">${html}</div></body></html>`;
+  }
+  function whenReady(frame) {
+    return new Promise((resolve) => {
+      const doc = frame.contentDocument;
+      const imgs = [...doc.images];
+      const fonts = doc.fonts ? doc.fonts.ready.catch(() => {
+      }) : Promise.resolve();
+      Promise.all([fonts, ...imgs.map((i) => i.complete ? 1 : new Promise((r) => {
+        i.onload = i.onerror = r;
+      }))]).then(() => setTimeout(resolve, 150));
+    });
+  }
+  function printFrame(frame, title) {
+    try {
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    } catch (e) {
+      const w = window.open("", "_blank");
+      if (!w) return toast("Autorisez les fen\xEAtres pop-up pour imprimer", "error");
+      w.document.write(frame.contentDocument.documentElement.outerHTML);
+      w.document.close();
+      w.onload = () => {
+        w.focus();
+        w.print();
+      };
+    }
+  }
+  function printHTML(html, { landscape = false, title = "Aper\xE7u avant impression", direct = false } = {}) {
+    const m = modal({
+      title: `<i class="fa-solid fa-print c-primary"></i> ${esc(title)}`,
+      size: "xl",
+      body: `<div class="print-preview"><iframe title="Aper\xE7u du document"></iframe></div>`,
+      footer: `<span class="small muted grow"><i class="fa-solid fa-circle-info"></i> Format A4 ${landscape ? "paysage" : "portrait"} \xB7 choisissez \xAB Enregistrer en PDF \xBB pour obtenir un fichier.</span>
+      <button class="btn btn-ghost" data-close>Fermer</button><button class="btn btn-primary" data-print disabled><i class="fa-solid fa-print"></i> Imprimer / PDF</button>`
+    });
+    const frame = m.el.querySelector("iframe");
+    const btn = m.el.querySelector("[data-print]");
+    frame.srcdoc = printDoc(html, { landscape, title });
+    frame.onload = async () => {
+      await whenReady(frame);
+      btn.disabled = false;
+      if (direct) printFrame(frame, title);
+    };
+    btn.onclick = () => printFrame(frame, title);
+    return m;
+  }
+  function paginate(rows, page, perPage = 15) {
+    const pages = Math.max(1, Math.ceil(rows.length / perPage));
+    page = Math.min(Math.max(1, page), pages);
+    return { rows: rows.slice((page - 1) * perPage, page * perPage), page, pages, total: rows.length, from: rows.length ? (page - 1) * perPage + 1 : 0, to: Math.min(page * perPage, rows.length) };
+  }
+  function pager(p) {
+    return `<div class="pagination"><span>${p.from}\u2013${p.to} sur ${p.total}</span>
+    <div class="flex"><button class="icon-btn sm" data-page="${p.page - 1}" ${p.page <= 1 ? "disabled" : ""} aria-label="Page pr\xE9c\xE9dente"><i class="fa-solid fa-chevron-left"></i></button>
+    <span>Page ${p.page} / ${p.pages}</span>
+    <button class="icon-btn sm" data-page="${p.page + 1}" ${p.page >= p.pages ? "disabled" : ""} aria-label="Page suivante"><i class="fa-solid fa-chevron-right"></i></button></div></div>`;
+  }
+  var openCount, badge;
+  var init_ui = __esm({
+    "public/js/ui.js"() {
+      init_utils();
+      openCount = 0;
+      badge = (label, tone = "primary", plain = false) => `<span class="badge tone-${tone} ${plain ? "plain" : ""}">${esc(label)}</span>`;
+    }
+  });
+
+  // public/js/exporter.js
+  var exporter_exports = {};
+  __export(exporter_exports, {
+    FORMATS: () => FORMATS,
+    exportAs: () => exportAs,
+    exportDialog: () => exportDialog,
+    importDialog: () => importDialog,
+    readTable: () => readTable,
+    saveChunks: () => saveChunks,
+    titleFromFilename: () => titleFromFilename,
+    writeCSV: () => writeCSV
+  });
+  function loadScript(file) {
+    return loaded[file] || (loaded[file] = new Promise((res, rej) => {
+      const sc = document.createElement("script");
+      sc.src = VENDOR + file;
+      sc.onload = res;
+      sc.onerror = () => {
+        delete loaded[file];
+        rej(new Error("Module d'export indisponible (connexion requise au premier usage)."));
+      };
+      document.head.appendChild(sc);
+    }));
+  }
+  function titleFromFilename(filename) {
+    const base2 = filename.replace(/\.[a-z]+$/i, "");
+    const key = Object.keys(TITLES).sort((a, b) => b.length - a.length).find((k2) => base2.startsWith(k2));
+    const rest = key ? base2.slice(key.length).replace(/^-/, "") : "";
+    return (key ? TITLES[key] : base2.replace(/[-_]/g, " ")) + (rest ? ` (${rest.replace(/_/g, " \u2192 ")})` : "");
+  }
+  function matrix(rows, columns) {
+    return rows.map((r) => columns.map((c) => {
+      const v = typeof c.value === "function" ? c.value(r) : r[c.value];
+      return v == null ? "" : v;
+    }));
+  }
+  function writeCSV(filename, rows, columns) {
+    const lines = [columns.map((c) => c.label), ...matrix(rows, columns)].map((l) => l.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(";"));
+    save(new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" }), filename.replace(/\.\w+$/, "") + ".csv");
+  }
+  async function writeXLSX(filename, rows, columns, title) {
+    const ExcelJS = await loadExcel();
+    const settings = await store.settings().catch(() => ({}));
+    const wb = new ExcelJS.Workbook();
+    wb.creator = "C-Tech MyAdmin";
+    wb.created = /* @__PURE__ */ new Date();
+    const ws = wb.addWorksheet(title.slice(0, 31).replace(/[\\/*?:[\]]/g, " "), { views: [{ state: "frozen", ySplit: 4 }] });
+    ws.mergeCells(1, 1, 1, Math.max(1, columns.length));
+    ws.getCell(1, 1).value = `${settings.nom_long || "Institut Congo Technologie"} \u2014 ${title}`;
+    ws.getCell(1, 1).font = { bold: true, size: 14, color: { argb: "FF1E4FA1" } };
+    ws.mergeCells(2, 1, 2, Math.max(1, columns.length));
+    ws.getCell(2, 1).value = `Export\xE9 le ${(/* @__PURE__ */ new Date()).toLocaleString("fr-FR")} par ${me()?.nom_complet || ""} \xB7 ${rows.length} ligne(s)`;
+    ws.getCell(2, 1).font = { italic: true, size: 9, color: { argb: "FF64748B" } };
+    const head = ws.getRow(4);
+    columns.forEach((c, i) => {
+      const cell = head.getCell(i + 1);
+      cell.value = c.label;
+      cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E4FA1" } };
+      cell.alignment = { vertical: "middle", wrapText: true };
+    });
+    head.height = 22;
+    matrix(rows, columns).forEach((vals, ri) => {
+      const row = ws.getRow(5 + ri);
+      vals.forEach((v, i) => {
+        const cell = row.getCell(i + 1);
+        cell.value = isNum(v) ? Number(v) : clean(v);
+        if (isNum(v) && Math.abs(Number(v)) >= 1e3) cell.numFmt = "#,##0";
+        if (ri % 2) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF1F5F9" } };
+      });
+    });
+    ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4 + rows.length, column: columns.length } };
+    columns.forEach((c, i) => {
+      const len = Math.max(c.label.length, ...matrix(rows.slice(0, 300), [c]).map((v) => String(v[0]).length));
+      ws.getColumn(i + 1).width = Math.min(60, Math.max(8, len + 2));
+    });
+    const raw = wb.addWorksheet("_donnees", { state: "veryHidden" });
+    raw.getCell(1, 1).value = "CTECH-DATA";
+    raw.getCell(1, 2).value = b64(JSON.stringify({ columns: columns.map((c) => c.label), rows: matrix(rows, columns) }));
+    save(new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), filename.replace(/\.\w+$/, "") + ".xlsx");
+  }
+  async function writeDOCX(filename, rows, columns, title) {
+    const JSZip = await loadZip();
+    const settings = await store.settings().catch(() => ({}));
+    const land = columns.length > 6;
+    const W = land ? 15840 : 12240, H = land ? 12240 : 15840, margin = 720, usable = W - 2 * margin;
+    const cw = Math.floor(usable / Math.max(1, columns.length));
+    const para = (t, { b = false, sz = 20, color = "000000", align = "left" } = {}) => `<w:p><w:pPr><w:jc w:val="${align}"/><w:spacing w:after="60"/></w:pPr><w:r><w:rPr>${b ? "<w:b/>" : ""}<w:color w:val="${color}"/><w:sz w:val="${sz}"/></w:rPr><w:t xml:space="preserve">${xml(t)}</w:t></w:r></w:p>`;
+    const cell = (t, head, shade) => `<w:tc><w:tcPr><w:tcW w:w="${cw}" w:type="dxa"/>${head ? '<w:shd w:val="clear" w:color="auto" w:fill="1E4FA1"/>' : shade ? '<w:shd w:val="clear" w:color="auto" w:fill="F1F5F9"/>' : ""}</w:tcPr><w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:rPr>${head ? '<w:b/><w:color w:val="FFFFFF"/>' : ""}<w:sz w:val="${columns.length > 8 ? 14 : 17}"/></w:rPr><w:t xml:space="preserve">${xml(t)}</w:t></w:r></w:p></w:tc>`;
+    const border = (s) => `<w:${s} w:val="single" w:sz="4" w:space="0" w:color="94A3B8"/>`;
+    const table = `<w:tbl><w:tblPr><w:tblW w:w="${usable}" w:type="dxa"/><w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map(border).join("")}</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr>
+    <w:tblGrid>${columns.map(() => `<w:gridCol w:w="${cw}"/>`).join("")}</w:tblGrid>
+    <w:tr><w:trPr><w:tblHeader/></w:trPr>${columns.map((c) => cell(c.label, true)).join("")}</w:tr>
+    ${matrix(rows, columns).map((r, i) => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${r.map((v) => cell(v, false, i % 2)).join("")}</w:tr>`).join("")}</w:tbl>`;
+    const body = para("R\xC9PUBLIQUE DU CONGO", { b: true, sz: 18, align: "center" }) + para((settings.nom_long || "Institut Congo Technologie").toUpperCase(), { b: true, sz: 26, color: "1E4FA1", align: "center" }) + para(title.toUpperCase(), { b: true, sz: 24, align: "center" }) + para(`Export\xE9 le ${(/* @__PURE__ */ new Date()).toLocaleString("fr-FR")} \xB7 ${rows.length} ligne(s)`, { sz: 16, color: "64748B", align: "center" }) + table + para(`CTECH-DATA:${b64(JSON.stringify({ columns: columns.map((c) => c.label), rows: matrix(rows, columns) }))}`, { sz: 2, color: "FFFFFF" });
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    zip.file("_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    zip.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="${W}" w:h="${H}"${land ? ' w:orient="landscape"' : ""}/><w:pgMar w:top="${margin}" w:right="${margin}" w:bottom="${margin}" w:left="${margin}" w:header="400" w:footer="400" w:gutter="0"/></w:sectPr></w:body></w:document>`);
+    save(await zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }), filename.replace(/\.\w+$/, "") + ".docx");
+  }
+  async function writePDF(filename, rows, columns, title) {
+    const jsPDF = await loadPDF();
+    const settings = await store.settings().catch(() => ({}));
+    const land = columns.length > 6;
+    const doc = new jsPDF({ orientation: land ? "landscape" : "portrait", unit: "mm", format: "a4" });
+    const W = doc.internal.pageSize.getWidth();
+    try {
+      const img = await fetch("assets/img/logo.png").then((r) => r.blob()).then((b) => new Promise((r) => {
+        const f = new FileReader();
+        f.onload = () => r(f.result);
+        f.readAsDataURL(b);
+      }));
+      doc.addImage(img, "PNG", 12, 8, 16, 16);
+    } catch {
+    }
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13);
+    doc.setTextColor(30, 79, 161);
+    doc.text(clean((settings.nom_long || "Institut Congo Technologie").toUpperCase()), W / 2, 13, { align: "center" });
+    doc.setFontSize(12);
+    doc.setTextColor(0);
+    doc.text(clean(title.toUpperCase()), W / 2, 20, { align: "center" });
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(100);
+    doc.text(clean(`Export\xE9 le ${(/* @__PURE__ */ new Date()).toLocaleString("fr-FR")} par ${me()?.nom_complet || ""} \xB7 ${rows.length} ligne(s)`), W / 2, 25, { align: "center" });
+    window.autoTable(doc, {
+      startY: 29,
+      head: [columns.map((c) => clean(c.label))],
+      body: matrix(rows, columns).map((r) => r.map(clean)),
+      styles: { fontSize: columns.length > 9 ? 6.5 : columns.length > 6 ? 7.5 : 8.5, cellPadding: 1.4, overflow: "linebreak" },
+      headStyles: { fillColor: [30, 79, 161], textColor: 255, fontStyle: "bold" },
+      alternateRowStyles: { fillColor: [241, 245, 249] },
+      margin: { left: 10, right: 10 },
+      didDrawPage: (d) => {
+        doc.setFontSize(7);
+        doc.setTextColor(120);
+        doc.text(`C-Tech MyAdmin \xB7 page ${d.pageNumber}`, W - 10, doc.internal.pageSize.getHeight() - 6, { align: "right" });
+      }
+    });
+    doc.setDocumentProperties({ title: clean(title), author: "C-Tech MyAdmin", keywords: "CTECH-DATA:" + b64(JSON.stringify({ columns: columns.map((c) => c.label), rows: matrix(rows, columns) })) });
+    doc.save(filename.replace(/\.\w+$/, "") + ".pdf");
+  }
+  async function exportAs(format, filename, rows, columns, title = titleFromFilename(filename)) {
+    if (!rows.length) toast("Aucune ligne \xE0 exporter : le fichier ne contiendra que les en-t\xEAtes", "info");
+    if (format === "csv") return writeCSV(filename, rows, columns);
+    if (format === "xlsx") return writeXLSX(filename, rows, columns, title);
+    if (format === "docx") return writeDOCX(filename, rows, columns, title);
+    if (format === "pdf") return writePDF(filename, rows, columns, title);
+  }
+  function exportDialog(filename, rows, columns, { title } = {}) {
+    title || (title = titleFromFilename(filename));
+    const m = modal({
+      title: `<i class="fa-solid fa-file-export c-primary"></i> Exporter \u2014 ${esc(title)}`,
+      body: `<p class="small muted mb-2">${rows.length} ligne(s) \xB7 ${columns.length} colonne(s)</p>
+      <div class="export-grid">${Object.entries(FORMATS).map(([k2, f]) => `<button class="export-opt" data-fmt="${k2}"><i class="fa-solid ${f.icon}" style="color:${f.color}"></i><b>${f.label}</b><span>${f.desc}</span></button>`).join("")}</div>`
+    });
+    m.el.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-fmt]");
+      if (!b) return;
+      b.disabled = true;
+      const old = b.innerHTML;
+      b.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><b>Pr\xE9paration\u2026</b>';
+      try {
+        await exportAs(b.dataset.fmt, filename, rows, columns, title);
+        toast(`Export ${FORMATS[b.dataset.fmt].label} t\xE9l\xE9charg\xE9`);
+        m.close();
+      } catch (err) {
+        console.error(err);
+        toast(err.message, "error", 6e3);
+        b.disabled = false;
+        b.innerHTML = old;
+      }
+    });
+  }
+  function parseCSV(text) {
+    const first = text.split(/\r?\n/)[0] || "";
+    const sep = [";", "	", ","].sort((a, b) => first.split(b).length - first.split(a).length)[0];
+    const rows = [];
+    let row = [], cur = "", q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) {
+        if (c === '"' && text[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else if (c === '"') q = false;
+        else cur += c;
+        continue;
+      }
+      if (c === '"') q = true;
+      else if (c === sep) {
+        row.push(cur.trim());
+        cur = "";
+      } else if (c === "\n" || c === "\r") {
+        if (c === "\r" && text[i + 1] === "\n") i++;
+        row.push(cur.trim());
+        if (row.some(Boolean)) rows.push(row);
+        row = [];
+        cur = "";
+      } else cur += c;
+    }
+    row.push(cur.trim());
+    if (row.some(Boolean)) rows.push(row);
+    return rows;
+  }
+  async function readTable(file) {
+    const ext = file.name.split(".").pop().toLowerCase();
+    if (ext === "csv" || ext === "txt") return parseCSV((await file.text()).replace(/^﻿/, ""));
+    if (ext === "xlsx") {
+      const ExcelJS = await loadExcel();
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(await file.arrayBuffer());
+      const raw = wb.getWorksheet("_donnees");
+      if (raw && raw.getCell(1, 1).value === "CTECH-DATA") {
+        const d = JSON.parse(unb64(raw.getCell(1, 2).value));
+        return [d.columns, ...d.rows];
+      }
+      const ws = wb.worksheets.find((w) => w.state === "visible" || !w.state) || wb.worksheets[0];
+      const out = [];
+      ws.eachRow({ includeEmpty: false }, (row) => {
+        const vals = [];
+        row.eachCell({ includeEmpty: true }, (c, i) => {
+          let v = c.value;
+          if (v && typeof v === "object") v = v instanceof Date ? iso(v) : v.text ?? v.result ?? v.richText?.map((t) => t.text).join("") ?? "";
+          vals[i - 1] = v == null ? "" : String(v).trim();
+        });
+        if (vals.some(Boolean)) out.push(vals);
+      });
+      return out;
+    }
+    if (ext === "docx") {
+      const JSZip = await loadZip();
+      const zip = await JSZip.loadAsync(await file.arrayBuffer());
+      const x = await zip.file("word/document.xml").async("string");
+      const emb = embedded(x);
+      if (emb) return emb;
+      const dom = new DOMParser().parseFromString(x, "application/xml");
+      const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+      const tbl = dom.getElementsByTagNameNS(W, "tbl")[0];
+      if (!tbl) throw new Error("Aucun tableau trouv\xE9 dans ce document Word.");
+      return [...tbl.getElementsByTagNameNS(W, "tr")].map((tr) => [...tr.getElementsByTagNameNS(W, "tc")].map((tc) => [...tc.getElementsByTagNameNS(W, "t")].map((t) => t.textContent).join("").trim()));
+    }
+    if (ext === "pdf") {
+      const txt = new TextDecoder("latin1").decode(await file.arrayBuffer());
+      const emb = embedded(txt);
+      if (!emb) throw new Error("Ce PDF ne contient pas de donn\xE9es lisibles : seuls les PDF export\xE9s par C-Tech MyAdmin peuvent \xEAtre r\xE9import\xE9s. Utilisez de pr\xE9f\xE9rence Excel, Word ou CSV.");
+      return emb;
+    }
+    throw new Error("Format non pris en charge : utilisez un fichier PDF, DOCX, XLSX ou CSV.");
+  }
+  function importDialog(spec) {
+    let parsed = null;
+    const m = modal({
+      title: `<i class="fa-solid fa-file-import c-primary"></i> Importer \u2014 ${esc(spec.title)}`,
+      size: "lg",
+      body: `<div class="stack">
+      <p class="small muted">Formats accept\xE9s : <b>Excel (XLSX)</b>, <b>Word (DOCX, premier tableau)</b>, <b>CSV</b> et <b>PDF export\xE9 par C-Tech MyAdmin</b>. La premi\xE8re ligne doit contenir les en-t\xEAtes de colonnes.</p>
+      <div class="small"><b>Colonnes reconnues :</b> ${spec.columns.map((c) => `<span class="tag" style="margin:.1rem">${esc(c.label)}${c.required ? " *" : ""}</span>`).join(" ")}</div>
+      <div class="flex flex-wrap" style="gap:.5rem"><label class="btn btn-primary" style="cursor:pointer"><i class="fa-solid fa-folder-open"></i> Choisir un fichier<input type="file" id="imp-file" accept=".xlsx,.csv,.docx,.pdf,.txt" hidden></label>
+        <button class="btn btn-ghost" id="imp-model"><i class="fa-solid fa-file-excel"></i> T\xE9l\xE9charger le mod\xE8le Excel</button></div>
+      <div id="imp-prev"></div></div>`,
+      footer: '<button class="btn btn-ghost" data-close>Annuler</button><button class="btn btn-primary" id="imp-go" disabled><i class="fa-solid fa-check"></i> Importer</button>'
+    });
+    const prev = m.el.querySelector("#imp-prev"), go = m.el.querySelector("#imp-go");
+    m.el.querySelector("#imp-model").onclick = () => exportAs("xlsx", `modele-import-${normalize(spec.title).replace(/\s+/g, "-")}.xlsx`, spec.sample || [], spec.columns.map((c) => ({ label: c.label, value: c.key })), `Mod\xE8le d'import \u2014 ${spec.title}`).catch((e) => toast(e.message, "error"));
+    m.el.querySelector("#imp-file").onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      prev.innerHTML = '<div class="spinner"></div>';
+      go.disabled = true;
+      try {
+        const table = await readTable(file);
+        if (table.length < 2) throw new Error("Le fichier ne contient aucune ligne de donn\xE9es.");
+        const head = table[0].map((h) => normalize(String(h).replace(/\s*\*$/, "")));
+        const idx = spec.columns.map((c) => head.findIndex((h) => [c.label, c.key, ...c.aliases || []].map((x) => normalize(x)).includes(h)));
+        const missing = spec.columns.filter((c, i) => c.required && idx[i] < 0);
+        if (missing.length) throw new Error(`Colonne(s) obligatoire(s) absente(s) : ${missing.map((c) => c.label).join(", ")}`);
+        const ctx = spec.context ? await spec.context() : {};
+        parsed = table.slice(1).map((r, n) => {
+          const obj = Object.fromEntries(spec.columns.map((c, i) => [c.key, idx[i] >= 0 ? String(r[idx[i]] ?? "").trim() : ""]));
+          try {
+            const miss = spec.columns.filter((c) => c.required && !obj[c.key]);
+            if (miss.length) throw new Error(`${miss.map((c) => c.label).join(", ")} manquant(s)`);
+            return { n: n + 2, obj, rec: spec.build(obj, ctx) };
+          } catch (err) {
+            return { n: n + 2, obj, error: err.message };
+          }
+        });
+        const ok = parsed.filter((p) => !p.error), ko = parsed.filter((p) => p.error);
+        const shown = spec.columns.filter((c, i) => idx[i] >= 0).slice(0, 6);
+        prev.innerHTML = `<div class="flex flex-wrap" style="gap:.5rem"><span class="badge tone-success">${ok.length} ligne(s) valide(s)</span>${ko.length ? `<span class="badge tone-danger">${ko.length} ligne(s) en erreur (ignor\xE9es)</span>` : ""}<span class="badge tone-primary plain">${esc(file.name)}</span></div>
+        <div class="table-wrap mt-1" style="max-height:20rem;overflow:auto"><table class="table"><thead><tr><th>Ligne</th>${shown.map((c) => `<th>${esc(c.label)}</th>`).join("")}<th>Contr\xF4le</th></tr></thead><tbody>
+        ${parsed.slice(0, 200).map((p) => `<tr><td>${p.n}</td>${shown.map((c) => `<td class="small">${esc(p.obj[c.key])}</td>`).join("")}<td class="small ${p.error ? "c-danger" : "c-success"}">${p.error ? esc(p.error) : '<i class="fa-solid fa-check"></i> OK'}</td></tr>`).join("")}</tbody></table></div>
+        ${parsed.length > 200 ? `<p class="tiny muted">\u2026 ${parsed.length - 200} ligne(s) suppl\xE9mentaire(s) non affich\xE9e(s).</p>` : ""}`;
+        go.disabled = !ok.length;
+        go.innerHTML = `<i class="fa-solid fa-check"></i> Importer ${ok.length} ligne(s)`;
+      } catch (err) {
+        prev.innerHTML = `<div class="list-item" style="background:var(--danger-100,#fee2e2)"><i class="fa-solid fa-triangle-exclamation c-danger"></i><span class="grow small">${esc(err.message)}</span></div>`;
+      }
+    };
+    go.onclick = async () => {
+      const recs = parsed.filter((p) => !p.error).map((p) => p.rec);
+      go.disabled = true;
+      go.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Import en cours\u2026';
+      try {
+        const n = await spec.save(recs);
+        toast(`${n ?? recs.length} ligne(s) import\xE9e(s)`);
+        m.close();
+        spec.onDone?.();
+      } catch (err) {
+        toast(err.message, "error", 7e3);
+        go.disabled = false;
+        go.innerHTML = `<i class="fa-solid fa-check"></i> R\xE9essayer`;
+      }
+    };
+  }
+  async function saveChunks(table, recs, size = 200) {
+    let n = 0;
+    for (let i = 0; i < recs.length; i += size) {
+      const part = recs.slice(i, i + size);
+      await store.insertMany(table, part);
+      n += part.length;
+    }
+    return n;
+  }
+  var VENDOR, loaded, loadPDF, loadExcel, loadZip, FORMATS, TITLES, clean, isNum, save, b64, unb64, xml, embedded;
+  var init_exporter = __esm({
+    "public/js/exporter.js"() {
+      init_store();
+      init_auth();
+      init_utils();
+      init_ui();
+      VENDOR = "vendor/";
+      loaded = {};
+      loadPDF = async () => {
+        await loadScript("jspdf.umd.min.js");
+        await loadScript("jspdf.plugin.autotable.min.js");
+        return window.jspdf.jsPDF;
+      };
+      loadExcel = async () => {
+        await loadScript("exceljs.min.js");
+        return window.ExcelJS;
+      };
+      loadZip = async () => {
+        await loadScript("jszip.min.js");
+        return window.JSZip;
+      };
+      FORMATS = {
+        pdf: { label: "PDF", icon: "fa-file-pdf", color: "#dc2626", desc: "Document imprimable, mis en page" },
+        docx: { label: "Word (DOCX)", icon: "fa-file-word", color: "#2563eb", desc: "Modifiable dans Word / LibreOffice" },
+        xlsx: { label: "Excel (XLSX)", icon: "fa-file-excel", color: "#16a34a", desc: "Tableur, calculs et filtres" },
+        csv: { label: "CSV", icon: "fa-file-csv", color: "#64748b", desc: "Texte s\xE9par\xE9 par \xAB ; \xBB, universel" }
+      };
+      TITLES = {
+        etudiants: "Inscriptions \u2014 liste des \xE9tudiants",
+        formateurs: "Formateurs",
+        cours: "Cours",
+        filieres: "Secteurs et fili\xE8res",
+        "emploi-du-temps": "Emploi du temps",
+        "suivi-des-cours": "Suivi des cours (cahier d'\xE9margement)",
+        pointage: "Pointage des formateurs",
+        evaluations: "Devoirs, examens et expos\xE9s",
+        notes: "Notes",
+        encaissements: "Encaissements",
+        decaissements: "D\xE9caissements",
+        solde: "Solde et tr\xE9sorerie",
+        "fonds-dg": "Fonds sp\xE9cial DG",
+        clotures: "Cl\xF4tures de caisse",
+        rapports: "Rapports financiers",
+        budgets: "Budgets",
+        utilisateurs: "Utilisateurs",
+        diplomes: "Dipl\xF4mes",
+        "comparatif-sites": "Comparatif des sites",
+        audit: "Journal d'audit",
+        relances: "Relances des impay\xE9s",
+        rapprochement: "Rapprochement Mobile Money"
+      };
+      clean = (v) => String(v ?? "").replace(/[  ]/g, " ").replace(/[\u{1F300}-\u{1FAFF}☀-➿]/gu, "").trim();
+      isNum = (v) => typeof v === "number" || typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v.trim()) && v.trim().length < 15 && !/^0\d/.test(v.trim());
+      save = (blob, filename) => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2e3);
+      };
+      b64 = (s) => btoa(unescape(encodeURIComponent(s)));
+      unb64 = (s) => decodeURIComponent(escape(atob(s)));
+      xml = (s) => clean(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      embedded = (s) => {
+        const m = String(s).match(/CTECH-DATA:([A-Za-z0-9+/=]+)/);
+        if (!m) return null;
+        const d = JSON.parse(unb64(m[1]));
+        return [d.columns, ...d.rows];
+      };
+    }
+  });
+
   // public/js/utils.js
   function esc(v) {
     return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -186,15 +811,8 @@
   function normalize(s) {
     return String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   }
-  function downloadCSV(filename, rows, columns) {
-    const head = columns.map((c) => c.label);
-    const lines = [head, ...rows.map((r) => columns.map((c) => typeof c.value === "function" ? c.value(r) : r[c.value]))].map((line) => line.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";"));
-    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = filename;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1e3);
+  function downloadCSV(filename, rows, columns, opts = {}) {
+    Promise.resolve().then(() => (init_exporter(), exporter_exports)).then((m) => m.exportDialog(filename, rows, columns, opts));
   }
   function readFileAsDataURL(file, maxSize = 360) {
     return new Promise((resolve, reject) => {
@@ -226,9 +844,9 @@
     }
     return out;
   }
-  function options(list, selected, { value = "id", label = "nom", empty: empty2 } = {}) {
+  function options(list2, selected, { value = "id", label = "nom", empty: empty2 } = {}) {
     const lab = typeof label === "function" ? label : (x) => x[label];
-    return (empty2 !== void 0 ? `<option value="">${esc(empty2)}</option>` : "") + list.map((x) => `<option value="${esc(x[value])}" ${String(x[value]) === String(selected ?? "") ? "selected" : ""}>${esc(lab(x))}</option>`).join("");
+    return (empty2 !== void 0 ? `<option value="">${esc(empty2)}</option>` : "") + list2.map((x) => `<option value="${esc(x[value])}" ${String(x[value]) === String(selected ?? "") ? "selected" : ""}>${esc(lab(x))}</option>`).join("");
   }
   function numberToFrench(n) {
     n = Math.floor(Math.abs(Number(n) || 0));
@@ -280,13 +898,14 @@
       INSTITUT = {
         nom: "Institut C-Tech",
         nom_long: "Institut Congo Technologie",
-        agrement: "N\xB0 0360/METP-CAB/DGAS/DEPETP",
+        agrement: "N\xB0 0384/MESRSIT-CAB.DGESUP-DAAC",
+        agrement_ouverture: "N\xB0 0422/MES-CAB.DGESUP-DAAC",
         slogan: "Former aujourd'hui les professionnels de demain",
-        telephones: "+242 06 497 03 01 \xB7 05 079 57 58 \xB7 +242 05 557 58 32 \xB7 05 020 74 94",
-        email: "contact@ctech.cg",
+        telephones: "+242 06 822 91 78 / 05 557 58 32 / 06 497 03 01",
+        email: "formationctech380@gmail.com",
         devise: "FCFA",
         directeur: "Directeur G\xE9n\xE9ral",
-        ministere: "Minist\xE8re de l'Enseignement Technique et Professionnel",
+        ministere: "Minist\xE8re de l'Enseignement Sup\xE9rieur",
         facebook: "C-Tech",
         note_emploi_temps: "Pour des raisons organisationnelles, cet emploi du temps peut \xEAtre modifi\xE9.\nL'acc\xE8s \xE0 la salle est interdit 30 minutes apr\xE8s le d\xE9but du cours."
       };
@@ -394,14 +1013,14 @@
       };
       MENTIONS = (n) => n >= 16 ? "Tr\xE8s bien" : n >= 14 ? "Bien" : n >= 12 ? "Assez bien" : n >= 10 ? "Passable" : "Ajourn\xE9";
       PIECES_DOSSIER = [
-        { key: "acte_naissance", label: "Une (1) copie en couleur de l'acte de naissance", icon: "fa-file-image" },
-        { key: "diplome", label: "Une (1) copie du dernier dipl\xF4me", icon: "fa-scroll" },
-        { key: "photos", label: "Deux (2) photos format d'identit\xE9", icon: "fa-camera-retro" },
-        { key: "chemise", label: "Une (1) chemise cartonn\xE9e", icon: "fa-folder" },
-        { key: "markers", label: "Un (1) paquet de markers non permanents", icon: "fa-marker" },
-        { key: "rame", label: "Un (1) paquet de Rame", icon: "fa-copy" },
-        { key: "enveloppe", label: "Une (1) enveloppe kaki format A4", icon: "fa-envelope" },
-        { key: "polo", label: "Frais de polo", icon: "fa-shirt", frais: true }
+        { key: "acte_naissance", label: "Copie en couleur de l'acte de naissance", icon: "fa-file-image" },
+        { key: "diplome", label: "Copie l\xE9galis\xE9e du dernier dipl\xF4me", icon: "fa-scroll" },
+        { key: "photos", label: "2 photos format d'identit\xE9", icon: "fa-camera-retro" },
+        { key: "polo", label: "Polo C-Tech", icon: "fa-shirt", frais: true },
+        { key: "chemise", label: "1 chemise cartonn\xE9e", icon: "fa-folder" },
+        { key: "enveloppe", label: "1 enveloppe kaki", icon: "fa-envelope" },
+        { key: "rame", label: "1 rame de papier", icon: "fa-copy" },
+        { key: "markers", label: "1 paquet de marker \xE0 tableau blanc", icon: "fa-marker" }
       ];
     }
   });
@@ -651,7 +1270,7 @@
         /** Fonctions serveur émulées (mêmes réponses que la base Supabase) */
         async rpc(fn, a = {}) {
           const db = this.db;
-          const save = () => this.persist();
+          const save2 = () => this.persist();
           const st = (m) => db.students.find((x) => x.matricule === String(m || "").trim().toUpperCase());
           switch (fn) {
             case "audit_login":
@@ -664,12 +1283,12 @@
                 v.derniere_vue = (/* @__PURE__ */ new Date()).toISOString();
                 v.confirme || (v.confirme = !!a.p_confirme);
               } else db.alertes_vues.push({ alerte_id: a.p_id, user_id: currentUser?.id, vues: 1, premiere_vue: (/* @__PURE__ */ new Date()).toISOString(), derniere_vue: (/* @__PURE__ */ new Date()).toISOString(), confirme: !!a.p_confirme });
-              save();
+              save2();
               return null;
             }
             case "envoyer_notification":
               devNotify(db, a.p_cible, a.p_site, "info", a.p_niveau || "info", a.p_titre, a.p_message, null, { par: currentUser?.nom_complet });
-              save();
+              save2();
               return 1;
             case "verifier_recu": {
               const p = db.payments.find((x) => x.recu_no === String(a.p_recu).toUpperCase() && x.id.replace(/-/g, "").slice(0, 8).toUpperCase() === String(a.p_code).toUpperCase());
@@ -714,7 +1333,7 @@
               if (s2.site_id !== ps.site_id || !ps.filiere_ids.includes(s2.filiere_id)) throw new Error("Vous n'\xEAtes pas inscrit(e) \xE0 cette s\xE9ance.");
               db.presences || (db.presences = []);
               if (!db.presences.some((x) => x.presence_session_id === ps.id && x.student_id === s2.id)) db.presences.push({ id: uid(), presence_session_id: ps.id, student_id: s2.id, site_id: ps.site_id, date: ps.date, mode: "qr", created_at: (/* @__PURE__ */ new Date()).toISOString() });
-              save();
+              save2();
               return { ok: true, nom: `${s2.prenom} ${s2.nom}`, module: ps.module, heure: (/* @__PURE__ */ new Date()).toTimeString().slice(0, 5) };
             }
             case "faire_sauvegarde": {
@@ -724,7 +1343,7 @@
               const r = { id: uid(), auto: !!a.p_auto, contenu, lignes: Object.values(rest).reduce((n, t) => n + (t?.length || 0), 0), taille: JSON.stringify(rest).length, par: currentUser?.nom_complet, created_at: (/* @__PURE__ */ new Date()).toISOString() };
               db.sauvegardes.unshift(r);
               db.sauvegardes = db.sauvegardes.slice(0, 5);
-              save();
+              save2();
               return r.id;
             }
             case "liste_sauvegardes":
@@ -1143,8 +1762,8 @@
         /** Mise à jour de sa propre fiche (champs personnels uniquement) */
         async updateOwnProfile(patch) {
           const allowed2 = ["prenom", "nom", "nom_complet", "username", "telephone", "adresse", "photo", "avatar"];
-          const clean = Object.fromEntries(Object.entries(patch).filter(([k2]) => allowed2.includes(k2)));
-          await backend.update("profiles", this.user.id, clean);
+          const clean2 = Object.fromEntries(Object.entries(patch).filter(([k2]) => allowed2.includes(k2)));
+          await backend.update("profiles", this.user.id, clean2);
           cache.delete("profiles");
           emit("profiles");
           await this.refreshUser();
@@ -1201,9 +1820,9 @@
           const rest = [];
           for (const item of q) {
             try {
-              const { _pending, ...clean } = item.row;
-              delete clean.created_at;
-              await backend.insert(item.table, clean);
+              const { _pending, ...clean2 } = item.row;
+              delete clean2.created_at;
+              await backend.insert(item.table, clean2);
               ok++;
               cache.delete(item.table);
               emit(item.table);
@@ -1273,231 +1892,6 @@
           addFailed: (f) => ls("ctech.queue.failed", [...ls("ctech.queue.failed") || [], ...f])
         };
       })();
-    }
-  });
-
-  // public/js/ui.js
-  function toast(message, type = "success", ms = 3200) {
-    const icons = { success: "fa-circle-check", error: "fa-circle-exclamation", info: "fa-circle-info" };
-    const el = document.createElement("div");
-    el.className = `toast ${type}`;
-    el.innerHTML = `<i class="fa-solid ${icons[type] || icons.info}"></i><span>${esc(message)}</span>`;
-    document.getElementById("toasts").appendChild(el);
-    setTimeout(() => {
-      el.style.transition = "opacity .3s";
-      el.style.opacity = "0";
-      setTimeout(() => el.remove(), 300);
-    }, ms);
-  }
-  function modal({ title = "", body = "", footer = "", size = "", drawer = false, onClose } = {}) {
-    const overlay = document.createElement("div");
-    overlay.className = `overlay ${drawer ? "drawer-overlay" : ""}`;
-    overlay.innerHTML = `
-    <div class="${drawer ? "drawer" : "modal"} ${size}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-      ${title ? `<div class="modal-head"><h3>${title}</h3><button class="icon-btn sm" data-close aria-label="Fermer"><i class="fa-solid fa-xmark"></i></button></div>` : ""}
-      <div class="modal-body">${body}</div>
-      ${footer ? `<div class="modal-foot">${footer}</div>` : ""}
-    </div>`;
-    const prevFocus = document.activeElement;
-    const close = () => {
-      overlay.remove();
-      document.removeEventListener("keydown", onKey);
-      if (--openCount <= 0) {
-        openCount = 0;
-        document.body.style.overflow = "";
-      }
-      prevFocus?.focus?.();
-      onClose?.();
-    };
-    const onKey = (e) => {
-      if (e.key === "Escape" && overlay === document.querySelector(".overlay:last-of-type")) close();
-    };
-    overlay.addEventListener("mousedown", (e) => {
-      if (e.target === overlay) close();
-    });
-    overlay.addEventListener("click", (e) => {
-      if (e.target.closest("[data-close]")) close();
-    });
-    document.addEventListener("keydown", onKey);
-    document.body.appendChild(overlay);
-    document.body.style.overflow = "hidden";
-    openCount++;
-    setTimeout(() => overlay.querySelector("input:not([type=hidden]):not([readonly]), select, textarea, .btn-primary, [data-close]")?.focus(), 50);
-    return { el: overlay, body: overlay.querySelector(".modal-body"), close };
-  }
-  function confirmDialog({ title = "Confirmer", message = "", confirmLabel = "Confirmer", cancelLabel = "Annuler", tone = "danger", icon = "fa-exclamation" } = {}) {
-    return new Promise((resolve) => {
-      let done = false;
-      const m = modal({
-        size: "sm",
-        body: `<div class="dialog">
-        <div class="dialog-icon tone-${tone}"><i class="fa-solid ${icon}"></i></div>
-        <h3>${esc(title)}</h3><p>${message}</p>
-        <div class="dialog-actions">
-          <button class="btn btn-ghost" data-act="no">${esc(cancelLabel)}</button>
-          <button class="btn ${tone === "danger" ? "btn-danger" : "btn-primary"}" data-act="yes">${esc(confirmLabel)}</button>
-        </div></div>`,
-        onClose: () => {
-          if (!done) resolve(false);
-        }
-      });
-      m.el.classList.add("center-sm");
-      m.el.querySelector(".modal").style.borderRadius = "1.75rem";
-      m.el.querySelector("[data-act=no]").onclick = () => {
-        done = true;
-        resolve(false);
-        m.close();
-      };
-      m.el.querySelector("[data-act=yes]").onclick = () => {
-        done = true;
-        resolve(true);
-        m.close();
-      };
-      setTimeout(() => m.el.querySelector("[data-act=no]").focus(), 60);
-    });
-  }
-  function formModal({ title, body, submitLabel = "Enregistrer", size = "", onSubmit, onMount, drawer = false, extraFooter = "" }) {
-    const m = modal({
-      title,
-      size,
-      drawer,
-      body: `<form id="mf" novalidate>${body}<button type="submit" hidden></button></form>`,
-      footer: `${extraFooter}<button class="btn btn-ghost" data-close type="button">Annuler</button>
-             <button class="btn btn-primary" type="button" data-submit><i class="fa-solid fa-check"></i> ${esc(submitLabel)}</button>`
-    });
-    const form2 = m.el.querySelector("#mf");
-    const btn = m.el.querySelector("[data-submit]");
-    const submit = async () => {
-      if (!form2.reportValidity()) return;
-      btn.disabled = true;
-      const prev = btn.innerHTML;
-      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Enregistrement\u2026';
-      try {
-        await onSubmit(form2, m);
-        m.close();
-      } catch (e) {
-        console.error(e);
-        toast(e.message || "Une erreur est survenue", "error", 5e3);
-      } finally {
-        btn.disabled = false;
-        btn.innerHTML = prev;
-      }
-    };
-    btn.onclick = submit;
-    form2.addEventListener("submit", (e) => {
-      e.preventDefault();
-      submit();
-    });
-    onMount?.(form2, m);
-    return m;
-  }
-  function dropdown(anchor, html, { align = "right", width } = {}) {
-    document.querySelectorAll(".dropdown").forEach((d) => d.remove());
-    const dd = document.createElement("div");
-    dd.className = "dropdown";
-    dd.innerHTML = html;
-    if (width) dd.style.width = width;
-    document.body.appendChild(dd);
-    const r = anchor.getBoundingClientRect();
-    const w = dd.offsetWidth;
-    let left = align === "right" ? r.right - w : r.left;
-    left = Math.max(8, Math.min(left, innerWidth - w - 8));
-    dd.style.left = left + "px";
-    dd.style.top = Math.min(r.bottom + 8, innerHeight - dd.offsetHeight - 8) + scrollY + "px";
-    const off = (e) => {
-      if (!dd.contains(e.target) && !anchor.contains(e.target)) {
-        dd.remove();
-        document.removeEventListener("mousedown", off);
-      }
-    };
-    setTimeout(() => document.addEventListener("mousedown", off));
-    dd.addEventListener("click", (e) => {
-      if (e.target.closest("a,button")) setTimeout(() => dd.remove(), 0);
-    });
-    return dd;
-  }
-  function avatar(name, photo, cls = "") {
-    return `<span class="avatar ${cls}">${photo ? `<img src="${esc(photo)}" alt="" loading="lazy">` : esc(initials(name))}</span>`;
-  }
-  function empty(text = "Aucune donn\xE9e", icon = "fa-inbox", action = "") {
-    return `<div class="empty"><i class="fa-solid ${icon}"></i><p>${esc(text)}</p>${action ? `<div class="mt-2">${action}</div>` : ""}</div>`;
-  }
-  function printDoc(html, { landscape = false, title = "Document" } = {}) {
-    const base = new URL(".", location.href).href;
-    return `<!doctype html><html lang="fr" data-theme="light"><head><meta charset="utf-8"><title>${esc(title)}</title>
-<base href="${base}">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap">
-<link rel="stylesheet" href="css/app.css">
-<style>@page{size:A4 ${landscape ? "landscape" : "portrait"};margin:8mm}
-html,body{background:#fff!important;margin:0}
-body.printing{padding:6mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-body.printing .print-area{display:block!important}
-@media print{body.printing{padding:0}}
-@media screen{body.printing .od-page,body.printing .doc-page{box-shadow:0 2px 14px rgba(0,0,0,.12);padding:6mm;margin:0 auto 8mm;max-width:${landscape ? "281mm" : "194mm"}}}</style>
-</head><body class="printing"><div class="print-area">${html}</div></body></html>`;
-  }
-  function whenReady(frame) {
-    return new Promise((resolve) => {
-      const doc = frame.contentDocument;
-      const imgs = [...doc.images];
-      const fonts = doc.fonts ? doc.fonts.ready.catch(() => {
-      }) : Promise.resolve();
-      Promise.all([fonts, ...imgs.map((i) => i.complete ? 1 : new Promise((r) => {
-        i.onload = i.onerror = r;
-      }))]).then(() => setTimeout(resolve, 150));
-    });
-  }
-  function printFrame(frame, title) {
-    try {
-      frame.contentWindow.focus();
-      frame.contentWindow.print();
-    } catch (e) {
-      const w = window.open("", "_blank");
-      if (!w) return toast("Autorisez les fen\xEAtres pop-up pour imprimer", "error");
-      w.document.write(frame.contentDocument.documentElement.outerHTML);
-      w.document.close();
-      w.onload = () => {
-        w.focus();
-        w.print();
-      };
-    }
-  }
-  function printHTML(html, { landscape = false, title = "Aper\xE7u avant impression", direct = false } = {}) {
-    const m = modal({
-      title: `<i class="fa-solid fa-print c-primary"></i> ${esc(title)}`,
-      size: "xl",
-      body: `<div class="print-preview"><iframe title="Aper\xE7u du document"></iframe></div>`,
-      footer: `<span class="small muted grow"><i class="fa-solid fa-circle-info"></i> Format A4 ${landscape ? "paysage" : "portrait"} \xB7 choisissez \xAB Enregistrer en PDF \xBB pour obtenir un fichier.</span>
-      <button class="btn btn-ghost" data-close>Fermer</button><button class="btn btn-primary" data-print disabled><i class="fa-solid fa-print"></i> Imprimer / PDF</button>`
-    });
-    const frame = m.el.querySelector("iframe");
-    const btn = m.el.querySelector("[data-print]");
-    frame.srcdoc = printDoc(html, { landscape, title });
-    frame.onload = async () => {
-      await whenReady(frame);
-      btn.disabled = false;
-      if (direct) printFrame(frame, title);
-    };
-    btn.onclick = () => printFrame(frame, title);
-    return m;
-  }
-  function paginate(rows, page, perPage = 15) {
-    const pages = Math.max(1, Math.ceil(rows.length / perPage));
-    page = Math.min(Math.max(1, page), pages);
-    return { rows: rows.slice((page - 1) * perPage, page * perPage), page, pages, total: rows.length, from: rows.length ? (page - 1) * perPage + 1 : 0, to: Math.min(page * perPage, rows.length) };
-  }
-  function pager(p) {
-    return `<div class="pagination"><span>${p.from}\u2013${p.to} sur ${p.total}</span>
-    <div class="flex"><button class="icon-btn sm" data-page="${p.page - 1}" ${p.page <= 1 ? "disabled" : ""} aria-label="Page pr\xE9c\xE9dente"><i class="fa-solid fa-chevron-left"></i></button>
-    <span>Page ${p.page} / ${p.pages}</span>
-    <button class="icon-btn sm" data-page="${p.page + 1}" ${p.page >= p.pages ? "disabled" : ""} aria-label="Page suivante"><i class="fa-solid fa-chevron-right"></i></button></div></div>`;
-  }
-  var openCount, badge;
-  var init_ui = __esm({
-    "public/js/ui.js"() {
-      init_utils();
-      openCount = 0;
-      badge = (label, tone = "primary", plain = false) => `<span class="badge tone-${tone} ${plain ? "plain" : ""}">${esc(label)}</span>`;
     }
   });
 
@@ -1610,8 +2004,8 @@ ${extra(acc)}
     }
   }
   async function refreshBell() {
-    const list = await myNotifications();
-    const n = list.filter((x) => !x.lu_at).length;
+    const list2 = await myNotifications();
+    const n = list2.filter((x) => !x.lu_at).length;
     const b = document.getElementById("notif-count");
     if (b) {
       b.textContent = n > 99 ? "99+" : String(n);
@@ -1676,15 +2070,15 @@ ${extra(acc)}
   }
   async function bellPanel(anchor) {
     let tab = "non_lues";
-    let list = await myNotifications(true);
-    const box = dropdown(anchor, '<div class="notif-panel"></div>', { width: "min(26rem, 94vw)" });
-    const panel = box.querySelector(".notif-panel");
+    let list2 = await myNotifications(true);
+    const box2 = dropdown(anchor, '<div class="notif-panel"></div>', { width: "min(26rem, 94vw)" });
+    const panel = box2.querySelector(".notif-panel");
     const draw = () => {
-      const unread = list.filter((n) => !n.lu_at).length;
-      const rows = list.filter((n) => tab === "toutes" || (tab === "non_lues" ? !n.lu_at : n.lu_at)).slice(0, 30);
+      const unread = list2.filter((n) => !n.lu_at).length;
+      const rows = list2.filter((n) => tab === "toutes" || (tab === "non_lues" ? !n.lu_at : n.lu_at)).slice(0, 30);
       panel.innerHTML = `<div class="notif-head"><b>Notifications</b>${unread ? `<span class="badge tone-danger">${unread} non lue${unread > 1 ? "s" : ""}</span>` : ""}
         <button class="btn btn-sm btn-ghost" data-all ${unread ? "" : "disabled"}><i class="fa-solid fa-check-double"></i> Tout marquer comme lu</button></div>
-      <div class="segmented notif-tabs">${[["non_lues", `Non lues (${unread})`], ["lues", "Lues"], ["toutes", `Toutes (${list.length})`]].map(([k2, l]) => `<button data-tab="${k2}" class="${tab === k2 ? "active" : ""}">${l}</button>`).join("")}</div>
+      <div class="segmented notif-tabs">${[["non_lues", `Non lues (${unread})`], ["lues", "Lues"], ["toutes", `Toutes (${list2.length})`]].map(([k2, l]) => `<button data-tab="${k2}" class="${tab === k2 ? "active" : ""}">${l}</button>`).join("")}</div>
       <div class="notif-list">${rows.length ? rows.map(notifRow).join("") : `<div class="empty small" style="padding:1.5rem"><i class="fa-regular fa-bell-slash"></i><p>${tab === "non_lues" ? "Vous \xEAtes \xE0 jour : aucune notification non lue." : "Aucune notification."}</p></div>`}</div>
       <a class="notif-foot" href="#/notifications"><i class="fa-solid fa-inbox"></i> Ouvrir le centre de notifications</a>`;
     };
@@ -1698,8 +2092,8 @@ ${extra(acc)}
         return;
       }
       if (e.target.closest("[data-all]")) {
-        await markRead(list.filter((n) => !n.lu_at).map((n) => n.id));
-        list.forEach((n) => {
+        await markRead(list2.filter((n) => !n.lu_at).map((n) => n.id));
+        list2.forEach((n) => {
           n.lu_at || (n.lu_at = (/* @__PURE__ */ new Date()).toISOString());
         });
         draw();
@@ -1708,10 +2102,10 @@ ${extra(acc)}
       }
       const r = e.target.closest("[data-notif]");
       if (r) {
-        box.remove();
-        openNotification(list.find((n) => n.id === r.dataset.notif));
+        box2.remove();
+        openNotification(list2.find((n) => n.id === r.dataset.notif));
       }
-      if (e.target.closest(".notif-foot")) box.remove();
+      if (e.target.closest(".notif-foot")) box2.remove();
     });
   }
   async function upcomingAlerts(force = false) {
@@ -1729,8 +2123,8 @@ ${extra(acc)}
     return j ? `dans ${j} jour${j > 1 ? "s" : ""} ${h} h` : h ? `dans ${h} h ${String(mn).padStart(2, "0")} min` : `dans ${mn} min`;
   }
   async function showAlertPopups({ only = null, force = false } = {}) {
-    const list = only ? [only] : await upcomingAlerts(true);
-    const queue = list.filter((a) => force || !shownThisLoad.has(a.id));
+    const list2 = only ? [only] : await upcomingAlerts(true);
+    const queue = list2.filter((a) => force || !shownThisLoad.has(a.id));
     for (const a of queue) {
       shownThisLoad.add(a.id);
       await new Promise((resolve) => {
@@ -2066,8 +2460,8 @@ ${extra(acc)}
       }));
       const balances = actifs.map((st) => ({ st, b: studentBalance(st, payments, ctx) }));
       const states = Object.entries(BALANCE_STATES).map(([k2, v]) => {
-        const list = balances.filter((x) => x.b.state === k2);
-        return { label: v.label, color: v.color, value: list.length, max: Math.max(1, balances.length), right: `${list.length} \xE9tudiant(s) \u2502 ${k2 === "retard" || k2 === "partiel" ? fcfa(sum(list, (x) => x.b.arrears)) + " dus" : fcfa(sum(list, (x) => x.b.paid))}` };
+        const list2 = balances.filter((x) => x.b.state === k2);
+        return { label: v.label, color: v.color, value: list2.length, max: Math.max(1, balances.length), right: `${list2.length} \xE9tudiant(s) \u2502 ${k2 === "retard" || k2 === "partiel" ? fcfa(sum(list2, (x) => x.b.arrears)) + " dus" : fcfa(sum(list2, (x) => x.b.paid))}` };
       });
       const late = balances.filter((x) => x.b.arrears > 0).sort((a, b) => b.b.arrears - a.b.arrears).slice(0, 5);
       const siteList = app2.site ? sites.filter((s) => s.id === app2.site) : isSuper() ? sites : sites.filter((s) => s.id === u.site_id);
@@ -2170,9 +2564,9 @@ ${extra(acc)}
     return `<div class="card kpi"><div class="kpi-top"><span class="kpi-label">${esc(label)}</span><span class="kpi-icon tone-${tone}"><i class="fa-solid ${icon}"></i></span></div>
     <div class="kpi-value">${value}</div><div class="kpi-foot">${esc(foot)}</div></div>`;
   }
-  function upcomingList(list, ctx, app2) {
-    if (!list.length) return empty("Aucune \xE9valuation planifi\xE9e", "fa-calendar-check");
-    return `<div class="list">${list.map((e) => {
+  function upcomingList(list2, ctx, app2) {
+    if (!list2.length) return empty("Aucune \xE9valuation planifi\xE9e", "fa-calendar-check");
+    return `<div class="list">${list2.map((e) => {
       const t = TYPES_EVALUATION[e.type];
       const d = parseDate(e.date);
       return `<div class="list-item"><span class="kpi-icon tone-${t.tone}" style="flex-direction:column;line-height:1;gap:0"><b style="font-size:1rem">${d.getDate()}</b><span class="tiny">${MONTHS_SHORT[d.getMonth()]}</span></span>
@@ -2696,19 +3090,19 @@ ${extra(acc)}
           const white = Array(cellSize + 1).join("\u2588\u2588");
           const black = Array(cellSize + 1).join("  ");
           let ascii = "";
-          let line = "";
+          let line2 = "";
           for (y = 0; y < size; y += 1) {
             r = Math.floor((y - min) / cellSize);
-            line = "";
+            line2 = "";
             for (x = 0; x < size; x += 1) {
               p = 1;
               if (min <= x && x < max && min <= y && y < max && _this.isDark(r, Math.floor((x - min) / cellSize))) {
                 p = 0;
               }
-              line += p ? white : black;
+              line2 += p ? white : black;
             }
             for (r = 0; r < cellSize; r += 1) {
-              ascii += line + "\n";
+              ascii += line2 + "\n";
             }
           }
           return ascii.substring(0, ascii.length - 1);
@@ -3346,16 +3740,16 @@ ${extra(acc)}
             throw "bad rs block @ typeNumber:" + typeNumber + "/errorCorrectionLevel:" + errorCorrectionLevel;
           }
           const length = rsBlock.length / 3;
-          const list = [];
+          const list2 = [];
           for (let i = 0; i < length; i += 1) {
             const count = rsBlock[i * 3 + 0];
             const totalCount = rsBlock[i * 3 + 1];
             const dataCount = rsBlock[i * 3 + 2];
             for (let j = 0; j < count; j += 1) {
-              list.push(qrRSBlock(totalCount, dataCount));
+              list2.push(qrRSBlock(totalCount, dataCount));
             }
           }
-          return list;
+          return list2;
         };
         return _this;
       }();
@@ -4009,7 +4403,7 @@ ${extra(acc)}
           <select class="select" id="f-type" aria-label="Type"><option value="">Tous les types</option>${Object.entries(TYPES_ENCAISSEMENT).map(([k2, v]) => `<option value="${k2}" ${state.type === k2 ? "selected" : ""}>${v}</option>`).join("")}</select>
           <select class="select" id="f-mode" aria-label="Mode"><option value="">Tous les modes</option>${Object.entries(MODES_PAIEMENT).map(([k2, v]) => `<option value="${k2}" ${state.mode === k2 ? "selected" : ""}>${v.label}</option>`).join("")}</select>
           <span id="drp"></span>
-          <button class="btn btn-ghost btn-sm" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-ghost btn-sm" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
         </div>
         ${byMode.length ? `<div class="flex flex-wrap mb-2" style="gap:.4rem">${byMode.map(([k2, v]) => `<span class="tag"><i class="fa-solid ${MODES_PAIEMENT[k2].icon}"></i>&nbsp;${MODES_PAIEMENT[k2].label} : <b>&nbsp;${num(v)}</b></span>`).join("")}</div>` : ""}
         ${rows.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Re\xE7u</th><th>Date</th><th>Payeur</th><th>Objet</th>${!app2.site && isSuper() ? "<th>Site</th>" : ""}<th>Mode</th><th class="text-right">Montant</th><th></th></tr></thead><tbody>
@@ -4191,11 +4585,11 @@ ${extra(acc)}
           form2.querySelector("#mois-field").classList.toggle("hidden", type.value !== "mensualite");
           form2.querySelector("#nb-field").classList.toggle("hidden", type.value !== "mensualite" || !isNew);
           const s = D.st[sel.value];
-          const box = form2.querySelector("#situation");
+          const box2 = form2.querySelector("#situation");
           if (s && withStudent) {
             const b = studentBalance(s, D.allPayments, D.ctx);
             const f = studentFees(s, D.ctx);
-            box.innerHTML = `<div class="price-row"><div class="price-pill"><span>Inscription</span><b>${fcfa(f.ins)}</b></div><div class="price-pill"><span>Mensualit\xE9</span><b>${fcfa(f.men)}</b></div>
+            box2.innerHTML = `<div class="price-row"><div class="price-pill"><span>Inscription</span><b>${fcfa(f.ins)}</b></div><div class="price-pill"><span>Mensualit\xE9</span><b>${fcfa(f.men)}</b></div>
             <div class="price-pill"><span>Pay\xE9</span><b class="c-success">${fcfa(b.paid)}</b></div><div class="price-pill"><span>Impay\xE9 \xE0 ce jour</span><b class="${b.arrears ? "c-danger" : ""}">${fcfa(b.arrears)}</b></div></div>`;
             if (isNew) {
               if (type.value === "inscription") mt.value = f.ins;
@@ -4205,7 +4599,7 @@ ${extra(acc)}
               }
               if (type.value === "polo") mt.value = D.settings?.frais_polo || 5e3;
             }
-          } else box.innerHTML = "";
+          } else box2.innerHTML = "";
         };
         type.onchange = sync;
         sel.onchange = sync;
@@ -4344,15 +4738,15 @@ ${extra(acc)}
 
   // public/js/print.js
   function docHeader(s = {}) {
-    const tel = (s.telephones || "").replace(/\s*·\s*/g, " / ");
+    const tel2 = (s.telephones || "").replace(/\s*·\s*/g, " / ");
     return `<div class="od-head">
     <img src="assets/img/logo.png" alt="" class="od-logo">
     <div class="od-head-txt">
       <div class="od-rep">R\xC9PUBLIQUE DU CONGO</div>
-      <div class="od-min">${esc((s.ministere || "Minist\xE8re de l'Enseignement Technique et Professionnel").toUpperCase())}</div>
+      <div class="od-min">${esc((s.ministere || "Minist\xE8re de l'Enseignement Sup\xE9rieur").toUpperCase())}</div>
       <div class="od-inst"><span>I</span>NSTITUT <span>C</span>ONGO-<span>T</span>ECHNOLOGIE</div>
-      <div class="od-agr">AGR\xC9MENT D\xC9FINITIF ${esc(s.agrement || "N\xB0 0360/METP-CAB/DGAS/DEPETP")}</div>
-      <div class="od-contact">T\xE9l : ${esc(tel)}${s.facebook ? ` \u2013 Facebook : ${esc(s.facebook)}` : ""}</div>
+      ${s.agrement_ouverture ? `<div class="od-agr">Agr\xE9ment de Cr\xE9ation <u>${esc(s.agrement || "")}</u></div><div class="od-agr">Agr\xE9ment d'Ouverture <u>${esc(s.agrement_ouverture)}</u></div>` : `<div class="od-agr">AGR\xC9MENT ${esc(s.agrement || "")}</div>`}
+      <div class="od-contact">T\xE9l : ${esc(tel2)}${s.facebook ? ` \u2013 Facebook : ${esc(s.facebook)}` : ""}</div>
       ${s.email ? `<div class="od-contact">Mail : <u>${esc(s.email)}</u></div>` : ""}
     </div>
   </div><div class="od-rule"></div>`;
@@ -4363,7 +4757,7 @@ ${extra(acc)}
       var _a;
       return (byCity[_a = s.ville] || (byCity[_a] = [])).push(s);
     });
-    return `<div class="od-foot">${Object.entries(byCity).map(([v, list]) => list.map((s, i) => `<div>${i === 0 ? `<u>${esc(v)}</u> : ` : ""}<b>Site ${i + 1}</b> : ${esc(s.adresse)}</div>`).join("")).join("")}
+    return `<div class="od-foot">${Object.entries(byCity).map(([v, list2]) => list2.map((s, i) => `<div>${i === 0 ? `<u>${esc(v)}</u> : ` : ""}<b>Site ${i + 1}</b> : ${esc(s.adresse)}</div>`).join("")).join("")}
     <div><u>R\xE9publique du Congo</u></div></div>`;
   }
   function sessionTitle(nom = "") {
@@ -4379,6 +4773,18 @@ ${extra(acc)}
   });
 
   // public/js/docs.js
+  var docs_exports = {};
+  __export(docs_exports, {
+    DOCS: () => DOCS,
+    classListDocument: () => classListDocument,
+    officialForm: () => officialForm,
+    officialPage: () => officialPage,
+    printBlankForm: () => printBlankForm,
+    sessionTitle: () => sessionTitle,
+    studentCardHTML: () => studentCardHTML,
+    studentDocsMenu: () => studentDocsMenu,
+    studentDocument: () => studentDocument
+  });
   async function context() {
     const [settings, sites, secteurs, filieres, sessions] = await Promise.all([store.settings(), store.all("sites"), store.all("secteurs"), store.all("filieres"), store.all("sessions")]);
     return { settings, sites, ctx: makeCtx({ sites, secteurs, filieres, sessions }) };
@@ -4436,22 +4842,8 @@ ${extra(acc)}
       ${signatures("", "Le Directeur G\xE9n\xE9ral", site?.ville)}`);
     }
     if (kind === "fiche") {
-      const b = studentBalance(s, await store.all("payments"), ctx);
-      const settingsPolo = (await store.settings()).frais_polo || 5e3;
-      const row = (k2, v) => `<tr><th>${esc(k2)}</th><td>${v || "\u2014"}</td></tr>`;
-      html = page("FICHE D'INSCRIPTION", `
-      <div class="doc-fiche-top"><div class="doc-photo">${s.photo ? `<img src="${esc(s.photo)}" alt="">` : "Photo"}</div>
-        <div><p><b style="font-size:13pt">${esc(s.nom)} ${esc(s.prenom)}</b></p><p>Matricule : <b>${esc(s.matricule)}</b></p><p>Inscrit${s.sexe === "F" ? "e" : ""} le ${longDate(s.date_inscription)}</p><p>${esc(ses?.nom || "")}</p></div></div>
-      <h4 class="doc-h">Identit\xE9</h4><table class="doc-table">${row("Sexe", s.sexe === "F" ? "F\xE9minin" : "Masculin")}${row("Date et lieu de naissance", `${s.date_naissance ? longDate(s.date_naissance) : ""}${s.lieu_naissance ? " \xE0 " + esc(s.lieu_naissance) : ""}`)}${row("Niveau d'\xE9tudes", esc(s.niveau_etude))}</table>
-      <h4 class="doc-h">Coordonn\xE9es</h4><table class="doc-table">${row("T\xE9l\xE9phone", esc(s.telephone))}${row("Email", esc(s.email))}${row("Adresse", esc(s.adresse))}${row("Parent / tuteur", `${esc(s.tuteur_nom || "")} ${s.tuteur_telephone ? "\u2014 " + esc(s.tuteur_telephone) : ""}`)}</table>
-      <h4 class="doc-h">Formation</h4><table class="doc-table">${row("Secteur", esc(sec?.nom))}${row("Fili\xE8re", `${esc(fil?.nom || "")}${fil?.sigle ? ` (${esc(fil.sigle)})` : ""}`)}${row("Dur\xE9e", `${s.duree_mois} mois \u2014 ${esc(DIPLOMES[s.duree_mois >= 10 ? 10 : 6])}`)}${row("Site", `${esc(site?.nom || "")} \u2014 ${esc(site?.ville || "")}`)}</table>
-      <h4 class="doc-h">Frais de formation</h4><table class="doc-table">${row("Frais d'inscription", fcfa(b.ins))}${row("Mensualit\xE9", `${fcfa(b.men)} \xD7 ${b.duree} mois`)}${row("Co\xFBt total", `<b>${fcfa(b.total)}</b>`)}${row("D\xE9j\xE0 vers\xE9", fcfa(b.paid))}</table>
-      <h4 class="doc-h">Composition du dossier d'inscription</h4><table class="doc-table">${PIECES_DOSSIER.map((x) => {
-        const ok = x.frais ? (b.payments || []).some((p) => p.type === "polo" && p.montant > (p.montant_rembourse || 0)) : !!s.dossier?.[x.key];
-        return `<tr><th style="width:8mm;text-align:center">${ok ? "\u2611" : "\u2610"}</th><td>${esc(x.label)}${x.frais ? ` (${num(settingsPolo)} FCFA)` : ""}</td></tr>`;
-      }).join("")}</table>
-      <p class="small" style="margin-top:4mm">Je soussign\xE9${s.sexe === "F" ? "e" : ""} certifie l'exactitude des renseignements ci-dessus et m'engage \xE0 respecter le r\xE8glement int\xE9rieur de l'Institut. Les frais vers\xE9s ne sont ni remboursables ni transf\xE9rables.</p>
-      <div class="doc-signs" style="margin-top:6mm"><div><b>L'\xE9tudiant${s.sexe === "F" ? "e" : ""}</b><div class="doc-stamp">Lu et approuv\xE9</div></div><div><b>L'administration</b><div class="doc-stamp">Signature et cachet</div></div></div>`);
+      const payments = await store.all("payments");
+      html = officialForm({ s, ctx, settings, sites, payments });
     }
     if (kind === "releve") {
       const [evaluations, grades, students] = await Promise.all([store.all("evaluations"), store.all("grades"), store.all("students")]);
@@ -4466,7 +4858,7 @@ ${extra(acc)}
       <table class="doc-table doc-id"><tr><th>Nom et pr\xE9nom(s)</th><td><b>${esc(s.nom)} ${esc(s.prenom)}</b></td><th>Matricule</th><td>${esc(s.matricule)}</td></tr>
         <tr><th>Fili\xE8re</th><td>${esc(fil?.nom || "")}${fil?.sigle ? ` (${esc(fil.sigle)})` : ""}</td><th>Session</th><td>${esc(ses?.nom || "")}</td></tr></table>
       ${mine.length ? `<table class="doc-grid"><thead><tr><th>Date</th><th>\xC9valuation</th><th>Module</th><th>Coef.</th><th>Note</th><th>Note /20</th><th>Appr\xE9ciation</th></tr></thead><tbody>
-        ${groups.map(([t, list]) => `<tr class="doc-grp"><td colspan="7">${esc(TYPES_EVALUATION[t].label)}</td></tr>` + list.map((g) => `<tr><td>${fdate(g.e.date)}</td><td>${esc(g.e.titre)}</td><td>${esc(g.e.module)}</td><td class="c">${g.e.coefficient}</td><td class="c">${g.note} / ${g.e.bareme}</td><td class="c"><b>${(g.note / (g.e.bareme || 20) * 20).toFixed(2)}</b></td><td>${esc(g.appreciation || "")}</td></tr>`).join("")).join("")}
+        ${groups.map(([t, list2]) => `<tr class="doc-grp"><td colspan="7">${esc(TYPES_EVALUATION[t].label)}</td></tr>` + list2.map((g) => `<tr><td>${fdate(g.e.date)}</td><td>${esc(g.e.titre)}</td><td>${esc(g.e.module)}</td><td class="c">${g.e.coefficient}</td><td class="c">${g.note} / ${g.e.bareme}</td><td class="c"><b>${(g.note / (g.e.bareme || 20) * 20).toFixed(2)}</b></td><td>${esc(g.appreciation || "")}</td></tr>`).join("")).join("")}
         </tbody></table>
         <table class="doc-table doc-total"><tr><th>Moyenne g\xE9n\xE9rale</th><td><b>${avg ? avg.moyenne.toFixed(2) + " / 20" : "\u2014"}</b></td><th>Mention</th><td><b>${avg ? esc(MENTIONS(avg.moyenne)) : "\u2014"}</b></td><th>Rang</th><td><b>${rank ? `${rank}${rank === 1 ? "er" : "e"} / ${ranked.length}` : "\u2014"}</b></td></tr></table>` : '<p style="text-align:center;margin:12mm 0;color:#666">Aucune note enregistr\xE9e pour le moment.</p>'}
       ${signatures("Le Responsable p\xE9dagogique", "Le Directeur G\xE9n\xE9ral", site?.ville)}`);
@@ -4482,7 +4874,7 @@ ${extra(acc)}
         pool -= b.men;
         return { n: i + 1, label: `${MONTHS[m.getMonth()]} ${m.getFullYear()}`, c, due: i < b.monthsDue };
       });
-      const list = [...b.payments].sort((x, y) => x.date_paiement.localeCompare(y.date_paiement));
+      const list2 = [...b.payments].sort((x, y) => x.date_paiement.localeCompare(y.date_paiement));
       html = page("SITUATION FINANCI\xC8RE", `
       <table class="doc-table doc-id"><tr><th>\xC9tudiant</th><td><b>${esc(s.nom)} ${esc(s.prenom)}</b> \u2014 ${esc(s.matricule)}</td></tr><tr><th>Formation</th><td>${esc(fil?.nom || "")} \xB7 ${esc(ses?.nom || "")} \xB7 ${s.duree_mois} mois</td></tr></table>
       <table class="doc-table doc-total"><tr><th>Co\xFBt total</th><td>${fcfa(b.total)}</td><th>Pay\xE9</th><td><b>${fcfa(b.paid)}</b></td><th>Reste \xE0 payer</th><td><b>${fcfa(b.remaining)}</b></td></tr><tr><th colspan="4">Impay\xE9 \xE0 ce jour</th><td colspan="2"><b style="color:${b.arrears ? "#c00000" : "#000"}">${fcfa(b.arrears)}</b></td></tr></table>
@@ -4492,8 +4884,8 @@ ${extra(acc)}
         ${sched.map((m) => `<tr><td>Mois ${m.n}</td><td style="text-transform:capitalize">${m.label}</td><td class="r">${num(b.men)}</td><td class="r">${num(m.c)}</td><td>${m.c >= b.men ? "Pay\xE9" : m.c > 0 ? "Partiel" : m.due ? '<b style="color:#c00000">Impay\xE9</b>' : "\xC0 venir"}</td></tr>`).join("")}
       </tbody></table>
       <h4 class="doc-h">Paiements enregistr\xE9s</h4>
-      ${list.length ? `<table class="doc-grid"><thead><tr><th>Re\xE7u</th><th>Date</th><th>Objet</th><th>Mode</th><th>Montant</th></tr></thead><tbody>
-        ${list.map((p) => `<tr><td>${esc(p.recu_no)}</td><td>${fdate(p.date_paiement)}</td><td>${esc(TYPES_ENCAISSEMENT[p.type] || p.type)}${p.mois_index ? " n\xB0" + p.mois_index : ""}</td><td>${esc(MODES_PAIEMENT[p.mode]?.label || p.mode)}</td><td class="r">${num(p.montant)}</td></tr>`).join("")}
+      ${list2.length ? `<table class="doc-grid"><thead><tr><th>Re\xE7u</th><th>Date</th><th>Objet</th><th>Mode</th><th>Montant</th></tr></thead><tbody>
+        ${list2.map((p) => `<tr><td>${esc(p.recu_no)}</td><td>${fdate(p.date_paiement)}</td><td>${esc(TYPES_ENCAISSEMENT[p.type] || p.type)}${p.mois_index ? " n\xB0" + p.mois_index : ""}</td><td>${esc(MODES_PAIEMENT[p.mode]?.label || p.mode)}</td><td class="r">${num(p.montant)}</td></tr>`).join("")}
         <tr class="doc-grp"><td colspan="4">Total vers\xE9 (${esc(numberToFrench(b.paid))} francs CFA)</td><td class="r">${num(b.paid)}</td></tr></tbody></table>` : "<p>Aucun paiement.</p>"}
       ${signatures("", "Le Service financier", site?.ville)}`);
     }
@@ -4509,16 +4901,57 @@ ${extra(acc)}
   }
   async function classListDocument(students, { title = "LISTE DE CLASSE", subtitle = "", presence = false, dates = [] } = {}) {
     const { settings, sites, ctx } = await context();
-    const list = [...students].sort((a, b) => fullName(a).localeCompare(fullName(b)));
+    const list2 = [...students].sort((a, b) => fullName(a).localeCompare(fullName(b)));
     const cols = presence ? dates.length ? dates : ["", "", "", "", ""] : [];
     const body = `${subtitle ? `<p style="text-align:center;font-weight:700;margin:-1mm 0 3mm">${esc(subtitle)}</p>` : ""}
     <table class="doc-grid"><thead><tr><th style="width:8mm">N\xB0</th><th>Matricule</th><th>Nom et pr\xE9nom(s)</th>${presence ? cols.map((d) => `<th style="width:18mm">${d ? esc(fdate(d, { day: "2-digit", month: "2-digit" })) : "Date : \u2026\u2026"}</th>`).join("") : "<th>Fili\xE8re</th><th>T\xE9l\xE9phone</th><th>Statut</th>"}</tr></thead><tbody>
-    ${list.map((s, i) => `<tr><td class="c">${i + 1}</td><td>${esc(s.matricule)}</td><td><b>${esc(s.nom)}</b> ${esc(s.prenom)}</td>${presence ? cols.map(() => '<td style="height:7mm"></td>').join("") : `<td>${esc(ctx.filieres[s.filiere_id]?.sigle || ctx.filieres[s.filiere_id]?.nom || "")}</td><td>${esc(s.telephone || "")}</td><td>${esc(STATUTS_ETUDIANT[s.statut]?.label || "")}</td>`}</tr>`).join("")}
-    </tbody></table><p class="small" style="margin-top:2mm">Effectif : <b>${list.length}</b></p>
+    ${list2.map((s, i) => `<tr><td class="c">${i + 1}</td><td>${esc(s.matricule)}</td><td><b>${esc(s.nom)}</b> ${esc(s.prenom)}</td>${presence ? cols.map(() => '<td style="height:7mm"></td>').join("") : `<td>${esc(ctx.filieres[s.filiere_id]?.sigle || ctx.filieres[s.filiere_id]?.nom || "")}</td><td>${esc(s.telephone || "")}</td><td>${esc(STATUTS_ETUDIANT[s.statut]?.label || "")}</td>`}</tr>`).join("")}
+    </tbody></table><p class="small" style="margin-top:2mm">Effectif : <b>${list2.length}</b></p>
     ${presence ? '<div class="doc-signs" style="margin-top:6mm"><div><b>Le formateur</b></div><div><b>Le surveillant / chef de centre</b></div></div>' : ""}`;
     printHTML(officialPage({ settings, sites, title, body }), { title: title.charAt(0) + title.slice(1).toLowerCase(), landscape: presence && cols.length > 5 });
   }
-  var longDate, civ, born, signatures, DOCS;
+  function officialForm({ s = null, ctx = null, settings = {}, sites = [], payments = [] }) {
+    const fil = s && ctx?.filieres[s.filiere_id], ses = s && ctx?.sessions[s.session_id];
+    const fees = s && fil ? studentBalance(s, payments, ctx) : null;
+    const dn = s?.date_naissance ? parseDate(s.date_naissance) : null;
+    const polo = s && payments.some((p) => p.student_id === s.id && p.type === "polo" && p.montant > (p.montant_rembourse || 0));
+    const has = (k2) => k2 === "polo" ? polo : !!s?.dossier?.[k2];
+    const piece = (x) => `<tr><td>${esc(x.label)}${x.frais ? ` (${num(settings.frais_polo || 5e3)} FCFA)` : ""}</td><td class="of-yn">OUI ${box(s && has(x.key))}</td><td class="of-yn">NON ${box(s && !has(x.key))}</td></tr>`;
+    const half = Math.ceil(PIECES_DOSSIER.length / 2);
+    return `<div class="od-page doc-page of-page">
+    ${docHeader(settings)}
+    <div class="od-band of-title">FORMULAIRE D'INSCRIPTION</div>
+    <div class="of-top">
+      <div class="of-card"><h5>INSCRIPTION <span>(R\xE9serv\xE9 \xE0 l'administration)</span> :</h5>
+        <p>Date de l'inscription : ${line(s ? fdate(s.date_inscription, { day: "2-digit", month: "2-digit", year: "numeric" }) : "")}</p>
+        <p>Motif d'inscription (formation choisie) : ${line(fil ? `${fil.nom}${s.duree_mois ? ` \u2014 ${s.duree_mois} mois` : ""}` : "")}</p>
+        <p>Session de : ${line(ses?.nom?.replace(/^Session\s+(de\s+)?/i, "") || "")}</p>
+        <p>Frais d'inscription : ${line(fees ? num(fees.ins) : "", "30mm")} FCFA${s?.matricule ? ` &nbsp; \xB7 &nbsp; Matricule : <b>${esc(s.matricule)}</b>` : ""}</p></div>
+      <div class="of-photo">${s?.photo ? `<img src="${esc(s.photo)}" alt="">` : "PHOTO"}</div>
+    </div>
+    <div class="of-card"><h5>IDENTIT\xC9 :</h5>
+      <p>Nom(s) : ${line(s?.nom)}</p>
+      <p>Pr\xE9nom(s) : ${line(s?.prenom)}</p>
+      <p>\xC2ge : ${line(s ? ageOf(s.date_naissance) : "", "12mm")} ans &nbsp; Lieu de naissance : ${line(s?.lieu_naissance, "45mm")} Date de naissance : ${line(dn ? `${String(dn.getDate()).padStart(2, "0")} / ${String(dn.getMonth() + 1).padStart(2, "0")} / ${dn.getFullYear()}` : "&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;/", "30mm")}</p>
+      <p>Sexe : M ${box(s?.sexe === "M")} &nbsp; F ${box(s?.sexe === "F")} (cocher) &nbsp;&nbsp; Nationalit\xE9 : ${line(s?.nationalite)}</p>
+      <p>Adresse : ${line(s?.adresse, "55mm")} Quartier : ${line(s?.quartier, "30mm")} Arr. N\xB0 ${line(s?.arrondissement, "12mm")}</p>
+      <p>T\xE9l\xE9phone : +242 ${line(tel(s?.telephone), "32mm")} / ${line(tel(s?.telephone2), "32mm")} / ${line(tel(s?.telephone3), "32mm")}</p>
+      <p>Niveau d'\xE9tude : ${line(s?.niveau_etude, "40mm")} Dernier dipl\xF4me obtenu : ${line(s?.dernier_diplome)}</p>
+      <p>Nom du Tuteur : ${line(s?.tuteur_nom, "55mm")} Profession : ${line(s?.tuteur_profession)}</p>
+      <p>T\xE9l\xE9phone du Tuteur : +242 ${line(tel(s?.tuteur_telephone))}</p></div>
+    <div class="of-card"><h5>COMPOSITION DU DOSSIER DE L'\xC9TUDIANT(E) :</h5>
+      <div class="of-pieces"><table>${PIECES_DOSSIER.slice(0, half).map(piece).join("")}</table><table>${PIECES_DOSSIER.slice(half).map(piece).join("")}</table></div></div>
+    <div class="of-card"><h5>MODALIT\xC9 DE PAIEMENT DES FRAIS D'\xC9COLAGE :</h5>
+      <p class="of-rule">Les frais d'\xE9colage sont payables <u>au plus tard</u> le <u>05 de chaque mois en esp\xE8ces</u>.<br>Aucun remboursement n'est possible apr\xE8s encaissement des frais d'inscription !!!</p></div>
+    <div class="of-card of-signs"><div><u>Signature apprenant(e)</u></div><div><u>Cachet et visa du Secr\xE9tariat</u></div></div>
+    ${docFooter(sites)}
+  </div>`;
+  }
+  async function printBlankForm() {
+    const { settings, sites } = await context();
+    printHTML(officialForm({ settings, sites }), { title: "Formulaire d'inscription vierge" });
+  }
+  var longDate, civ, born, signatures, DOCS, line, box, ageOf, tel;
   var init_docs = __esm({
     "public/js/docs.js"() {
       init_store();
@@ -4536,18 +4969,30 @@ ${extra(acc)}
   <div class="doc-signs"><div>${left ? `<b>${esc(left)}</b>` : ""}</div><div><b>${esc(right)}</b><div class="doc-stamp">Signature et cachet</div></div></div>`;
       DOCS = {
         carte: { label: "Carte d'\xE9tudiant", icon: "fa-id-card" },
-        fiche: { label: "Fiche d'inscription", icon: "fa-file-lines" },
+        fiche: { label: "Formulaire d'inscription (officiel)", icon: "fa-file-lines" },
         attestation: { label: "Attestation d'inscription", icon: "fa-file-signature" },
         certificat: { label: "Certificat de scolarit\xE9", icon: "fa-stamp" },
         releve: { label: "Relev\xE9 de notes", icon: "fa-list-ol" },
         finances: { label: "Situation financi\xE8re", icon: "fa-wallet" }
       };
+      line = (v, min = "") => `<span class="of-line" style="${min ? `min-width:${min}` : ""}">${v ? esc(v) : "&nbsp;"}</span>`;
+      box = (on) => `<span class="of-box">${on ? "\u2714" : ""}</span>`;
+      ageOf = (d) => {
+        const b = parseDate(d);
+        if (!b) return "";
+        const n = /* @__PURE__ */ new Date();
+        let a = n.getFullYear() - b.getFullYear();
+        if (n.getMonth() < b.getMonth() || n.getMonth() === b.getMonth() && n.getDate() < b.getDate()) a--;
+        return String(a);
+      };
+      tel = (t) => String(t || "").replace(/^\+?242\s*/, "");
     }
   });
 
   // public/js/pages/inscriptions.js
   var inscriptions_exports = {};
   __export(inscriptions_exports, {
+    ageOf: () => ageOf2,
     dossierState: () => dossierState,
     openStudentForm: () => openStudentForm,
     render: () => render3
@@ -4569,6 +5014,7 @@ ${extra(acc)}
       <div class="page-actions">
         <button class="btn btn-ghost" id="export"><i class="fa-solid fa-file-export"></i> Exporter</button>
         <button class="btn btn-ghost" id="liste"><i class="fa-solid fa-print"></i> Listes</button>
+        <button class="btn btn-ghost" id="blank-form"><i class="fa-regular fa-file-lines"></i> Formulaire vierge</button>
         ${can("inscriptions", "c") ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-user-plus"></i> Nouvelle inscription</button>' : ""}
       </div>
     </div>
@@ -4586,8 +5032,8 @@ ${extra(acc)}
       <div id="table"></div>
     </div>`;
     const fillFilieres = () => {
-      const list = data.filieres.filter((f) => !state.secteur || f.secteur_id === state.secteur).sort((a, b) => a.nom.localeCompare(b.nom));
-      el.querySelector("#f-filiere").innerHTML = `<option value="">Toutes les fili\xE8res</option>${options(list, state.filiere)}`;
+      const list2 = data.filieres.filter((f) => !state.secteur || f.secteur_id === state.secteur).sort((a, b) => a.nom.localeCompare(b.nom));
+      el.querySelector("#f-filiere").innerHTML = `<option value="">Toutes les fili\xE8res</option>${options(list2, state.filiere)}`;
     };
     fillFilieres();
     function filtered() {
@@ -4776,6 +5222,7 @@ ${extra(acc)}
         drawBulk();
       }
     });
+    el.querySelector("#blank-form").onclick = async () => (await Promise.resolve().then(() => (init_docs(), docs_exports))).printBlankForm();
     if (query.nouveau && can("inscriptions", "c")) {
       history.replaceState(null, "", "#/inscription");
       el.querySelector("#add").click();
@@ -4788,9 +5235,17 @@ ${extra(acc)}
       { label: "Pr\xE9nom", value: "prenom" },
       { label: "Sexe", value: "sexe" },
       { label: "Date de naissance", value: "date_naissance" },
+      { label: "Lieu de naissance", value: "lieu_naissance" },
+      { label: "Nationalit\xE9", value: "nationalite" },
       { label: "T\xE9l\xE9phone", value: "telephone" },
+      { label: "T\xE9l\xE9phone 2", value: "telephone2" },
+      { label: "T\xE9l\xE9phone 3", value: "telephone3" },
       { label: "Email", value: "email" },
       { label: "Adresse", value: "adresse" },
+      { label: "Quartier", value: "quartier" },
+      { label: "Arrondissement", value: "arrondissement" },
+      { label: "Niveau d'\xE9tude", value: "niveau_etude" },
+      { label: "Dernier dipl\xF4me obtenu", value: "dernier_diplome" },
       { label: "Site", value: (s) => data.dctx.sites[s.site_id]?.nom },
       { label: "Fili\xE8re", value: (s) => data.dctx.filieres[s.filiere_id]?.nom },
       { label: "Session", value: (s) => data.dctx.sessions[s.session_id]?.nom },
@@ -4800,6 +5255,7 @@ ${extra(acc)}
       { label: "Pay\xE9", value: (s) => studentBalance(s, data.payments, data.dctx).paid },
       { label: "Reste \xE0 payer", value: (s) => studentBalance(s, data.payments, data.dctx).remaining },
       { label: "Tuteur", value: "tuteur_nom" },
+      { label: "Profession du tuteur", value: "tuteur_profession" },
       { label: "T\xE9l. tuteur", value: "tuteur_telephone" }
     ]);
     toast(`${rows.length} \xE9tudiant(s) export\xE9(s)`);
@@ -4847,16 +5303,23 @@ ${extra(acc)}
           <div class="field"><label>Nom *</label><input class="input" name="nom" required value="${esc(s.nom || "")}" style="text-transform:uppercase"></div>
           <div class="field"><label>Pr\xE9nom(s) *</label><input class="input" name="prenom" required value="${esc(s.prenom || "")}"></div>
           <div class="field"><label>Sexe *</label><select class="select" name="sexe" required><option value="F" ${s.sexe === "F" ? "selected" : ""}>F\xE9minin</option><option value="M" ${s.sexe === "M" ? "selected" : ""}>Masculin</option></select></div>
-          <div class="field"><label>Niveau d'\xE9tudes</label><select class="select" name="niveau_etude">${["", "CEPE", "BEPC", "BAC", "BAC+2", "Licence", "Master", "Autre"].map((n) => `<option ${s.niveau_etude === n ? "selected" : ""} value="${n}">${n || "\u2014"}</option>`).join("")}</select></div>
-          <div class="field"><label>Date de naissance</label><input class="input" type="date" name="date_naissance" value="${esc(s.date_naissance || "")}" max="${iso()}"></div>
+          <div class="field"><label>Nationalit\xE9</label><input class="input" name="nationalite" value="${esc(s.nationalite ?? "Congolaise")}" list="nat-list"><datalist id="nat-list">${["Congolaise", "Congolaise (RDC)", "Gabonaise", "Camerounaise", "Centrafricaine", "Angolaise", "Tchadienne", "Ivoirienne", "S\xE9n\xE9galaise", "Malienne"].map((n) => `<option value="${n}">`).join("")}</datalist></div>
+          <div class="field"><label>Date de naissance</label><input class="input" type="date" name="date_naissance" id="dn" value="${esc(s.date_naissance || "")}" max="${iso()}"><span class="hint" id="age"></span></div>
           <div class="field"><label>Lieu de naissance</label><input class="input" name="lieu_naissance" value="${esc(s.lieu_naissance || "")}"></div>
+          <div class="field"><label>Niveau d'\xE9tude</label><select class="select" name="niveau_etude">${["", "CEPE", "BEPC", "BAC", "BAC+2", "Licence", "Master", "Autre"].map((n) => `<option ${s.niveau_etude === n ? "selected" : ""} value="${n}">${n || "\u2014"}</option>`).join("")}</select></div>
+          <div class="field"><label>Dernier dipl\xF4me obtenu</label><input class="input" name="dernier_diplome" value="${esc(s.dernier_diplome || "")}" placeholder="Ex. BAC s\xE9rie G2" list="dip-list"><datalist id="dip-list">${["CEPE", "BEPC", "BAC s\xE9rie A", "BAC s\xE9rie C", "BAC s\xE9rie D", "BAC s\xE9rie G1", "BAC s\xE9rie G2", "BAC s\xE9rie G3", "BET", "BTS", "Licence", "Master"].map((n) => `<option value="${n}">`).join("")}</datalist></div>
         </div></div>
       <div class="form-section"><h4>Coordonn\xE9es</h4><div class="form-grid">
           <div class="field"><label>T\xE9l\xE9phone *</label><input class="input" type="tel" name="telephone" required value="${esc(s.telephone || "+242 ")}"></div>
+          <div class="field"><label>T\xE9l\xE9phone 2</label><input class="input" type="tel" name="telephone2" value="${esc(s.telephone2 || "")}" placeholder="+242 \u2026"></div>
+          <div class="field"><label>T\xE9l\xE9phone 3</label><input class="input" type="tel" name="telephone3" value="${esc(s.telephone3 || "")}" placeholder="+242 \u2026"></div>
           <div class="field"><label>Email</label><input class="input" type="email" name="email" value="${esc(s.email || "")}"></div>
-          <div class="field full"><label>Adresse (quartier, ville)</label><input class="input" name="adresse" value="${esc(s.adresse || "")}"></div>
-          <div class="field"><label>Parent / tuteur</label><input class="input" name="tuteur_nom" value="${esc(s.tuteur_nom || "")}"></div>
-          <div class="field"><label>T\xE9l\xE9phone du tuteur</label><input class="input" type="tel" name="tuteur_telephone" value="${esc(s.tuteur_telephone || "")}"></div>
+          <div class="field full"><label>Adresse (n\xB0, rue)</label><input class="input" name="adresse" value="${esc(s.adresse || "")}"></div>
+          <div class="field"><label>Quartier</label><input class="input" name="quartier" value="${esc(s.quartier || "")}"></div>
+          <div class="field"><label>Arrondissement N\xB0</label><input class="input" name="arrondissement" value="${esc(s.arrondissement || "")}" placeholder="Ex. 3 (Poto-Poto)"></div>
+          <div class="field"><label>Nom du tuteur</label><input class="input" name="tuteur_nom" value="${esc(s.tuteur_nom || "")}"></div>
+          <div class="field"><label>Profession du tuteur</label><input class="input" name="tuteur_profession" value="${esc(s.tuteur_profession || "")}"></div>
+          <div class="field"><label>T\xE9l\xE9phone du tuteur</label><input class="input" type="tel" name="tuteur_telephone" value="${esc(s.tuteur_telephone || "")}" placeholder="+242 \u2026"></div>
       </div></div>
       <div class="form-section"><h4>Formation</h4><div class="form-grid">
           <div class="field"><label>Site *</label><select class="select" name="site_id" required ${sites.length === 1 ? "disabled" : ""}>${options(sites, s.site_id, { label: (x) => `${x.nom} \u2014 ${x.ville}` })}</select></div>
@@ -4871,19 +5334,19 @@ ${extra(acc)}
       </div></div>
       <div class="form-section"><h4><i class="fa-solid fa-folder-open c-primary"></i> Composition du dossier d'inscription <span class="tag" id="dossier-count"></span></h4>
         <div class="dossier-grid">${PIECES_DOSSIER.filter((x) => !x.frais).map((x) => `<label class="dossier-item"><input type="checkbox" data-piece="${x.key}" ${s.dossier?.[x.key] ? "checked" : ""}><i class="fa-solid ${x.icon}"></i><span>${esc(x.label)}</span></label>`).join("")}
-          <div class="dossier-item ${poloPaid(s, data) ? "ok" : ""}" id="polo-state"><i class="fa-solid fa-shirt"></i><span>Frais de polo (<b class="polo-amt">5 000</b> FCFA) \u2014 ${poloPaid(s, data) ? '<b class="c-success">pay\xE9s</b>' : isNew && can("encaissements", "c") ? "\xE0 encaisser ci-dessous" : '<b class="c-danger">non pay\xE9s</b> (Encaissements \u2192 type \xAB Frais de polo \xBB)'}</span></div></div>
+          <div class="dossier-item ${poloPaid(s, data) ? "ok" : ""}" id="polo-state"><i class="fa-solid fa-shirt"></i><span>Polo C-Tech (<b class="polo-amt">5 000</b> FCFA) \u2014 ${poloPaid(s, data) ? '<b class="c-success">pay\xE9s</b>' : isNew && can("encaissements", "c") ? "\xE0 encaisser ci-dessous" : '<b class="c-danger">non pay\xE9s</b> (Encaissements \u2192 type \xAB Frais de polo \xBB)'}</span></div></div>
         <div class="flex mt-1" style="gap:.5rem"><button type="button" class="btn btn-sm btn-ghost" id="all-pieces"><i class="fa-solid fa-check-double"></i> Tout est fourni</button></div></div>
       ${isNew && can("encaissements", "c") ? `<div class="form-section"><h4>Encaissement des frais</h4>
         <div class="flex flex-wrap"><label class="switch"><input type="checkbox" id="pay-now" checked><span></span></label><label for="pay-now" class="small bold">Encaisser maintenant</label>
         <select class="select" id="pay-mode" style="width:auto">${Object.entries(MODES_PAIEMENT).map(([k2, v]) => `<option value="${k2}">${v.label}</option>`).join("")}</select>
         <label class="flex small"><input type="checkbox" id="pay-month1"> + 1\u02B3\u1D49 mensualit\xE9</label>
-        <label class="flex small"><input type="checkbox" id="pay-polo" checked> + Frais de polo (<span class="polo-amt">5 000</span> FCFA)</label></div></div>` : ""}
+        <label class="flex small"><input type="checkbox" id="pay-polo" checked> + Polo C-Tech (<span class="polo-amt">5 000</span> FCFA)</label></div></div>` : ""}
     </div>`,
       onMount(form2) {
         const secSel = form2.querySelector("#secteur"), filSel = form2.querySelector("#filiere"), dur = form2.querySelector("#duree");
         const fill = () => {
-          const list = data.filieres.filter((f) => f.secteur_id === secSel.value && (f.actif !== false || f.id === s.filiere_id)).sort((a, b) => a.nom.localeCompare(b.nom));
-          filSel.innerHTML = `<option value="">Choisir\u2026</option>${options(list, s.filiere_id)}`;
+          const list2 = data.filieres.filter((f) => f.secteur_id === secSel.value && (f.actif !== false || f.id === s.filiere_id)).sort((a, b) => a.nom.localeCompare(b.nom));
+          filSel.innerHTML = `<option value="">Choisir\u2026</option>${options(list2, s.filiere_id)}`;
           updateFees();
         };
         const updateFees = () => {
@@ -4925,6 +5388,12 @@ ${extra(acc)}
           count();
         };
         count();
+        const ageF = () => {
+          const d = form2.querySelector("#dn").value;
+          form2.querySelector("#age").textContent = d ? `\xC2ge : ${ageOf2(d)} ans` : "";
+        };
+        form2.querySelector("#dn").addEventListener("change", ageF);
+        ageF();
         store.settings().then((st) => form2.querySelectorAll(".polo-amt").forEach((x) => {
           x.textContent = num(st.frais_polo || 5e3);
         }));
@@ -4979,6 +5448,14 @@ ${extra(acc)}
   async function printPrompt(st, payments, data, sites) {
     const ok = await confirmDialog({ title: "Imprimer les re\xE7us ?", message: `Matricule attribu\xE9 : <b>${esc(st.matricule)}</b><br>Code d'acc\xE8s \xE0 l'espace \xE9tudiant : <b>${esc(st.code_acces || "\u2014")}</b>`, confirmLabel: "Imprimer", cancelLabel: "Plus tard", tone: "success", icon: "fa-print" });
     if (ok) printHTML((await Promise.all(payments.map((p) => receiptHTML(p, st, data.dctx, payments)))).join('<div style="page-break-after:always"></div>'));
+    if (await confirmDialog({ title: "Imprimer le formulaire d'inscription ?", message: "Formulaire officiel pr\xE9-rempli, \xE0 faire signer par l'apprenant(e).", confirmLabel: "Imprimer", cancelLabel: "Plus tard", tone: "primary", icon: "fa-file-lines" })) studentDocument("fiche", st);
+  }
+  function ageOf2(d, ref = /* @__PURE__ */ new Date()) {
+    const b = parseDate(d);
+    if (!b) return null;
+    let a = ref.getFullYear() - b.getFullYear();
+    if (ref.getMonth() < b.getMonth() || ref.getMonth() === b.getMonth() && ref.getDate() < b.getDate()) a--;
+    return a;
   }
   function poloPaid(s, data) {
     return !!s?.id && (data.payments || []).some((p) => p.student_id === s.id && p.type === "polo" && p.montant - (p.montant_rembourse || 0) > 0);
@@ -5056,18 +5533,18 @@ ${extra(acc)}
     if (innerWidth < 1100) el.querySelector("#pgrid").style.gridTemplateColumns = "1fr";
     const drawTab = () => {
       el.querySelectorAll("[data-t]").forEach((x) => x.classList.toggle("active", x.dataset.t === tab));
-      const box = el.querySelector("#tab");
+      const box2 = el.querySelector("#tab");
       if (tab === "paiements") {
-        const list = [...b.payments].sort((a, c) => c.date_paiement.localeCompare(a.date_paiement));
-        box.innerHTML = list.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Re\xE7u</th><th>Date</th><th>Objet</th><th>Mode</th><th class="text-right">Montant</th><th></th></tr></thead><tbody>
-        ${list.map((p) => `<tr><td class="cell-main"><b>${esc(p.recu_no)}</b></td><td data-label="Date">${fdate(p.date_paiement)}</td>
+        const list2 = [...b.payments].sort((a, c) => c.date_paiement.localeCompare(a.date_paiement));
+        box2.innerHTML = list2.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Re\xE7u</th><th>Date</th><th>Objet</th><th>Mode</th><th class="text-right">Montant</th><th></th></tr></thead><tbody>
+        ${list2.map((p) => `<tr><td class="cell-main"><b>${esc(p.recu_no)}</b></td><td data-label="Date">${fdate(p.date_paiement)}</td>
           <td data-label="Objet">${p.type === "mensualite" ? `Mensualit\xE9 n\xB0${p.mois_index || "?"}` : esc({ inscription: "Frais d'inscription", examen: "Frais d'examen", diplome: "Frais de dipl\xF4me", tenue: "Tenue / badge", polo: "Frais de polo" }[p.type] || p.libelle || p.type)}</td>
           <td data-label="Mode">${esc(MODES_PAIEMENT[p.mode]?.label || p.mode)}</td><td data-label="Montant" class="text-right bold">${fcfa(p.montant)}</td>
           <td><div class="actions"><button class="icon-btn sm" data-print="${p.id}" title="Imprimer le re\xE7u" aria-label="Imprimer"><i class="fa-solid fa-print"></i></button></div></td></tr>`).join("")}
         </tbody></table></div>` : empty("Aucun paiement enregistr\xE9", "fa-wallet");
       }
       if (tab === "echeancier") {
-        box.innerHTML = `<div class="grid grid-auto" style="grid-template-columns:repeat(auto-fill,minmax(11rem,1fr));gap:.75rem">
+        box2.innerHTML = `<div class="grid grid-auto" style="grid-template-columns:repeat(auto-fill,minmax(11rem,1fr));gap:.75rem">
         <div class="task-card" style="background:var(--success-100)"><b>Inscription</b><p>${fcfa(b.ins)}</p>${badge(b.paid >= b.ins ? "Pay\xE9" : "Impay\xE9", b.paid >= b.ins ? "success" : "danger")}</div>
         ${schedule.map((m) => `<div class="task-card" style="background:var(--${schedState[m.state][1]}-100, var(--primary-50))"><b>Mois ${m.n}</b><p style="text-transform:capitalize">${m.label} \xB7 ${num(m.covered)}/${num(b.men)}</p>${badge(schedState[m.state][0], schedState[m.state][1])}</div>`).join("")}
       </div>`;
@@ -5075,11 +5552,11 @@ ${extra(acc)}
       if (tab === "dossier") {
         const d = dossierState(s, data.payments);
         const edit = can("inscriptions", "u");
-        box.innerHTML = `<div class="flex between flex-wrap mb-2"><div class="price-pill"><span>Pi\xE8ces et fournitures</span><b class="${d.complet ? "c-success" : "c-warning"}">${d.n} / ${d.total} ${d.complet ? "\xB7 dossier complet" : "\xB7 incomplet"}</b></div>
+        box2.innerHTML = `<div class="flex between flex-wrap mb-2"><div class="price-pill"><span>Pi\xE8ces et fournitures</span><b class="${d.complet ? "c-success" : "c-warning"}">${d.n} / ${d.total} ${d.complet ? "\xB7 dossier complet" : "\xB7 incomplet"}</b></div>
         <div class="price-pill"><span>Code d'acc\xE8s espace \xE9tudiant</span><b>${esc(s.code_acces || "\u2014")}</b></div></div>
         <div class="progress mb-2"><span style="width:${d.n / d.total * 100}%;background:${d.complet ? "var(--success)" : "var(--warning)"}"></span></div>
         <div class="dossier-grid">${d.items.map((x) => x.frais ? `<div class="dossier-item ${x.ok ? "ok" : ""}"><i class="fa-solid ${x.icon}"></i><span>${esc(x.label)} \u2014 ${x.ok ? '<b class="c-success">pay\xE9s</b>' : `<b class="c-danger">non pay\xE9s</b>${can("encaissements", "c") ? ' <button class="btn btn-sm btn-soft" id="pay-polo">Encaisser</button>' : ""}`}</span></div>` : `<label class="dossier-item ${x.ok ? "ok" : ""}"><input type="checkbox" data-dpiece="${x.key}" ${x.ok ? "checked" : ""} ${edit ? "" : "disabled"}><i class="fa-solid ${x.icon}"></i><span>${esc(x.label)}</span></label>`).join("")}</div>`;
-        box.querySelectorAll("[data-dpiece]").forEach((c) => c.onchange = async () => {
+        box2.querySelectorAll("[data-dpiece]").forEach((c) => c.onchange = async () => {
           try {
             s.dossier = { ...s.dossier || {}, [c.dataset.dpiece]: c.checked };
             await store.update("students", s.id, { dossier: s.dossier });
@@ -5091,10 +5568,10 @@ ${extra(acc)}
             c.checked = !c.checked;
           }
         });
-        box.querySelector("#pay-polo")?.addEventListener("click", () => openPaymentForm({ student: s, preset: "polo", onDone: () => app2.refresh() }));
+        box2.querySelector("#pay-polo")?.addEventListener("click", () => openPaymentForm({ student: s, preset: "polo", onDone: () => app2.refresh() }));
       }
       if (tab === "notes") {
-        box.innerHTML = myGrades.length ? `<div class="flex flex-wrap mb-2">${avg ? `<div class="price-pill"><span>Moyenne g\xE9n\xE9rale</span><b class="${avg.moyenne >= 10 ? "c-success" : "c-danger"}">${avg.moyenne.toFixed(2)} / 20</b></div><div class="price-pill"><span>Mention</span><b>${avg.mention}</b></div>` : ""}<div class="price-pill"><span>\xC9valuations</span><b>${myGrades.length}</b></div></div>
+        box2.innerHTML = myGrades.length ? `<div class="flex flex-wrap mb-2">${avg ? `<div class="price-pill"><span>Moyenne g\xE9n\xE9rale</span><b class="${avg.moyenne >= 10 ? "c-success" : "c-danger"}">${avg.moyenne.toFixed(2)} / 20</b></div><div class="price-pill"><span>Mention</span><b>${avg.mention}</b></div>` : ""}<div class="price-pill"><span>\xC9valuations</span><b>${myGrades.length}</b></div></div>
         <div class="table-wrap"><table class="table responsive"><thead><tr><th>\xC9valuation</th><th>Type</th><th>Date</th><th>Coef.</th><th class="text-right">Note</th></tr></thead><tbody>
         ${myGrades.map((g) => {
           const t = TYPES_EVALUATION[g.e.type];
@@ -5158,15 +5635,15 @@ ${extra(acc)}
         <div class="card kpi"><div class="kpi-top"><span class="kpi-label">Offre</span><span class="kpi-icon tone-primary"><i class="fa-solid fa-layer-group"></i></span></div><div class="kpi-value">${secteurs.length} secteurs \xB7 ${filieres.filter((f) => f.actif !== false).length} fili\xE8res</div></div>
       </div>
       <div class="grid grid-2">${[...secteurs].sort((a, b) => (a.ordre || 0) - (b.ordre || 0)).map((s) => {
-        const list = filieres.filter((f) => f.secteur_id === s.id && (!ql || f.nom.toLowerCase().includes(ql))).sort((a, b) => a.nom.localeCompare(b.nom));
-        if (ql && !list.length) return "";
+        const list2 = filieres.filter((f) => f.secteur_id === s.id && (!ql || f.nom.toLowerCase().includes(ql))).sort((a, b) => a.nom.localeCompare(b.nom));
+        if (ql && !list2.length) return "";
         const total = filieres.filter((f) => f.secteur_id === s.id).reduce((a, f) => a + count(f.id), 0);
         return `<div class="card sector-card" style="border-top:4px solid ${s.couleur}">
           <div class="flex between"><div class="flex"><span class="sector-icon" style="background:${s.couleur}"><i class="fa-solid ${s.icone}"></i></span>
-            <div><h3>${esc(s.nom)}</h3><span class="small muted">${list.length} fili\xE8re(s) \xB7 ${total} \xE9tudiant(s) actif(s)</span></div></div>
+            <div><h3>${esc(s.nom)}</h3><span class="small muted">${list2.length} fili\xE8re(s) \xB7 ${total} \xE9tudiant(s) actif(s)</span></div></div>
             ${can("filieres", "u") ? `<div class="flex" style="gap:.3rem"><button class="icon-btn sm" data-esec="${s.id}" aria-label="Modifier le secteur"><i class="fa-solid fa-pen"></i></button>${can("filieres", "d") ? `<button class="icon-btn sm" data-dsec="${s.id}" aria-label="Supprimer le secteur"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}</div>` : ""}</div>
           <div class="price-row mt-2"><div class="price-pill"><span>Inscription</span><b>${fcfa(s.frais_inscription)}</b></div><div class="price-pill"><span>Mensualit\xE9</span><b>${fcfa(s.mensualite)}</b></div></div>
-          <ul>${list.map((f) => {
+          <ul>${list2.map((f) => {
           const fe = feesFor(f, s);
           const custom = f.frais_inscription != null || f.mensualite != null;
           return `<li style="${f.actif === false ? "opacity:.5" : ""}">
@@ -5308,14 +5785,14 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     };
     const p1 = CAL_FIELDS.filter((f) => f.phase === 1), p2 = CAL_FIELDS.filter((f) => f.phase === 2);
     const extra2 = c.reprise && c.fin_cours ? `<tr style="background:#bfbfbf"><td style="padding:2.2mm 3mm;border:1px solid #fff">D\xE9roulement des cours</td><td style="padding:2.2mm 3mm;border:1px solid #fff">Du ${esc(d2(c.reprise))} au ${esc(d2(c.fin_cours))}</td></tr>` : "";
-    const phaseRows = (list, n) => list.map((f, i) => {
+    const phaseRows = (list2, n) => list2.map((f, i) => {
       let html = row(f, i % 2 ? "#bfbfbf" : "#ddd9c4");
       if (n === 2 && f.key === "reprise") html += extra2;
       if (n === 2 && f.key === "fin_cours") html = html.replace(/background:[^;]+;color:[^"]+/, "background:#000;color:#fff");
       return html;
     });
-    const block = (n, list) => {
-      const rows = phaseRows(list, n);
+    const block = (n, list2) => {
+      const rows = phaseRows(list2, n);
       const span = rows.length + (n === 2 && extra2 ? 1 : 0);
       return rows.map((r, i) => i === 0 ? r.replace("<td", `<td rowspan="${span}" style="width:13mm;background:#002060;color:#fff;text-align:center;font-weight:800;font-size:13pt;border:1px solid #fff"><div style="writing-mode:vertical-rl;transform:rotate(180deg);margin:auto">${n}<sup>${n === 1 ? "\xE8re" : "\xE8me"}</sup> PHASE</div></td><td`) : r).join("");
     };
@@ -5387,9 +5864,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       var _a;
       return (bySec[_a = f.secteur_id] || (bySec[_a] = [])).push(f);
     });
-    return `<div class="fil-picker-wrap">${Object.entries(bySec).sort((a, b) => (S[a[0]]?.ordre || 9) - (S[b[0]]?.ordre || 9)).map(([sid, list]) => `
+    return `<div class="fil-picker-wrap">${Object.entries(bySec).sort((a, b) => (S[a[0]]?.ordre || 9) - (S[b[0]]?.ordre || 9)).map(([sid, list2]) => `
     <div class="fil-sec"><span class="fil-sec-name" style="color:${S[sid]?.couleur || "inherit"}">${esc(S[sid]?.nom?.replace(/^Secteur\s+/i, "") || "")}</span>
-    <div class="fil-picker">${list.sort((a, b) => a.nom.localeCompare(b.nom)).map((f) => `<label class="chip-check ${selected.includes(f.id) ? "on" : ""}" title="${esc(f.nom)}"><input type="checkbox" name="${name}" value="${f.id}" ${selected.includes(f.id) ? "checked" : ""}> ${esc(f.sigle || f.nom)}</label>`).join("")}</div></div>`).join("")}</div>`;
+    <div class="fil-picker">${list2.sort((a, b) => a.nom.localeCompare(b.nom)).map((f) => `<label class="chip-check ${selected.includes(f.id) ? "on" : ""}" title="${esc(f.nom)}"><input type="checkbox" name="${name}" value="${f.id}" ${selected.includes(f.id) ? "checked" : ""}> ${esc(f.sigle || f.nom)}</label>`).join("")}</div></div>`).join("")}</div>`;
   }
   function bindPicker(root, name = "fil") {
     root.querySelectorAll(`[name="${name}"]`).forEach((c) => c.addEventListener("change", () => c.parentElement.classList.toggle("on", c.checked)));
@@ -5518,14 +5995,14 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       <div class="tt-layout">
       <aside class="card solid tt-side" aria-label="Fili\xE8res">
         <div class="small bold mb-1" style="text-transform:uppercase;letter-spacing:.06em;color:var(--muted)">Fili\xE8res</div>
-        ${Object.entries(bySec).map(([sid, list]) => `<div class="tt-side-sec" style="color:${S[sid]?.couleur || "inherit"}">${esc((S[sid]?.nom || "").replace(/^Secteur\s+/i, ""))}</div>
-          ${list.map((x) => `<button class="tt-side-item ${!state.formateur && twins.includes(x.f.id) ? "active" : ""}" data-fil="${x.f.id}" title="${esc(x.f.nom)}"><span class="truncate">${esc(x.f.sigle ? x.f.sigle + " \xB7 " : "")}${esc(x.f.nom)}</span>${x.n ? `<span class="tag">${x.n}</span>` : ""}</button>`).join("")}`).join("")}
+        ${Object.entries(bySec).map(([sid, list2]) => `<div class="tt-side-sec" style="color:${S[sid]?.couleur || "inherit"}">${esc((S[sid]?.nom || "").replace(/^Secteur\s+/i, ""))}</div>
+          ${list2.map((x) => `<button class="tt-side-item ${!state.formateur && twins.includes(x.f.id) ? "active" : ""}" data-fil="${x.f.id}" title="${esc(x.f.nom)}"><span class="truncate">${esc(x.f.sigle ? x.f.sigle + " \xB7 " : "")}${esc(x.f.nom)}</span>${x.n ? `<span class="tag">${x.n}</span>` : ""}</button>`).join("")}`).join("")}
       </aside>
       <div class="card solid tt-main">
         <div class="filters mb-2">
           ${visibleSites.length > 1 ? `<select class="select" id="f-site" aria-label="Site">${options(visibleSites, state.site, { label: (s) => `${s.nom} \u2014 ${s.ville}` })}</select>` : `<span class="badge tone-primary"><i class="fa-solid fa-location-dot"></i> ${esc(visibleSites[0]?.nom || "")}</span>`}
           <select class="select" id="f-session" aria-label="Session">${options(sortedSessions, state.session)}</select>
-          <select class="select tt-fil-select" id="f-group" aria-label="Fili\xE8re" ${state.formateur ? "disabled" : ""}>${Object.entries(bySec).map(([sid, list]) => `<optgroup label="${esc(S[sid]?.nom || "")}">${list.map((x) => `<option value="${x.f.id}" ${x.f.id === state.fil ? "selected" : ""}>${esc(x.f.nom)}${x.f.sigle ? ` (${esc(x.f.sigle)})` : ""} \u2014 ${x.n} cours</option>`).join("")}</optgroup>`).join("")}</select>
+          <select class="select tt-fil-select" id="f-group" aria-label="Fili\xE8re" ${state.formateur ? "disabled" : ""}>${Object.entries(bySec).map(([sid, list2]) => `<optgroup label="${esc(S[sid]?.nom || "")}">${list2.map((x) => `<option value="${x.f.id}" ${x.f.id === state.fil ? "selected" : ""}>${esc(x.f.nom)}${x.f.sigle ? ` (${esc(x.f.sigle)})` : ""} \u2014 ${x.n} cours</option>`).join("")}</optgroup>`).join("")}</select>
           <select class="select" id="f-form" aria-label="Formateur"><option value="">Vue par fili\xE8re</option>${formateurs.map((f) => `<option ${state.formateur === f.v ? "selected" : ""} value="${esc(f.v)}">Formateur : ${esc(f.l)}</option>`).join("")}</select>
         </div>
         <div class="tt-monthbar">
@@ -5556,17 +6033,17 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         const d = addDays(monday, j - 1), ds = iso(d);
         const out = d.getMonth() !== mo;
         const st = dayStatus(ds, feries, periods, state.site);
-        const list = rows.filter((r) => r.date === ds).sort((a, b) => a.heure_debut.localeCompare(b.heure_debut));
+        const list2 = rows.filter((r) => r.date === ds).sort((a, b) => a.heure_debut.localeCompare(b.heure_debut));
         const tone = st ? PERIOD_TONES[st.tone] : null;
-        if (st && st.blocking && !list.length) return `<div class="tt-cell status ${out ? "out" : ""}" style="background:${tone.screen};color:${tone.fg}">${esc(st.label).replace(/\n/g, "<br>")}</div>`;
-        return `<div class="tt-cell ${list.length ? "" : "none"} ${out ? "out" : ""}" data-day="${ds}" ${canC && !list.length ? `role="button" tabindex="0" aria-label="Ajouter un cours le ${ds}"` : ""}>
+        if (st && st.blocking && !list2.length) return `<div class="tt-cell status ${out ? "out" : ""}" style="background:${tone.screen};color:${tone.fg}">${esc(st.label).replace(/\n/g, "<br>")}</div>`;
+        return `<div class="tt-cell ${list2.length ? "" : "none"} ${out ? "out" : ""}" data-day="${ds}" ${canC && !list2.length ? `role="button" tabindex="0" aria-label="Ajouter un cours le ${ds}"` : ""}>
           ${st ? `<div class="tt-tag" style="background:${tone.screen};color:${tone.fg}">${esc(st.label.replace("\n", " \u2014 "))}</div>` : ""}
-          ${list.map((r) => `<button class="tt-course" data-id="${r.id}">
+          ${list2.map((r) => `<button class="tt-course" data-id="${r.id}">
               <b>${esc(r.module)}</b><span class="tt-time">${hh(r.heure_debut)}-${hh(r.heure_fin)}</span>
               <span class="tt-prof">${esc(profOf(r))}</span>
               ${state.formateur ? `<span class="tt-grp">${esc(sig(idsOf(r)))}</span>` : idsOf(r).length > 1 && idsOf(r).some((id) => !(state.twins || []).includes(id)) ? `<span class="tt-grp" title="Cours commun">commun : ${esc(sig(idsOf(r).filter((id) => id !== state.fil)))}</span>` : ""}
               ${r.salle ? `<span class="tt-room">${esc(r.salle)}</span>` : ""}</button>`).join("")}
-          ${canC && list.length ? `<button class="tt-plus" data-add-day="${ds}" aria-label="Ajouter un cours"><i class="fa-solid fa-plus"></i></button>` : ""}
+          ${canC && list2.length ? `<button class="tt-plus" data-add-day="${ds}" aria-label="Ajouter un cours"><i class="fa-solid fa-plus"></i></button>` : ""}
         </div>`;
       }).join("")}</div></div>`;
     }
@@ -5805,8 +6282,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         const settings = await store.settings();
         const ses = sessions.find((s) => s.id === state.session);
         if (p === "cal") return printHTML(calendarHTML(ses, settings, sites), { title: "Calendrier de formation" });
-        let list;
-        if (p === "one") list = [state.formateur ? { ids: null, label: `Formateur : ${formateurOptions().find((x) => x.v === state.formateur)?.l || ""}`, formateur: state.formateur } : { ids: g.twins, label: g.label }];
+        let list2;
+        if (p === "one") list2 = [state.formateur ? { ids: null, label: `Formateur : ${formateurOptions().find((x) => x.v === state.formateur)?.l || ""}`, formateur: state.formateur } : { ids: g.twins, label: g.label }];
         else {
           const seen = /* @__PURE__ */ new Map();
           for (const { f } of filiereList()) {
@@ -5815,10 +6292,10 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
             if (!seen.has(sg)) seen.set(sg, []);
             seen.get(sg).push(f.id);
           }
-          list = [...seen.values()].map((ids) => ({ ids, label: label(ids) }));
+          list2 = [...seen.values()].map((ids) => ({ ids, label: label(ids) }));
         }
-        if (!list.length || !rowsFor(list[0].ids, list[0].formateur).some((r) => r.date.startsWith(state.month))) return toast("Aucun cours \xE0 imprimer ce mois-ci", "info");
-        printHTML(list.map((x) => monthDoc(x, ses, settings)).join(""), { title: p === "all" ? `Emplois du temps \u2014 ${list.length} page(s)` : `Emploi du temps \u2014 ${list[0].label}` });
+        if (!list2.length || !rowsFor(list2[0].ids, list2[0].formateur).some((r) => r.date.startsWith(state.month))) return toast("Aucun cours \xE0 imprimer ce mois-ci", "info");
+        printHTML(list2.map((x) => monthDoc(x, ses, settings)).join(""), { title: p === "all" ? `Emplois du temps \u2014 ${list2.length} page(s)` : `Emploi du temps \u2014 ${list2[0].label}` });
       });
     }
     function monthDoc(g, ses, settings) {
@@ -5837,14 +6314,14 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           <table class="od-tt"><thead><tr>${JOURS.map((j) => `<th>${DAYS[j].toUpperCase()}</th>`).join("")}</tr></thead><tbody><tr>
           ${JOURS.map((j) => {
           const ds = iso(addDays(w, j - 1));
-          const list = rows.filter((r) => r.date === ds).sort((a, b) => a.heure_debut.localeCompare(b.heure_debut));
+          const list2 = rows.filter((r) => r.date === ds).sort((a, b) => a.heure_debut.localeCompare(b.heure_debut));
           const st = dayStatus(ds, feries, periods, state.site);
-          if (st && !list.length) {
+          if (st && !list2.length) {
             const t = PERIOD_TONES[st.tone];
             return `<td class="st" style="background:${t.bg};color:${t.fg}">${esc(st.label).replace(/\n/g, "<br>")}</td>`;
           }
-          if (!list.length) return '<td class="off"></td>';
-          return `<td class="${list.length > 1 ? "multi" : ""}">${list.map((r) => `<div class="od-c"><div class="od-mod">${esc(r.module)}</div><div class="od-h"><span>${hh(r.heure_debut)}-${hh(r.heure_fin)}</span></div><div class="od-prof">${esc(profOf(r))}</div>${g.formateur ? `<div class="od-grp">${esc(sig(idsOf(r)))}</div>` : idsOf(r).some((id) => !(g.ids || []).includes(id)) ? `<div class="od-grp">Commun : ${esc(sig(idsOf(r)))}</div>` : ""}</div>`).join("")}</td>`;
+          if (!list2.length) return '<td class="off"></td>';
+          return `<td class="${list2.length > 1 ? "multi" : ""}">${list2.map((r) => `<div class="od-c"><div class="od-mod">${esc(r.module)}</div><div class="od-h"><span>${hh(r.heure_debut)}-${hh(r.heure_fin)}</span></div><div class="od-prof">${esc(profOf(r))}</div>${g.formateur ? `<div class="od-grp">${esc(sig(idsOf(r)))}</div>` : idsOf(r).some((id) => !(g.ids || []).includes(id)) ? `<div class="od-grp">Commun : ${esc(sig(idsOf(r)))}</div>` : ""}</div>`).join("")}</td>`;
         }).join("")}</tr></tbody></table></div>`;
       }).join("")}
       <div class="od-nb"><u>N.B</u> :<ul>${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></div>
@@ -5871,7 +6348,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       const typeLabel = { ferie: "Jour f\xE9ri\xE9", evenement: "\xC9v\xE9nement", fermeture: "Fermeture du centre" };
       const m = modal({ title: '<i class="fa-solid fa-umbrella-beach c-accent"></i> Jours f\xE9ri\xE9s & fermetures', size: "lg", body: "", footer: '<button class="btn btn-ghost" data-close>Fermer</button>' });
       const paint = () => {
-        const list = feries.filter((f) => Number(f.date.slice(0, 4)) >= year - 1 && Number(f.date.slice(0, 4)) <= year + 1).sort((a, b) => a.date.localeCompare(b.date));
+        const list2 = feries.filter((f) => Number(f.date.slice(0, 4)) >= year - 1 && Number(f.date.slice(0, 4)) <= year + 1).sort((a, b) => a.date.localeCompare(b.date));
         m.body.innerHTML = `<p class="small muted mb-2">Ces journ\xE9es apparaissent dans tous les emplois du temps et sont saut\xE9es lors des r\xE9p\xE9titions de cours.${isSuper() ? "" : " Vous pouvez ajouter des \xE9v\xE9nements ou fermetures pour votre site."}</p>
         ${canAdd ? `<form id="jf" class="jf-form mb-2">
           <div class="field"><label for="jf-d">Date</label><input class="input" id="jf-d" type="date" name="date" required></div>
@@ -5879,7 +6356,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           <div class="field"><label for="jf-t">Type</label><select class="select" id="jf-t" name="type">${Object.entries(typeLabel).map(([k2, v]) => `<option value="${k2}">${v}</option>`).join("")}</select></div>
           ${isSuper() ? `<div class="field"><label for="jf-s">Port\xE9e</label><select class="select" id="jf-s" name="site"><option value="">Tous les sites</option>${options(sites, "")}</select></div>` : ""}
           <button class="btn btn-primary" type="submit" aria-label="Ajouter"><i class="fa-solid fa-plus"></i> Ajouter</button></form>` : ""}
-        <div class="list">${list.map((f) => {
+        <div class="list">${list2.map((f) => {
           const d = parseDate(f.date);
           const t = PERIOD_TONES[f.type || "ferie"];
           const canDel = isSuper() || f.site_id && f.site_id === me().site_id && can("emploi_temps", "d");
@@ -5962,25 +6439,25 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     async function draw() {
       const [cours, formateurs, schedules, emargements] = await store.many("cours", "formateurs", "schedules", "emargements");
       const FM = byId(formateurs);
-      let list = [...cours];
-      if (fil) list = list.filter((c) => (c.filiere_ids || []).includes(fil));
+      let list2 = [...cours];
+      if (fil) list2 = list2.filter((c) => (c.filiere_ids || []).includes(fil));
       if (q) {
         const n = normalize(q);
-        list = list.filter((c) => normalize(`${c.intitule} ${c.code || ""} ${c.description || ""}`).includes(n));
+        list2 = list2.filter((c) => normalize(`${c.intitule} ${c.code || ""} ${c.description || ""}`).includes(n));
       }
-      list.sort((a, b) => (b.actif !== false) - (a.actif !== false) || a.intitule.localeCompare(b.intitule));
+      list2.sort((a, b) => (b.actif !== false) - (a.actif !== false) || a.intitule.localeCompare(b.intitule));
       const sch = app2.bySite(schedules), ema = app2.bySite(emargements);
       const hours = (rows) => Math.round(sum(rows, (r) => dureeMin(r.heure_debut, r.heure_fin)) / 60 * 10) / 10;
       el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Scolarit\xE9 \xB7 catalogue des modules enseign\xE9s</p><h1>Cours</h1></div>
-        <div class="page-actions"><button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+        <div class="page-actions"><button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
           ${can("cours", "c") ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-plus"></i> Nouveau cours</button>' : ""}</div></div>
       <div class="card solid">
         <div class="filters mb-2"><div class="search"><i class="fa-solid fa-magnifying-glass"></i><input class="input" id="q" type="search" placeholder="Intitul\xE9, code\u2026" value="${esc(q)}" aria-label="Rechercher"></div>
           <select class="select" id="f-fil" aria-label="Fili\xE8re"><option value="">Toutes les fili\xE8res</option>${options([...filieres].sort((a, b) => a.nom.localeCompare(b.nom)), fil, { label: (f) => `${f.nom}${f.sigle ? ` (${f.sigle})` : ""}` })}</select>
-          <span class="small muted">${list.length} cours</span></div>
-        ${list.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Cours</th><th>Fili\xE8re(s)</th><th>Formateur</th><th>Volume pr\xE9vu</th><th>Programm\xE9</th><th>R\xE9alis\xE9</th><th></th></tr></thead><tbody>
-          ${list.map((c) => {
+          <span class="small muted">${list2.length} cours</span></div>
+        ${list2.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Cours</th><th>Fili\xE8re(s)</th><th>Formateur</th><th>Volume pr\xE9vu</th><th>Programm\xE9</th><th>R\xE9alis\xE9</th><th></th></tr></thead><tbody>
+          ${list2.map((c) => {
         const s = sch.filter((x) => x.cours_id === c.id), e = ema.filter((x) => x.cours_id === c.id);
         const done = hours(e), vol = Number(c.volume_horaire) || 0;
         return `<tr style="${c.actif === false ? "opacity:.55" : ""}"><td class="cell-main"><b>${esc(c.intitule)}</b>${c.code ? ` <span class="tag">${esc(c.code)}</span>` : ""}${c.description ? `<div class="small muted truncate" style="max-width:22rem">${esc(c.description)}</div>` : ""}</td>
@@ -6019,7 +6496,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           toast(e.message, "error");
         }
       });
-      el.querySelector("#csv").onclick = () => downloadCSV(`cours-${iso()}.csv`, list, [
+      el.querySelector("#csv").onclick = () => downloadCSV(`cours-${iso()}.csv`, list2, [
         { label: "Intitul\xE9", value: "intitule" },
         { label: "Code", value: "code" },
         { label: "Fili\xE8res", value: (c) => (c.filiere_ids || []).map((id) => F2[id]?.sigle || F2[id]?.nom).join(" & ") },
@@ -6087,20 +6564,20 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     const siteName = (id) => sites.find((s) => s.id === id)?.nom || id;
     async function draw() {
       const [formateurs, pointages, cours, schedules] = await store.many("formateurs", "pointages", "cours", "schedules");
-      let list = formateurs.filter((f) => !app2.site || (f.site_ids || []).includes(app2.site));
-      if (!showInactive) list = list.filter((f) => f.actif !== false);
+      let list2 = formateurs.filter((f) => !app2.site || (f.site_ids || []).includes(app2.site));
+      if (!showInactive) list2 = list2.filter((f) => f.actif !== false);
       if (q) {
         const n = normalize(q);
-        list = list.filter((f) => normalize(`${f.nom} ${f.prenom} ${f.telephone} ${f.specialites}`).includes(n));
+        list2 = list2.filter((f) => normalize(`${f.nom} ${f.prenom} ${f.telephone} ${f.specialites}`).includes(n));
       }
-      list.sort((a, b) => a.nom.localeCompare(b.nom));
+      list2.sort((a, b) => a.nom.localeCompare(b.nom));
       const pt = (id) => pointages.filter((p) => p.formateur_id === id);
       const month = iso().slice(0, 7);
       const totals = { du: sum(pointages.filter((p) => p.statut !== "paye"), (p) => p.montant), mois: sum(pointages.filter((p) => p.date.startsWith(month)), (p) => p.montant) };
       el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Scolarit\xE9 \xB7 intervenants de l'Institut</p><h1>Formateurs</h1></div>
         <div class="page-actions">
-          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
           ${can("formateurs", "c") ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-user-plus"></i> Nouveau formateur</button>' : ""}
         </div></div>
       <div class="grid grid-3" style="margin-bottom:1.25rem">
@@ -6111,8 +6588,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       <div class="card solid">
         <div class="filters mb-2"><div class="search"><i class="fa-solid fa-magnifying-glass"></i><input class="input" id="q" type="search" placeholder="Nom, t\xE9l\xE9phone, sp\xE9cialit\xE9\u2026" value="${esc(q)}" aria-label="Rechercher"></div>
           <label class="chip-check"><input type="checkbox" id="inact" ${showInactive ? "checked" : ""}> Afficher les inactifs</label></div>
-        ${list.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Formateur</th><th>Sp\xE9cialit\xE9s</th><th>Sites</th><th>Taux / s\xE9ance</th><th>S\xE9ances</th><th class="text-right">Cumul point\xE9</th><th class="text-right">Reste \xE0 payer</th><th></th></tr></thead><tbody>
-          ${list.map((f) => {
+        ${list2.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Formateur</th><th>Sp\xE9cialit\xE9s</th><th>Sites</th><th>Taux / s\xE9ance</th><th>S\xE9ances</th><th class="text-right">Cumul point\xE9</th><th class="text-right">Reste \xE0 payer</th><th></th></tr></thead><tbody>
+          ${list2.map((f) => {
         const p = pt(f.id);
         const due = sum(p.filter((x) => x.statut !== "paye"), (x) => x.montant);
         const nbCours = schedules.filter((s) => s.formateur_id === f.id && s.date >= iso()).length;
@@ -6155,7 +6632,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           toast(e.message, "error");
         }
       });
-      el.querySelector("#csv").onclick = () => downloadCSV(`formateurs-${iso()}.csv`, list, [
+      el.querySelector("#csv").onclick = () => downloadCSV(`formateurs-${iso()}.csv`, list2, [
         { label: "Civilit\xE9", value: "civilite" },
         { label: "Nom", value: "nom" },
         { label: "Pr\xE9nom", value: "prenom" },
@@ -6694,11 +7171,11 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     function printCahier(rows) {
       if (!rows.length) return toast("Aucune s\xE9ance \xE0 imprimer", "info");
       const [y, m] = state.month.split("-").map(Number);
-      const list = [...rows].sort((a, b) => (a.date + a.heure_debut).localeCompare(b.date + b.heure_debut));
+      const list2 = [...rows].sort((a, b) => (a.date + a.heure_debut).localeCompare(b.date + b.heure_debut));
       const sub = [`${MONTHS[m - 1]} ${y}`, app2.siteName(state.site), state.fil && F2[state.fil]?.nom, state.formateur && formateurName(D.FM[state.formateur])].filter(Boolean).join(" \xB7 ");
       const body = `<p style="text-align:center;font-weight:700;margin:-1mm 0 3mm;text-transform:capitalize">${esc(sub)}</p>
       <table class="doc-grid"><thead><tr><th>Date</th><th>Horaire</th><th>Fili\xE8re(s)</th><th>Cours / chapitre</th><th>Points abord\xE9s</th><th>Observation</th><th>Formateur</th><th style="width:20mm">\xC9margement</th></tr></thead><tbody>
-      ${list.map((e) => `<tr><td class="nowrap">${fdate(e.date, { day: "2-digit", month: "2-digit" })}</td><td class="nowrap">${hhmm(e.heure_debut)}-${hhmm(e.heure_fin)}</td><td>${esc(filieresSigles(e.filiere_ids, F2))}</td>
+      ${list2.map((e) => `<tr><td class="nowrap">${fdate(e.date, { day: "2-digit", month: "2-digit" })}</td><td class="nowrap">${hhmm(e.heure_debut)}-${hhmm(e.heure_fin)}</td><td>${esc(filieresSigles(e.filiere_ids, F2))}</td>
         <td><b>${esc(e.module)}</b>${e.chapitre ? `<br>${esc(e.chapitre)}` : ""}</td><td style="white-space:pre-line">${esc(e.points_abordes || "")}</td><td>${esc(e.observation || "")}</td><td>${esc(formateurShort(D.FM[e.formateur_id]) || e.formateur || "")}</td><td></td></tr>`).join("")}
       </tbody></table>
       <div class="doc-signs"><div><b>Le responsable p\xE9dagogique</b></div><div><b>Le chef de centre</b></div></div>`;
@@ -6718,10 +7195,10 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         const ids = pickedIds(m.el);
         const ses = m.el.querySelector("#ps-ses").value;
         if (!ids.length) return toast("Cochez au moins une fili\xE8re", "info");
-        const list = students.filter((s) => ids.includes(s.filiere_id) && (!ses || s.session_id === ses));
-        if (!list.length) return toast("Aucun \xE9tudiant pour cette s\xE9lection", "info");
+        const list2 = students.filter((s) => ids.includes(s.filiere_id) && (!ses || s.session_id === ses));
+        if (!list2.length) return toast("Aucun \xE9tudiant pour cette s\xE9lection", "info");
         m.close();
-        classListDocument(list, { title: "FEUILLE DE PR\xC9SENCE", subtitle: `${ids.map((id) => F2[id]?.nom).join(" & ")} \xB7 ${app2.siteName(state.site)}`, presence: true });
+        classListDocument(list2, { title: "FEUILLE DE PR\xC9SENCE", subtitle: `${ids.map((id) => F2[id]?.nom).join(" & ")} \xB7 ${app2.siteName(state.site)}`, presence: true });
       };
     }
     draw();
@@ -6769,7 +7246,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Scolarit\xE9 \xB7 Finances \u2014 1 s\xE9ance de ${Math.round((settings.duree_seance_min || 120) / 60)} h = ${fcfa(settings.taux_seance || DEFAULT_TAUX)}</p><h1>Pointage des formateurs</h1></div>
         <div class="page-actions">
-          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
           ${can("pointage", "c") ? `<button class="btn btn-ghost" id="from-tt"><i class="fa-solid fa-calendar-check"></i> Pointer depuis l'emploi du temps</button><button class="btn btn-primary" id="add"><i class="fa-solid fa-plus"></i> Nouveau pointage</button>` : ""}
         </div></div>
       <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
@@ -6790,14 +7267,14 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         </div>
         <h3 class="mb-1" style="font-size:1rem">Salaire par formateur</h3>
         ${Object.keys(byF).length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Formateur</th><th>S\xE9ances</th><th>Heures</th><th class="text-right">Montant de la p\xE9riode</th><th class="text-right">Pay\xE9</th><th class="text-right">Reste \xE0 payer</th><th class="text-right">Cumul total</th><th></th></tr></thead><tbody>
-          ${Object.entries(byF).sort((a, b) => (D.FM[a[0]]?.nom || "").localeCompare(D.FM[b[0]]?.nom || "")).map(([fid, list]) => {
+          ${Object.entries(byF).sort((a, b) => (D.FM[a[0]]?.nom || "").localeCompare(D.FM[b[0]]?.nom || "")).map(([fid, list2]) => {
         const f = D.FM[fid];
-        const due = sum(list.filter((p) => p.statut !== "paye"), (p) => p.montant);
+        const due = sum(list2.filter((p) => p.statut !== "paye"), (p) => p.montant);
         return `<tr><td class="cell-main"><div class="person">${avatar(`${f?.prenom || ""} ${f?.nom || "?"}`, f?.photo)}<span><b>${esc(formateurName(f) || "Formateur supprim\xE9")}</b><span>${fcfa(tauxFor(f, settings))} / s\xE9ance</span></span></div></td>
-              <td data-label="S\xE9ances">${nbS(sum(list, (p) => p.nb_seances))}</td>
-              <td data-label="Heures">${fmtDuree(sum(list, (p) => dureeMin(p.heure_debut, p.heure_fin)))}</td>
-              <td data-label="Montant" class="text-right bold">${fcfa(sum(list, (p) => p.montant))}</td>
-              <td data-label="Pay\xE9" class="text-right c-success">${fcfa(sum(list.filter((p) => p.statut === "paye"), (p) => p.montant))}</td>
+              <td data-label="S\xE9ances">${nbS(sum(list2, (p) => p.nb_seances))}</td>
+              <td data-label="Heures">${fmtDuree(sum(list2, (p) => dureeMin(p.heure_debut, p.heure_fin)))}</td>
+              <td data-label="Montant" class="text-right bold">${fcfa(sum(list2, (p) => p.montant))}</td>
+              <td data-label="Pay\xE9" class="text-right c-success">${fcfa(sum(list2.filter((p) => p.statut === "paye"), (p) => p.montant))}</td>
               <td data-label="Reste" class="text-right ${due ? "c-danger bold" : "muted"}">${fcfa(due)}</td>
               <td data-label="Cumul" class="text-right small">${fcfa(sum(allTime(fid), (p) => p.montant))}</td>
               <td><div class="actions"><button class="btn btn-sm btn-ghost" data-etat="${fid}"><i class="fa-solid fa-print"></i> \xC9tat</button>
@@ -6942,10 +7419,10 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       const m = modal({ title: `<i class="fa-solid fa-calendar-check c-primary"></i> Pointer depuis l'emploi du temps`, size: "lg", body: "", footer: '<button class="btn btn-ghost" data-close>Annuler</button><button class="btn btn-primary" id="go"><i class="fa-solid fa-check"></i> Pointer la s\xE9lection</button>' });
       const paint = () => {
         const done = new Set(D.pointages.map((p) => p.schedule_id).filter(Boolean));
-        const list = D.schedules.filter((s) => s.date === date && s.formateur_id).sort((a, b) => a.heure_debut.localeCompare(b.heure_debut));
+        const list2 = D.schedules.filter((s) => s.date === date && s.formateur_id).sort((a, b) => a.heure_debut.localeCompare(b.heure_debut));
         const noF = D.schedules.filter((s) => s.date === date && !s.formateur_id).length;
         m.body.innerHTML = `<div class="flex mb-2"><label for="ft-d" class="small bold">Date</label><input class="input" type="date" id="ft-d" value="${date}" style="width:auto"></div>
-        ${list.length ? `<div class="list">${list.map((s) => {
+        ${list2.length ? `<div class="list">${list2.map((s) => {
           const f = D.FM[s.formateur_id];
           const nb = nbSeances(s.heure_debut, s.heure_fin, settings);
           const ok = done.has(s.id);
@@ -6983,9 +7460,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         }
       };
     }
-    function pay(fid, list) {
+    function pay(fid, list2) {
       const f = D.FM[fid];
-      const unpaid = list.filter((p) => p.statut !== "paye").sort((a, b) => a.date.localeCompare(b.date));
+      const unpaid = list2.filter((p) => p.statut !== "paye").sort((a, b) => a.date.localeCompare(b.date));
       const periode = state.all ? "toutes p\xE9riodes" : `${MONTHS[Number(state.month.slice(5)) - 1]} ${state.month.slice(0, 4)}`;
       formModal({
         title: `<i class="fa-solid fa-money-bill-wave c-success"></i> Payer ${esc(formateurName(f))}`,
@@ -7042,9 +7519,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         }
       });
     }
-    function printEtat(fid, list, recu = false) {
+    function printEtat(fid, list2, recu = false) {
       const f = D.FM[fid];
-      const rows = [...list].sort((a, b) => a.date.localeCompare(b.date));
+      const rows = [...list2].sort((a, b) => a.date.localeCompare(b.date));
       const total = sum(rows, (p) => p.montant), paid = sum(rows.filter((p) => p.statut === "paye"), (p) => p.montant);
       const periode = state.all ? "Toutes p\xE9riodes" : `${MONTHS[Number(state.month.slice(5)) - 1]} ${state.month.slice(0, 4)}`;
       const body = `<table class="doc-table doc-id"><tr><th>Formateur</th><td><b>${esc(formateurName(f))}</b></td><th>P\xE9riode</th><td style="text-transform:capitalize">${esc(periode)}</td></tr>
@@ -7238,30 +7715,30 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       });
     }
     function gradesModal(ev) {
-      const list = students.filter((s) => s.site_id === ev.site_id && s.filiere_id === ev.filiere_id && s.session_id === ev.session_id && s.statut !== "abandon").sort((a, b) => fullName(a).localeCompare(fullName(b)));
+      const list2 = students.filter((s) => s.site_id === ev.site_id && s.filiere_id === ev.filiere_id && s.session_id === ev.session_id && s.statut !== "abandon").sort((a, b) => fullName(a).localeCompare(fullName(b)));
       const existing = Object.fromEntries(grades.filter((g) => g.evaluation_id === ev.id).map((g) => [g.student_id, g]));
       const editable = can("evaluations", "u") || can("evaluations", "c");
       const m = modal({
         title: `<i class="fa-solid fa-list-check c-primary"></i> ${esc(ev.titre)} \u2014 ${esc(ev.module)}`,
         size: "lg",
         body: `<p class="small muted mb-2">${esc(F2[ev.filiere_id]?.nom)} \xB7 ${esc(SES[ev.session_id]?.nom)} \xB7 ${fdate(ev.date)} \xB7 not\xE9 sur ${ev.bareme} \xB7 coef. ${ev.coefficient}</p>
-        ${list.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>\xC9tudiant</th><th style="width:8rem">Note /${ev.bareme}</th><th>Appr\xE9ciation</th></tr></thead><tbody>
-        ${list.map((s) => {
+        ${list2.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>\xC9tudiant</th><th style="width:8rem">Note /${ev.bareme}</th><th>Appr\xE9ciation</th></tr></thead><tbody>
+        ${list2.map((s) => {
           const g = existing[s.id];
           return `<tr><td><div class="person" style="min-width:0"><span><b>${esc(fullName(s))}</b><span>${esc(s.matricule)}</span></span></div></td>
           <td><input class="input" type="number" step="0.25" min="0" max="${ev.bareme}" data-note="${s.id}" value="${g?.note ?? ""}" ${editable ? "" : "disabled"} style="min-height:2.3rem;padding:.4rem .6rem" aria-label="Note de ${esc(fullName(s))}"></td>
           <td><input class="input" data-app="${s.id}" value="${esc(g?.appreciation || "")}" ${editable ? "" : "disabled"} style="min-height:2.3rem;padding:.4rem .6rem" placeholder="\u2014" aria-label="Appr\xE9ciation"></td></tr>`;
         }).join("")}
         </tbody></table></div>` : empty("Aucun \xE9tudiant dans ce groupe")}`,
-        footer: `<button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button><button class="btn btn-ghost" data-close>Fermer</button>${editable && list.length ? '<button class="btn btn-primary" id="save"><i class="fa-solid fa-check"></i> Enregistrer les notes</button>' : ""}`
+        footer: `<button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button><button class="btn btn-ghost" data-close>Fermer</button>${editable && list2.length ? '<button class="btn btn-primary" id="save"><i class="fa-solid fa-check"></i> Enregistrer les notes</button>' : ""}`
       });
-      m.el.querySelector("#csv").onclick = () => downloadCSV(`notes-${ev.titre}-${ev.date}.csv`, list, [{ label: "Matricule", value: "matricule" }, { label: "Nom", value: (s) => fullName(s) }, { label: "Note", value: (s) => existing[s.id]?.note ?? "" }, { label: "Appr\xE9ciation", value: (s) => existing[s.id]?.appreciation ?? "" }]);
+      m.el.querySelector("#csv").onclick = () => downloadCSV(`notes-${ev.titre}-${ev.date}.csv`, list2, [{ label: "Matricule", value: "matricule" }, { label: "Nom", value: (s) => fullName(s) }, { label: "Note", value: (s) => existing[s.id]?.note ?? "" }, { label: "Appr\xE9ciation", value: (s) => existing[s.id]?.appreciation ?? "" }]);
       m.el.querySelector("#save")?.addEventListener("click", async (e) => {
         const btn = e.currentTarget;
         btn.disabled = true;
         try {
           let n = 0;
-          for (const s of list) {
+          for (const s of list2) {
             const raw = m.el.querySelector(`[data-note="${s.id}"]`).value;
             const appr = m.el.querySelector(`[data-app="${s.id}"]`).value.trim() || null;
             const g = existing[s.id];
@@ -7312,8 +7789,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         const [f, s, si] = k2.split("|");
         const evs = evals.filter((e) => e.filiere_id === f && e.session_id === s && e.site_id === si && e.statut === "corrige").sort((a, b) => a.date.localeCompare(b.date));
         const evById = byId(evs);
-        const list = groups[k2].sort((a, b) => fullName(a).localeCompare(fullName(b)));
-        const ranked = list.map((st) => ({ st, avg: studentAverage(st.id, grades.filter((g) => evById[g.evaluation_id]), evById) })).sort((a, b) => (b.avg?.moyenne ?? -1) - (a.avg?.moyenne ?? -1));
+        const list2 = groups[k2].sort((a, b) => fullName(a).localeCompare(fullName(b)));
+        const ranked = list2.map((st) => ({ st, avg: studentAverage(st.id, grades.filter((g) => evById[g.evaluation_id]), evById) })).sort((a, b) => (b.avg?.moyenne ?? -1) - (a.avg?.moyenne ?? -1));
         printHTML(`<div class="doc" style="padding:5mm;font-size:8.5pt"><div style="display:flex;gap:4mm;align-items:center;margin-bottom:4mm;border-bottom:3px solid #1e4fa1;padding-bottom:3mm"><img src="assets/img/logo.png" style="width:16mm"><div><b style="font-size:14pt;color:#1e4fa1">INSTITUT C-TECH \u2014 Relev\xE9 de notes</b><br>${esc(F2[f]?.nom)} \xB7 ${esc(SES[s]?.nom)} \xB7 ${esc(app2.siteName(si))}</div></div>
         <table style="width:100%;border-collapse:collapse"><tr style="background:#eef4fd"><th style="border:1px solid #ccc;padding:1.5mm">Rang</th><th style="border:1px solid #ccc;text-align:left;padding:1.5mm">\xC9tudiant</th>${evs.map((e) => `<th style="border:1px solid #ccc;padding:1mm;font-size:7pt">${esc(e.titre)}<br><i>${esc(e.module)}</i><br>coef ${e.coefficient}</th>`).join("")}<th style="border:1px solid #ccc">Moy.</th><th style="border:1px solid #ccc">Mention</th></tr>
         ${ranked.map((r, i) => `<tr><td style="border:1px solid #ccc;text-align:center">${r.avg ? i + 1 : "\u2014"}</td><td style="border:1px solid #ccc;padding:1.5mm"><b>${esc(fullName(r.st))}</b><br><span style="color:#777">${esc(r.st.matricule)}</span></td>${evs.map((e) => {
@@ -7376,7 +7853,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Pr\xE9visions de d\xE9penses et suivi du r\xE9alis\xE9 \xB7 alerte \xE0 80 % et en cas de d\xE9passement</p><h1>Budgets</h1></div>
         <div class="page-actions">
-          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
           ${edit ? '<button class="btn btn-ghost" id="copy"><i class="fa-regular fa-copy"></i> Reprendre le mois pr\xE9c\xE9dent</button>' : ""}</div></div>
       <div class="filters mb-2">
         ${sites.length > 1 ? `<select class="select" id="f-site" aria-label="Site">${options(sites, state.site)}</select>` : ""}
@@ -7509,14 +7986,14 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     const body = el.querySelector("#body");
     const ST2 = { en_attente: ["En attente de la DG", "warning"], approuvee: ["Approuv\xE9e", "success"], rejetee: ["Rejet\xE9e", "danger"], annulee: ["Annul\xE9e", "primary"] };
     function drawValid() {
-      const box = el.querySelector("#valid");
+      const box2 = el.querySelector("#valid");
       const pend = demandes.filter((d3) => d3.statut === "en_attente").sort((a, b) => a.created_at.localeCompare(b.created_at));
       const recent = demandes.filter((d3) => d3.statut !== "en_attente" && (isSuper() || d3.demande_par === me().id)).sort((a, b) => (b.decide_at || b.created_at).localeCompare(a.decide_at || a.created_at)).slice(0, 5);
       if (!pend.length && !recent.length) {
-        box.innerHTML = "";
+        box2.innerHTML = "";
         return;
       }
-      box.innerHTML = `<div class="card solid mb-2" id="validation" style="${pend.length ? "border-color:var(--warning)" : ""}">
+      box2.innerHTML = `<div class="card solid mb-2" id="validation" style="${pend.length ? "border-color:var(--warning)" : ""}">
       <div class="card-head"><div><h3><i class="fa-solid fa-stamp c-warning"></i> Validation des d\xE9caissements</h3><p class="sub">Au-del\xE0 de ${fcfa(settings.seuil_validation || 0)}, un d\xE9caissement doit \xEAtre approuv\xE9 par la Direction G\xE9n\xE9rale</p></div>${pend.length ? `<span class="badge tone-warning">${pend.length} en attente</span>` : ""}</div>
       <div class="list">${[...pend, ...recent].map((d3) => `<div class="list-item"><span class="kpi-icon tone-${ST2[d3.statut][1]}"><i class="fa-solid ${d3.statut === "en_attente" ? "fa-hourglass-half" : d3.statut === "approuvee" ? "fa-check" : "fa-xmark"}"></i></span>
         <span class="grow"><b>${esc(d3.numero || "")} \xB7 ${esc(d3.libelle)} \u2014 ${fcfa(d3.montant)}</b><span>${esc(app2.siteName(d3.site_id))} \xB7 ${esc(CATEGORIES_DEPENSE[d3.categorie]?.label || d3.categorie)} \xB7 demand\xE9 par ${esc(d3.demande_par_nom || "")} le ${new Date(d3.created_at).toLocaleString("fr-FR")}${d3.beneficiaire ? " \xB7 b\xE9n\xE9ficiaire : " + esc(d3.beneficiaire) : ""}</span>
@@ -7559,7 +8036,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         <div class="filters mb-2">
           <div class="search"><i class="fa-solid fa-magnifying-glass"></i><input class="input" id="q" type="search" placeholder="N\xB0 pi\xE8ce, libell\xE9, b\xE9n\xE9ficiaire\u2026" value="${esc(state.q)}" aria-label="Rechercher"></div>
           <select class="select" id="f-cat" aria-label="Cat\xE9gorie"><option value="">Toutes cat\xE9gories</option>${Object.entries(CATEGORIES_DEPENSE).map(([k2, c]) => `<option value="${k2}" ${state.cat === k2 ? "selected" : ""}>${c.label}</option>`).join("")}</select>
-          <button class="btn btn-ghost btn-sm" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-ghost btn-sm" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
         </div>
         ${rows.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Pi\xE8ce</th><th>Date</th><th>Libell\xE9</th><th>Cat\xE9gorie</th>${!app2.site && isSuper() ? "<th>Site</th>" : ""}<th>Mode</th><th class="text-right">Montant</th><th></th></tr></thead><tbody>
         ${p.rows.map((x) => {
@@ -7800,7 +8277,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Finances \xB7 tr\xE9sorerie consolid\xE9e${app2.site ? " \u2014 " + esc(app2.siteName(app2.site)) : ""}</p><h1>Solde</h1></div>
         <div class="page-actions"><div class="segmented">${years.slice(0, 4).map((y) => `<button data-y="${y}" class="${y === year ? "active" : ""}">${y}</button>`).join("")}</div>
-        <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button><button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Imprimer</button></div></div>
+        <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button><button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Imprimer</button></div></div>
       <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
         ${k("Encaissements", fcfa(inc), "fa-circle-arrow-down", "success", `${P.length} op\xE9rations`)}
         ${k("D\xE9caissements", fcfa(out), "fa-circle-arrow-up", "danger", `${E.length} op\xE9rations \xB7 part Fonds DG : ${fcfa(dg)}`)}
@@ -8297,7 +8774,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       <div class="page-head"><div><p class="eyebrow">Finances \xB7 deuxi\xE8me caisse \u2014 ${num(taux)} % des encaissements de chaque journ\xE9e</p><h1>Fonds sp\xE9cial DG</h1></div>
         <div class="page-actions">
           ${visibleSites.length > 1 ? `<select class="select" id="f-site" style="width:auto">${'<option value="">Tous les sites</option>' + options(visibleSites, state.site)}</select>` : ""}
-          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
           <button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Relev\xE9</button>
           ${canT ? '<button class="btn btn-primary" id="transfer"><i class="fa-solid fa-building-columns"></i> Transf\xE9rer au DG</button>' : ""}
         </div></div>
@@ -8679,9 +9156,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       return { q: q + many, why };
     }
     const isRefundEcho = (a) => a.table_name === "payments" && a.operation === "UPDATE" && changes(a).length === 0;
-    function grouped(list) {
+    function grouped(list2) {
       const out = [];
-      for (const a of list) {
+      for (const a of list2) {
         const last = out[out.length - 1];
         const key = ["schedules", "grades"].includes(a.table_name) ? `${a.actor_id}|${a.table_name}|${a.operation}|${(a.new_data || a.old_data || {}).module || (a.new_data || a.old_data || {}).evaluation_id || ""}` : null;
         if (key && last && last._key === key && Math.abs(new Date(last.created_at) - new Date(a.created_at)) < 12e4) {
@@ -8725,7 +9202,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow"><i class="fa-solid fa-lock"></i> R\xE9serv\xE9 au Super Administrateur \xB7 journal infalsifiable</p><h1>Audit</h1></div>
         <div class="page-actions"><span id="drp"></span>
-          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
           <button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Imprimer</button></div></div>
       <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
         ${kpi6("Actions enregistr\xE9es", num(logs.length), "fa-list-check", "primary", "sur la p\xE9riode")}
@@ -8741,9 +9218,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           <select class="select" id="f-cat" aria-label="Domaine"><option value="">Tous les domaines</option>${Object.entries(CATS).map(([k2, c]) => `<option value="${k2}" ${state.cat === k2 ? "selected" : ""}>${c.label}</option>`).join("")}</select>
           <select class="select" id="f-op" aria-label="Op\xE9ration"><option value="">Toutes les op\xE9rations</option>${Object.entries(OPS).map(([k2, o]) => `<option value="${k2}" ${state.op === k2 ? "selected" : ""}>${o[0]}</option>`).join("")}</select>
         </div>
-        ${rows.length ? Object.entries(byDay).map(([day, list]) => `
-          <div class="audit-day"><div class="audit-day-head">${cap(DAYS[parseDate(day).getDay()])} ${fdate(day, { day: "numeric", month: "long", year: "numeric" })} <span class="tag">${list.length}</span></div>
-          ${list.map(({ a, r }, i) => {
+        ${rows.length ? Object.entries(byDay).map(([day, list2]) => `
+          <div class="audit-day"><div class="audit-day-head">${cap(DAYS[parseDate(day).getDay()])} ${fdate(day, { day: "numeric", month: "long", year: "numeric" })} <span class="tag">${list2.length}</span></div>
+          ${list2.map(({ a, r }, i) => {
         const c = CATS[catOf(a.table_name)], o = OPS[a.operation];
         const ch = changes(a);
         return `<details class="audit-item"><summary>
@@ -9127,7 +9604,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">CQP (6 mois) \xB7 DQP (10 mois)</p><h1>Dipl\xF4mes</h1></div>
         <div class="page-actions"><div class="search" style="min-width:15rem"><i class="fa-solid fa-magnifying-glass"></i><input class="input" id="q" type="search" placeholder="Nom, matricule, n\xB0 dipl\xF4me\u2026" value="${esc(q)}"></div>
-        <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button></div></div>
+        <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button></div></div>
       <div class="hero" style="--hero-img:url('${new URL("assets/img/ceremonie-1.jpg", location.href).href}');margin-bottom:1.25rem;min-height:9rem">
         <span class="tag"><i class="fa-solid fa-graduation-cap"></i> C\xE9r\xE9monie de remise des dipl\xF4mes</span>
         <h2>${num(D.diplomas.length)} dipl\xF4mes d\xE9livr\xE9s \xB7 ${num(el2.filter((x) => x.finished).length)} \xE9tudiants en fin de parcours</h2>
@@ -9277,10 +9754,10 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     let tab = tabs.find((t) => t[0] === query.tab)?.[0] || tabs[0][0];
     el.innerHTML = `<div class="page-head"><div><p class="eyebrow">Configuration de l'application</p><h1>Param\xE8tres</h1></div></div>
     <div class="card solid"><div class="tabs">${tabs.map(([k2, i, l]) => `<button data-tab="${k2}"><i class="fa-solid ${i}"></i> ${l}</button>`).join("")}</div><div id="tab"></div></div>`;
-    const box = el.querySelector("#tab");
+    const box2 = el.querySelector("#tab");
     async function draw() {
       el.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-      box.innerHTML = '<div class="spinner"></div>';
+      box2.innerHTML = '<div class="spinner"></div>';
       await { institut, sites, sessions, apparence, donnees, apropos }[tab]();
     }
     el.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
@@ -9290,12 +9767,13 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     async function institut() {
       const s = await store.settings();
       const editable = isSuper();
-      box.innerHTML = `<form id="f" class="stack" style="max-width:52rem"><fieldset ${editable ? "" : "disabled"} style="border:0;padding:0;margin:0" class="stack">
+      box2.innerHTML = `<form id="f" class="stack" style="max-width:52rem"><fieldset ${editable ? "" : "disabled"} style="border:0;padding:0;margin:0" class="stack">
       <div class="flex"><img src="assets/img/logo.png" alt="" style="width:4.5rem;height:4.5rem;border-radius:50%"><div><b>${esc(s.nom || "Institut C-Tech")}</b><p class="small muted">${esc(s.nom_long || "")}</p></div></div>
       <div class="form-grid">
         <div class="field"><label>Nom court</label><input class="input" name="nom" value="${esc(s.nom || "")}"></div>
         <div class="field"><label>Raison sociale</label><input class="input" name="nom_long" value="${esc(s.nom_long || "")}"></div>
-        <div class="field"><label>N\xB0 d'agr\xE9ment</label><input class="input" name="agrement" value="${esc(s.agrement || "")}"></div>
+        <div class="field"><label>Agr\xE9ment de cr\xE9ation</label><input class="input" name="agrement" value="${esc(s.agrement || "")}"></div>
+        <div class="field"><label>Agr\xE9ment d'ouverture</label><input class="input" name="agrement_ouverture" value="${esc(s.agrement_ouverture || "")}"></div>
         <div class="field"><label>Email de contact</label><input class="input" type="email" name="email" value="${esc(s.email || "")}"></div>
         <div class="field full"><label>T\xE9l\xE9phones</label><input class="input" name="telephones" value="${esc(s.telephones || "")}"></div>
         <div class="field full"><label>Slogan</label><input class="input" name="slogan" value="${esc(s.slogan || "")}"></div>
@@ -9313,21 +9791,20 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         <div class="field full"><label>Minist\xE8re de tutelle (en-t\xEAte des documents)</label><input class="input" name="ministere" value="${esc(s.ministere || "")}"></div>
         <div class="field"><label>Page Facebook</label><input class="input" name="facebook" value="${esc(s.facebook || "")}"></div>
         <div class="field full"><label>Notes \xAB N.B \xBB des emplois du temps (une par ligne)</label><textarea class="textarea" name="note_emploi_temps">${esc(s.note_emploi_temps || "")}</textarea></div>
-        <div class="field full"><label>Message d\xE9filant (mode Smart TV)</label><textarea class="textarea" name="annonce_tv">${esc(s.annonce_tv || "")}</textarea></div>
       </div></fieldset>
       ${editable ? '<div><button class="btn btn-primary"><i class="fa-solid fa-check"></i> Enregistrer</button></div>' : '<p class="small muted"><i class="fa-solid fa-lock"></i> Seul le Super Administrateur peut modifier ces informations.</p>'}</form>`;
-      box.querySelector("#f").onsubmit = async (e) => {
+      box2.querySelector("#f").onsubmit = async (e) => {
         e.preventDefault();
         await store.saveSettings(formData(e.target));
         toast("Param\xE8tres enregistr\xE9s");
       };
     }
     async function sites() {
-      const [list, students, profiles] = await store.many("sites", "students", "profiles");
+      const [list2, students, profiles] = await store.many("sites", "students", "profiles");
       const canEditSite = (s) => isSuper() || isAdmin() && s.id === me().site_id;
-      const visible = isSuper() ? list : list.filter((s) => s.id === me().site_id);
-      const cities = [...new Set(list.map((s) => s.ville))];
-      box.innerHTML = `<div class="flex between mb-2 flex-wrap"><p class="small muted">${list.length} site(s) dans ${cities.length} ville(s) : ${cities.map(esc).join(", ")}</p>
+      const visible = isSuper() ? list2 : list2.filter((s) => s.id === me().site_id);
+      const cities = [...new Set(list2.map((s) => s.ville))];
+      box2.innerHTML = `<div class="flex between mb-2 flex-wrap"><p class="small muted">${list2.length} site(s) dans ${cities.length} ville(s) : ${cities.map(esc).join(", ")}</p>
       ${isSuper() ? '<button class="btn btn-primary btn-sm" id="add"><i class="fa-solid fa-plus"></i> Ouvrir un nouveau site</button>' : ""}</div>
       <div class="grid grid-auto">${visible.sort((a, b) => a.ville.localeCompare(b.ville) || a.nom.localeCompare(b.nom)).map((s) => {
         const st = students.filter((x) => x.site_id === s.id);
@@ -9355,7 +9832,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
             const v = formData(f);
             if (v.code) v.code = v.code.toUpperCase();
             if (isNew) {
-              if (list.some((x) => x.code === v.code)) throw new Error("Ce code existe d\xE9j\xE0");
+              if (list2.some((x) => x.code === v.code)) throw new Error("Ce code existe d\xE9j\xE0");
               await store.insert("sites", v, `Site ${v.nom}`);
             } else await store.update("sites", s.id, v, `Site ${v.nom}`);
             toast("Site enregistr\xE9");
@@ -9364,10 +9841,10 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           }
         });
       };
-      box.querySelector("#add")?.addEventListener("click", () => form2());
-      box.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form2(list.find((s) => s.id === b.dataset.edit)));
-      box.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
-        const s = list.find((x) => x.id === b.dataset.del);
+      box2.querySelector("#add")?.addEventListener("click", () => form2());
+      box2.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form2(list2.find((s) => s.id === b.dataset.edit)));
+      box2.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+        const s = list2.find((x) => x.id === b.dataset.del);
         if (await confirmDialog({ title: "Supprimer ce site ?", message: `<b>${esc(s.nom)}</b> \u2014 aucun \xE9tudiant n'y est inscrit.`, confirmLabel: "Supprimer" })) {
           await store.remove("sites", s.id, `Site ${s.nom}`);
           toast("Site supprim\xE9");
@@ -9377,12 +9854,12 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       });
     }
     async function sessions() {
-      const [list, students, sites2] = await store.many("sessions", "students", "sites");
+      const [list2, students, sites2] = await store.many("sessions", "students", "sites");
       const st = { planifiee: ["Planifi\xE9e", "info"], en_cours: ["En cours", "success"], cloturee: ["Cl\xF4tur\xE9e", "danger"] };
-      box.innerHTML = `<div class="flex between mb-2 flex-wrap"><p class="small muted">Les sessions (rentr\xE9es) regroupent les \xE9tudiants, fixent le calendrier des mensualit\xE9s et le calendrier de formation (phases, cong\xE9s, \xE9valuations) repris dans les emplois du temps.</p>
+      box2.innerHTML = `<div class="flex between mb-2 flex-wrap"><p class="small muted">Les sessions (rentr\xE9es) regroupent les \xE9tudiants, fixent le calendrier des mensualit\xE9s et le calendrier de formation (phases, cong\xE9s, \xE9valuations) repris dans les emplois du temps.</p>
       ${isSuper() ? '<button class="btn btn-primary btn-sm" id="add"><i class="fa-solid fa-plus"></i> Nouvelle session</button>' : ""}</div>
-      ${list.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Session</th><th>P\xE9riode</th><th>Calendrier</th><th>\xC9tudiants</th><th>Statut</th><th></th></tr></thead><tbody>
-      ${[...list].sort((a, b) => b.date_debut.localeCompare(a.date_debut)).map((s) => {
+      ${list2.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Session</th><th>P\xE9riode</th><th>Calendrier</th><th>\xC9tudiants</th><th>Statut</th><th></th></tr></thead><tbody>
+      ${[...list2].sort((a, b) => b.date_debut.localeCompare(a.date_debut)).map((s) => {
         const c = s.calendrier || {};
         const filled = CAL_FIELDS.filter((f) => f.kind === "range" ? c[f.key]?.[0] : c[f.key]).length;
         return `<tr><td class="cell-main"><b>${esc(s.nom)}</b></td><td data-label="P\xE9riode" class="small">${fdate(s.date_debut)} \u2192 ${fdate(s.date_fin)}</td>
@@ -9443,10 +9920,10 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           }
         });
       };
-      box.querySelector("#add")?.addEventListener("click", () => form2());
-      box.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form2(list.find((s) => s.id === b.dataset.edit)));
-      box.querySelectorAll("[data-cal]").forEach((b) => b.onclick = async () => printHTML(calendarHTML(list.find((s) => s.id === b.dataset.cal), await store.settings(), sites2)));
-      box.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+      box2.querySelector("#add")?.addEventListener("click", () => form2());
+      box2.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form2(list2.find((s) => s.id === b.dataset.edit)));
+      box2.querySelectorAll("[data-cal]").forEach((b) => b.onclick = async () => printHTML(calendarHTML(list2.find((s) => s.id === b.dataset.cal), await store.settings(), sites2)));
+      box2.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
         if (await confirmDialog({ title: "Supprimer la session ?", confirmLabel: "Supprimer" })) {
           await store.remove("sessions", b.dataset.del);
           toast("Session supprim\xE9e");
@@ -9457,36 +9934,35 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     async function apparence() {
       const cur = localStorage.getItem("ctech.theme") || "auto";
       const opts = [["light", "fa-sun", "Clair"], ["dark", "fa-moon", "Sombre"], ["auto", "fa-circle-half-stroke", "Automatique"]];
-      box.innerHTML = `<div class="stack" style="max-width:44rem">
+      box2.innerHTML = `<div class="stack" style="max-width:44rem">
       <div><h4 class="mb-1">Th\xE8me</h4><div class="grid grid-3">${opts.map(([k2, i, l]) => `<label class="list-item" style="cursor:pointer"><input type="radio" name="theme" value="${k2}" ${cur === k2 ? "checked" : ""} style="accent-color:var(--primary)"><i class="fa-solid ${i}"></i><b class="small">${l}</b></label>`).join("")}</div></div>
       <div><h4 class="mb-1">Navigation</h4><label class="list-item"><label class="switch"><input type="checkbox" id="collapse" ${sidebarCollapsed() ? "checked" : ""}><span></span></label><span class="grow"><b>Menu lat\xE9ral r\xE9duit</b><span>N'affiche que les ic\xF4nes (le bouton \u2630 bascule \xE0 tout moment)</span></span></label></div>
-      <div><h4 class="mb-1">Smart TV & affichage public</h4><a class="list-item" href="#/tv"><span class="kpi-icon tone-accent"><i class="fa-solid fa-tv"></i></span><span class="grow"><b>Lancer le mode affichage</b><span>Plein \xE9cran : chiffres cl\xE9s, photos de c\xE9r\xE9monie, annonces. Navigable \xE0 la t\xE9l\xE9commande.</span></span><i class="fa-solid fa-chevron-right muted"></i></a></div>
       <div><h4 class="mb-1">Mon compte</h4><a class="list-item" href="#/profil">${avatar(displayName(me()), userPic(me()))}<span class="grow"><b>${esc(displayName(me()))}</b><span>${esc(me().email)}</span></span>${badge(ROLES[me().role].label, ROLES[me().role].tone)}<span class="btn btn-sm btn-ghost"><i class="fa-solid fa-circle-user"></i> Modifier mon profil</span></a></div></div>`;
-      box.querySelectorAll("[name=theme]").forEach((r) => r.onchange = () => {
+      box2.querySelectorAll("[name=theme]").forEach((r) => r.onchange = () => {
         localStorage.setItem("ctech.theme", r.value);
         const t = r.value === "auto" ? matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" : r.value;
         document.documentElement.setAttribute("data-theme", t);
       });
-      box.querySelector("#collapse").onchange = (e) => setSidebarCollapsed(e.target.checked);
+      box2.querySelector("#collapse").onchange = (e) => setSidebarCollapsed(e.target.checked);
     }
     async function donnees() {
-      let list = [];
+      let list2 = [];
       try {
-        list = await store.rpc("liste_sauvegardes");
+        list2 = await store.rpc("liste_sauvegardes");
       } catch {
       }
-      box.innerHTML = `<div class="stack" style="max-width:52rem">
+      box2.innerHTML = `<div class="stack" style="max-width:52rem">
       <div class="list-item"><span class="kpi-icon tone-success"><i class="fa-solid fa-database"></i></span><span class="grow"><b>Base Supabase connect\xE9e</b><span>${esc(ENV.SUPABASE_URL || "")}</span></span></div>
       <div class="list-item"><span class="kpi-icon tone-violet"><i class="fa-solid fa-clock-rotate-left"></i></span><span class="grow"><b>Sauvegarde automatique quotidienne</b><span>Chaque matin \xE0 05h47 (heure de Brazzaville), une copie compl\xE8te de la base est conserv\xE9e sur le serveur \u2014 les 30 derni\xE8res sont gard\xE9es.</span></span>
         <button class="btn btn-sm btn-primary" id="snap"><i class="fa-solid fa-camera"></i> Sauvegarder maintenant</button></div>
       <div class="list-item"><span class="kpi-icon tone-primary"><i class="fa-solid fa-download"></i></span><span class="grow"><b>Export complet sur cet appareil (JSON)</b><span>Exporte toutes les tables visibles</span></span><button class="btn btn-sm btn-ghost" id="backup">T\xE9l\xE9charger</button></div>
       <h4 class="mt-2">Sauvegardes du serveur</h4>
-      ${list.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Date</th><th>Type</th><th class="text-right">Lignes</th><th class="text-right">Taille</th><th></th></tr></thead><tbody>
-        ${list.map((b) => `<tr><td class="cell-main"><b>${new Date(b.created_at).toLocaleString("fr-FR")}</b></td><td data-label="Type">${b.auto ? '<span class="badge tone-primary">Automatique</span>' : `<span class="badge tone-success">Manuelle</span> <span class="tiny muted">${esc(b.par || "")}</span>`}</td>
+      ${list2.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Date</th><th>Type</th><th class="text-right">Lignes</th><th class="text-right">Taille</th><th></th></tr></thead><tbody>
+        ${list2.map((b) => `<tr><td class="cell-main"><b>${new Date(b.created_at).toLocaleString("fr-FR")}</b></td><td data-label="Type">${b.auto ? '<span class="badge tone-primary">Automatique</span>' : `<span class="badge tone-success">Manuelle</span> <span class="tiny muted">${esc(b.par || "")}</span>`}</td>
           <td data-label="Lignes" class="text-right">${num(b.lignes)}</td><td data-label="Taille" class="text-right">${(b.taille / 1048576).toFixed(2)} Mo</td>
           <td><button class="icon-btn sm" data-dl="${b.id}" title="T\xE9l\xE9charger" aria-label="T\xE9l\xE9charger"><i class="fa-solid fa-download"></i></button></td></tr>`).join("")}</tbody></table></div>` : '<p class="small muted">Aucune sauvegarde pour le moment.</p>'}
     </div>`;
-      box.querySelector("#snap").onclick = async (e) => {
+      box2.querySelector("#snap").onclick = async (e) => {
         e.currentTarget.disabled = true;
         try {
           await store.rpc("faire_sauvegarde", { p_auto: false });
@@ -9497,7 +9973,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           e.currentTarget.disabled = false;
         }
       };
-      box.querySelectorAll("[data-dl]").forEach((b) => b.onclick = async () => {
+      box2.querySelectorAll("[data-dl]").forEach((b) => b.onclick = async () => {
         try {
           const row = store.mode === "dev" ? null : await store.downloadBackup(b.dataset.dl);
           const data = row || (await store.all("sauvegardes").catch(() => [])).find((x) => x.id === b.dataset.dl)?.contenu;
@@ -9509,7 +9985,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           toast(err.message, "error");
         }
       });
-      box.querySelector("#backup").onclick = async () => {
+      box2.querySelector("#backup").onclick = async () => {
         const out = {};
         for (const t of ["settings", "sites", "secteurs", "filieres", "sessions", "students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "jours_feries", "formateurs", "cours", "emargements", "pointages", "rapports", "fonds_dg_transferts", "clotures", "demandes_decaissement", "budgets", "relances", "alertes", "presence_sessions", "presences", "rapprochements"]) out[t] = await store.all(t, { force: true });
         out.profiles = (await store.all("profiles")).map(({ password, ...p }) => p);
@@ -9521,7 +9997,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       };
     }
     async function apropos() {
-      box.innerHTML = `<div class="grid grid-2">
+      box2.innerHTML = `<div class="grid grid-2">
       <div class="stack"><div class="flex"><img src="assets/img/logo.png" style="width:5rem;height:5rem;border-radius:50%" alt=""><div><h3>C-Tech MyAdmin</h3><p class="small muted">Version 1.2.0 \xB7 PWA \xB7 ctech-myadmin.vercel.app</p></div></div>
         <p class="small">Application de gestion de l'Institut Congo Technologie : inscriptions, scolarit\xE9, finances, dipl\xF4mes et utilisateurs pour l'ensemble des sites de Brazzaville et Pointe-Noire.</p>
         <div class="list">
@@ -9572,100 +10048,12 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     }
   });
 
-  // public/js/pages/tv.js
-  var tv_exports = {};
-  __export(tv_exports, {
-    render: () => render20
-  });
-  async function render20({ el, app: app2 }) {
-    const [settings, sites, filieres, secteurs, studentsAll, evaluationsAll, diplomasAll] = await Promise.all([
-      store.settings(),
-      ...["sites", "filieres", "secteurs", "students", "evaluations", "diplomas"].map((t) => store.all(t))
-    ]);
-    const students = app2.bySite(studentsAll), evaluations = app2.bySite(evaluationsAll), diplomas = app2.bySite(diplomasAll);
-    const F2 = Object.fromEntries(filieres.map((f) => [f.id, f]));
-    const upcoming = evaluations.filter((e) => e.date >= iso()).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4);
-    const scope = app2.site ? app2.siteName(app2.site) : store.user.site_id && store.user.role !== "super_admin" ? app2.siteName(store.user.site_id) : `${sites.length} sites \xB7 Brazzaville & Pointe-Noire`;
-    el.innerHTML = `<div class="tv" tabindex="-1">
-    <a class="btn btn-sm tv-exit" style="background:#fff;color:#111" href="#/tableau-de-bord"><i class="fa-solid fa-xmark"></i> Quitter</a>
-    <header class="tv-head"><img src="assets/img/logo.png" alt=""><div><h1>INSTITUT C-TECH</h1><p style="opacity:.75;font-size:1.1vw">${esc(scope)} \xB7 Agr\xE9ment ${esc(settings.agrement || "")}</p></div>
-      <div class="clock"><b id="tv-time"></b><span id="tv-date"></span></div></header>
-    <section class="tv-slide">${PHOTOS.map(([src], i2) => `<img src="${src}" alt="" class="${i2 === 0 ? "on" : ""}">`).join("")}<div class="caption" id="tv-caption">${esc(PHOTOS[0][1])}</div></section>
-    <aside class="tv-side">
-      <div class="tv-kpis">
-        <div class="tv-kpi"><span>\xC9tudiants en formation</span><b>${num(students.filter((s) => s.statut === "actif").length)}</b></div>
-        <div class="tv-kpi"><span>Dipl\xF4m\xE9s</span><b>${num(diplomas.length || students.filter((s) => s.statut === "diplome").length)}</b></div>
-        <div class="tv-kpi"><span>Fili\xE8res</span><b>${filieres.filter((f) => f.actif !== false).length}</b></div>
-        <div class="tv-kpi"><span>Sites</span><b>${sites.filter((s) => s.actif !== false).length}</b></div>
-      </div>
-      <div class="tv-news"><h3><i class="fa-solid fa-bullhorn"></i> ${upcoming.length ? "Prochaines \xE9valuations" : "Nos secteurs"}</h3>
-        ${upcoming.length ? upcoming.map((e) => `<div class="item"><b>${fdate(e.date, { weekday: "long", day: "numeric", month: "long" })} \u2014 ${esc(TYPES_EVALUATION[e.type].label)}</b>${esc(e.module)} \xB7 ${esc(F2[e.filiere_id]?.nom || "")}</div>`).join("") : secteurs.map((s) => `<div class="item"><b style="color:${s.couleur}">${esc(s.nom)}</b>Inscription ${num(s.frais_inscription)} FCFA \xB7 Mensualit\xE9 ${num(s.mensualite)} FCFA</div>`).join("")}
-      </div>
-    </aside>
-    <div class="tv-ticker"><span>${esc(settings.annonce_tv || "")} &nbsp;\u2605&nbsp; ${secteurs.map((s) => esc(s.nom)).join(" \xB7 ")} &nbsp;\u2605&nbsp; ${esc(settings.telephones || "")}</span></div>
-  </div>`;
-    const tick = () => {
-      const d = /* @__PURE__ */ new Date();
-      el.querySelector("#tv-time").textContent = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-      el.querySelector("#tv-date").textContent = d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-    };
-    tick();
-    const t1 = setInterval(tick, 1e3 * 15);
-    const imgs = el.querySelectorAll(".tv-slide img");
-    let i = 0;
-    const t2 = setInterval(() => {
-      imgs[i].classList.remove("on");
-      i = (i + 1) % imgs.length;
-      imgs[i].classList.add("on");
-      el.querySelector("#tv-caption").textContent = PHOTOS[i][1];
-    }, 7e3);
-    const t3 = setInterval(() => {
-      store.invalidate();
-      app2.refresh();
-    }, 1e3 * 60 * 10);
-    const onKey = (e) => {
-      if (["Escape", "Backspace", "GoBack", "BrowserBack"].includes(e.key)) location.hash = "#/tableau-de-bord";
-    };
-    document.addEventListener("keydown", onKey);
-    try {
-      if (innerWidth >= 1200 && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {
-      });
-    } catch {
-    }
-    el.querySelector(".tv").focus();
-    return () => {
-      clearInterval(t1);
-      clearInterval(t2);
-      clearInterval(t3);
-      document.removeEventListener("keydown", onKey);
-      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {
-      });
-      el.innerHTML = "";
-    };
-  }
-  var PHOTOS;
-  var init_tv = __esm({
-    "public/js/pages/tv.js"() {
-      init_store();
-      init_auth();
-      init_utils();
-      init_catalog();
-      PHOTOS = [
-        ["assets/img/ceremonie-1.jpg", "C\xE9r\xE9monie de remise des dipl\xF4mes \u2014 nos laur\xE9ats"],
-        ["assets/img/ceremonie-2.jpg", "Fiers de nos dipl\xF4m\xE9s \xB7 Institut C-Tech"],
-        ["assets/img/ceremonie-3.jpg", "Former aujourd'hui les professionnels de demain"],
-        ["assets/img/ceremonie-4.jpg", "Une promotion qui fait la fiert\xE9 du Congo"],
-        ["assets/img/ceremonie-5.jpg", "Brazzaville \xB7 Pointe-Noire \u2014 rejoignez-nous !"]
-      ];
-    }
-  });
-
   // public/js/pages/profil.js
   var profil_exports = {};
   __export(profil_exports, {
-    render: () => render21
+    render: () => render20
   });
-  async function render21({ el, app: app2, query }) {
+  async function render20({ el, app: app2, query }) {
     let tab = ["infos", "apparence", "securite"].includes(query.tab) ? query.tab : "infos";
     const u = () => store.user;
     let draft = { photo: u().photo || null, avatar: u().avatar || (u().photo ? "photo" : null) };
@@ -9915,53 +10303,53 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     }
     draw();
   }
-  async function mfaSection(box) {
+  async function mfaSection(box2) {
     const mfa = store.mfa;
     if (!mfa) {
-      box.innerHTML = '<p class="small muted">Disponible avec la base Supabase (non disponible en mode d\xE9veloppement local).</p>';
+      box2.innerHTML = '<p class="small muted">Disponible avec la base Supabase (non disponible en mode d\xE9veloppement local).</p>';
       return;
     }
     const { data, error } = await mfa.listFactors();
     if (error) {
-      box.innerHTML = `<p class="small c-danger">${esc(error.message)}</p>`;
+      box2.innerHTML = `<p class="small c-danger">${esc(error.message)}</p>`;
       return;
     }
     const active = (data?.totp || []).find((f) => f.status === "verified");
     if (active) {
-      box.innerHTML = `<div class="list-item" style="background:var(--success-100)"><i class="fa-solid fa-circle-check c-success"></i><span class="grow"><b>Activ\xE9e</b><span>Application : ${esc(active.friendly_name || "Authentificateur")} \xB7 depuis le ${new Date(active.created_at).toLocaleDateString("fr-FR")}</span></span>
+      box2.innerHTML = `<div class="list-item" style="background:var(--success-100)"><i class="fa-solid fa-circle-check c-success"></i><span class="grow"><b>Activ\xE9e</b><span>Application : ${esc(active.friendly_name || "Authentificateur")} \xB7 depuis le ${new Date(active.created_at).toLocaleDateString("fr-FR")}</span></span>
       <button class="btn btn-sm btn-ghost" id="mfa-off"><i class="fa-solid fa-power-off"></i> D\xE9sactiver</button></div>`;
-      box.querySelector("#mfa-off").onclick = async () => {
+      box2.querySelector("#mfa-off").onclick = async () => {
         if (!await confirmDialog({ title: "D\xE9sactiver la double authentification ?", message: "Votre compte ne sera plus prot\xE9g\xE9 que par le mot de passe.", confirmLabel: "D\xE9sactiver" })) return;
         const { error: e } = await mfa.unenroll({ factorId: active.id });
         if (e) return toast(e.message, "error");
         toast("Double authentification d\xE9sactiv\xE9e");
-        mfaSection(box);
+        mfaSection(box2);
       };
       return;
     }
-    box.innerHTML = `<div class="list-item"><i class="fa-solid fa-circle-exclamation c-warning"></i><span class="grow"><b>Non activ\xE9e</b><span>Recommand\xE9 pour les comptes Direction, chefs de centre et caisse.</span></span><button class="btn btn-sm btn-primary" id="mfa-on"><i class="fa-solid fa-shield-halved"></i> Activer</button></div>`;
-    box.querySelector("#mfa-on").onclick = async () => {
+    box2.innerHTML = `<div class="list-item"><i class="fa-solid fa-circle-exclamation c-warning"></i><span class="grow"><b>Non activ\xE9e</b><span>Recommand\xE9 pour les comptes Direction, chefs de centre et caisse.</span></span><button class="btn btn-sm btn-primary" id="mfa-on"><i class="fa-solid fa-shield-halved"></i> Activer</button></div>`;
+    box2.querySelector("#mfa-on").onclick = async () => {
       for (const f of (data?.totp || []).filter((x) => x.status !== "verified")) await mfa.unenroll({ factorId: f.id }).catch(() => {
       });
       const { data: en, error: e } = await mfa.enroll({ factorType: "totp", friendlyName: `C-Tech MyAdmin ${(/* @__PURE__ */ new Date()).toLocaleDateString("fr-FR")}` });
       if (e) return toast(e.message, "error", 6e3);
-      box.innerHTML = `<div class="mfa-setup"><div class="mfa-qr"><img src="${esc(en.totp.qr_code)}" alt="QR code \xE0 scanner"></div>
+      box2.innerHTML = `<div class="mfa-setup"><div class="mfa-qr"><img src="${esc(en.totp.qr_code)}" alt="QR code \xE0 scanner"></div>
       <div class="stack"><p class="small"><b>1.</b> Ouvrez votre application d'authentification et scannez ce QR code.<br><span class="muted">Ou saisissez la cl\xE9 : <code style="word-break:break-all">${esc(en.totp.secret)}</code></span></p>
       <p class="small"><b>2.</b> Saisissez le code \xE0 6 chiffres affich\xE9 :</p>
       <form id="mfa-v" class="flex" style="gap:.5rem"><input class="input otp-input" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required style="max-width:12rem;font-size:1.3rem" autocomplete="one-time-code">
       <button class="btn btn-primary">V\xE9rifier et activer</button></form><button class="btn btn-ghost btn-sm" id="mfa-x" type="button">Annuler</button></div></div>`;
-      box.querySelector("#mfa-x").onclick = async () => {
+      box2.querySelector("#mfa-x").onclick = async () => {
         await mfa.unenroll({ factorId: en.id }).catch(() => {
         });
-        mfaSection(box);
+        mfaSection(box2);
       };
-      box.querySelector("#mfa-v").onsubmit = async (ev) => {
+      box2.querySelector("#mfa-v").onsubmit = async (ev) => {
         ev.preventDefault();
         if (!ev.target.reportValidity()) return;
         const { error: ve } = await mfa.challengeAndVerify({ factorId: en.id, code: ev.target.code.value.trim() });
         if (ve) return toast("Code incorrect, r\xE9essayez", "error");
         toast("Double authentification activ\xE9e \u2714");
-        mfaSection(box);
+        mfaSection(box2);
       };
     };
   }
@@ -9989,14 +10377,14 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/login.js
   var login_exports = {};
   __export(login_exports, {
-    render: () => render22
+    render: () => render21
   });
-  async function render22({ el }) {
+  async function render21({ el }) {
     document.title = "Connexion \xB7 C-Tech MyAdmin";
     el.innerHTML = `
   <div class="auth">
     <section class="auth-visual" aria-hidden="true">
-      <div class="slides">${PHOTOS2.map((p, i2) => `<img src="${p}" alt="" class="${i2 === 0 ? "on" : ""}">`).join("")}</div>
+      <div class="slides">${PHOTOS.map((p, i2) => `<img src="${p}" alt="" class="${i2 === 0 ? "on" : ""}">`).join("")}</div>
       <span class="badge plain" style="background:rgba(255,255,255,.18);color:#fff;align-self:flex-start;margin-bottom:1rem"><i class="fa-solid fa-award"></i> Agr\xE9ment d\xE9finitif N\xB0 0360/METP-CAB/DGAS/DEPETP</span>
       <h2>Former aujourd'hui les professionnels de demain.</h2>
       <p><b>C-Tech MyAdmin</b>, la plateforme d'administration de l'Institut Congo Technologie \u2014 inscriptions, scolarit\xE9, finances et dipl\xF4mes de tous nos sites de Brazzaville et Pointe-Noire.</p>
@@ -10098,29 +10486,29 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       }
     };
   }
-  var PHOTOS2;
+  var PHOTOS;
   var init_login = __esm({
     "public/js/pages/login.js"() {
       init_store();
       init_ui();
       init_utils();
-      PHOTOS2 = [1, 2, 3, 4, 5].map((i) => `assets/img/ceremonie-${i}.jpg`);
+      PHOTOS = [1, 2, 3, 4, 5].map((i) => `assets/img/ceremonie-${i}.jpg`);
     }
   });
 
   // public/js/pages/notifications.js
   var notifications_exports = {};
   __export(notifications_exports, {
-    render: () => render23
+    render: () => render22
   });
-  async function render23({ el, app: app2 }) {
+  async function render22({ el, app: app2 }) {
     const state = { tab: "non_lues", type: "", q: "" };
-    let list = await myNotifications(true);
+    let list2 = await myNotifications(true);
     const draw = () => {
-      const unread = list.filter((n) => !n.lu_at).length;
+      const unread = list2.filter((n) => !n.lu_at).length;
       const q = normalize(state.q);
-      const rows = list.filter((n) => (state.tab === "toutes" || (state.tab === "non_lues" ? !n.lu_at : n.lu_at)) && (!state.type || n.type === state.type) && (!q || normalize(`${n.titre} ${n.message}`).includes(q)));
-      const byType = Object.entries(TYPES_NOTIF).map(([k2, t]) => [k2, t, list.filter((n) => n.type === k2 && !n.lu_at).length]);
+      const rows = list2.filter((n) => (state.tab === "toutes" || (state.tab === "non_lues" ? !n.lu_at : n.lu_at)) && (!state.type || n.type === state.type) && (!q || normalize(`${n.titre} ${n.message}`).includes(q)));
+      const byType = Object.entries(TYPES_NOTIF).map(([k2, t]) => [k2, t, list2.filter((n) => n.type === k2 && !n.lu_at).length]);
       el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Tout ce qui vous concerne, en temps r\xE9el</p><h1>Notifications</h1></div>
         <div class="page-actions">
@@ -10137,7 +10525,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         </div>
         <div class="card solid">
           <div class="filters mb-2">
-            <div class="segmented">${[["non_lues", `Non lues (${unread})`], ["lues", `Lues (${list.length - unread})`], ["toutes", `Toutes (${list.length})`]].map(([k2, l]) => `<button data-tab="${k2}" class="${state.tab === k2 ? "active" : ""}">${l}</button>`).join("")}</div>
+            <div class="segmented">${[["non_lues", `Non lues (${unread})`], ["lues", `Lues (${list2.length - unread})`], ["toutes", `Toutes (${list2.length})`]].map(([k2, l]) => `<button data-tab="${k2}" class="${state.tab === k2 ? "active" : ""}">${l}</button>`).join("")}</div>
             <div class="search"><i class="fa-solid fa-magnifying-glass"></i><input class="input" id="q" type="search" placeholder="Rechercher\u2026" value="${esc(state.q)}" aria-label="Rechercher"></div>
           </div>
           <div class="notif-list big">${rows.length ? rows.map(notifRow).join("") : empty(state.tab === "non_lues" ? "Aucune notification non lue \u2014 vous \xEAtes \xE0 jour" : "Aucune notification", "fa-bell-slash")}</div>
@@ -10147,7 +10535,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     };
     draw();
     const reload = async () => {
-      list = await myNotifications(true);
+      list2 = await myNotifications(true);
       draw();
     };
     el.addEventListener("click", async (e) => {
@@ -10165,17 +10553,17 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       }
       const r = e.target.closest("[data-notif]");
       if (r) {
-        openNotification(list.find((n) => n.id === r.dataset.notif), { onChange: reload });
+        openNotification(list2.find((n) => n.id === r.dataset.notif), { onChange: reload });
         setTimeout(draw, 50);
         return;
       }
       if (e.target.closest("#read-all")) {
-        await markRead(list.filter((n) => !n.lu_at).map((n) => n.id));
+        await markRead(list2.filter((n) => !n.lu_at).map((n) => n.id));
         toast("Toutes les notifications sont marqu\xE9es comme lues");
         return reload();
       }
       if (e.target.closest("#purge")) {
-        const lues = list.filter((n) => n.lu_at);
+        const lues = list2.filter((n) => n.lu_at);
         if (!lues.length) return toast("Aucune notification lue \xE0 supprimer", "info");
         if (!await confirmDialog({ title: `Supprimer ${lues.length} notification(s) lue(s) ?`, confirmLabel: "Supprimer" })) return;
         for (const n of lues) {
@@ -10264,23 +10652,23 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     if (att.length) lines.push(`\u23F3 ${att.length} d\xE9caissement(s) \xE0 valider : ${num(sum(att, (x) => x.montant))} FCFA`);
     lines.push("", "\u2014 C-Tech MyAdmin");
     const text = lines.join("\n");
-    const tel = (settings.telephone_dg || "").replace(/\D/g, "");
+    const tel2 = (settings.telephone_dg || "").replace(/\D/g, "");
     formModal({
       title: '<i class="fa-solid fa-chart-line c-primary"></i> R\xE9sum\xE9 du jour pour le DG',
       submitLabel: "Copier le texte",
       size: "lg",
       body: `<textarea class="input" id="rs" rows="16" style="font-family:inherit;font-size:.85rem">${esc(text)}</textarea>
       <div class="flex flex-wrap mt-2" style="gap:.5rem">
-        <a class="btn btn-soft" target="_blank" rel="noopener" id="wa" href="https://wa.me/${tel}?text=${encodeURIComponent(text)}"><i class="fa-brands fa-whatsapp"></i> WhatsApp${tel ? "" : " (choisir le contact)"}</a>
-        <a class="btn btn-ghost" id="sms" href="sms:${tel ? "+" + tel : ""}?body=${encodeURIComponent(text.replace(/\*/g, ""))}"><i class="fa-solid fa-comment-sms"></i> SMS</a>
+        <a class="btn btn-soft" target="_blank" rel="noopener" id="wa" href="https://wa.me/${tel2}?text=${encodeURIComponent(text)}"><i class="fa-brands fa-whatsapp"></i> WhatsApp${tel2 ? "" : " (choisir le contact)"}</a>
+        <a class="btn btn-ghost" id="sms" href="sms:${tel2 ? "+" + tel2 : ""}?body=${encodeURIComponent(text.replace(/\*/g, ""))}"><i class="fa-solid fa-comment-sms"></i> SMS</a>
         <a class="btn btn-ghost" id="mail" href="mailto:${esc(settings.email_dg || "")}?subject=${encodeURIComponent("R\xE9sum\xE9 du jour \u2014 Institut C-Tech")}&body=${encodeURIComponent(text.replace(/\*/g, ""))}"><i class="fa-regular fa-envelope"></i> E-mail</a>
-      </div>${!tel ? `<p class="tiny muted mt-1">Renseignez le t\xE9l\xE9phone et l'e-mail du DG dans Param\xE8tres \u2192 Institut pour pr\xE9-remplir le destinataire.</p>` : ""}`,
+      </div>${!tel2 ? `<p class="tiny muted mt-1">Renseignez le t\xE9l\xE9phone et l'e-mail du DG dans Param\xE8tres \u2192 Institut pour pr\xE9-remplir le destinataire.</p>` : ""}`,
       onMount(f) {
         const ta = f.querySelector("#rs");
         ta.oninput = () => {
           const t = ta.value;
-          f.querySelector("#wa").href = `https://wa.me/${tel}?text=${encodeURIComponent(t)}`;
-          f.querySelector("#sms").href = `sms:${tel ? "+" + tel : ""}?body=${encodeURIComponent(t.replace(/\*/g, ""))}`;
+          f.querySelector("#wa").href = `https://wa.me/${tel2}?text=${encodeURIComponent(t)}`;
+          f.querySelector("#sms").href = `sms:${tel2 ? "+" + tel2 : ""}?body=${encodeURIComponent(t.replace(/\*/g, ""))}`;
           f.querySelector("#mail").href = `mailto:${settings.email_dg || ""}?subject=${encodeURIComponent("R\xE9sum\xE9 du jour \u2014 Institut C-Tech")}&body=${encodeURIComponent(t.replace(/\*/g, ""))}`;
         };
       },
@@ -10304,15 +10692,15 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/alertes.js
   var alertes_exports = {};
   __export(alertes_exports, {
-    render: () => render24
+    render: () => render23
   });
-  async function render24({ el, app: app2 }) {
+  async function render23({ el, app: app2 }) {
     const manage = isSuper() || isAdmin();
     let tab = "avenir";
     let [alertes, vues, profiles] = await Promise.all([store.all("alertes", { force: true }), store.all("alertes_vues", { force: true }).catch(() => []), store.all("profiles")]);
     const draw = () => {
       const now = Date.now();
-      const list = alertes.filter((a) => tab === "avenir" ? !a.annulee && new Date(a.date_reunion) > now : tab === "passees" ? new Date(a.date_reunion) <= now : a.annulee).sort((a, b) => tab === "avenir" ? a.date_reunion.localeCompare(b.date_reunion) : b.date_reunion.localeCompare(a.date_reunion));
+      const list2 = alertes.filter((a) => tab === "avenir" ? !a.annulee && new Date(a.date_reunion) > now : tab === "passees" ? new Date(a.date_reunion) <= now : a.annulee).sort((a, b) => tab === "avenir" ? a.date_reunion.localeCompare(b.date_reunion) : b.date_reunion.localeCompare(a.date_reunion));
       const nAv = alertes.filter((a) => !a.annulee && new Date(a.date_reunion) > now).length;
       el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Convocations et annonces diffus\xE9es \xE0 tout le personnel</p><h1>Centre d'alertes</h1></div>
@@ -10320,7 +10708,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           ${manage ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-bullhorn"></i> Nouvelle alerte / r\xE9union</button>' : ""}</div></div>
       <div class="card solid">
         <div class="segmented mb-2">${[["avenir", `\xC0 venir (${nAv})`], ["passees", "Pass\xE9es"], ["annulees", "Annul\xE9es"]].map(([k2, l]) => `<button data-tab="${k2}" class="${tab === k2 ? "active" : ""}">${l}</button>`).join("")}</div>
-        ${list.length ? `<div class="alert-cards">${list.map((a) => card(a)).join("")}</div>` : empty(tab === "avenir" ? "Aucune r\xE9union programm\xE9e" : "Rien \xE0 afficher", "fa-bullhorn", manage && tab === "avenir" ? '<button class="btn btn-primary" data-add2>Convoquer une r\xE9union</button>' : "")}
+        ${list2.length ? `<div class="alert-cards">${list2.map((a) => card(a)).join("")}</div>` : empty(tab === "avenir" ? "Aucune r\xE9union programm\xE9e" : "Rien \xE0 afficher", "fa-bullhorn", manage && tab === "avenir" ? '<button class="btn btn-primary" data-add2>Convoquer une r\xE9union</button>' : "")}
       </div>`;
     };
     const card = (a) => {
@@ -10466,7 +10854,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   var clotures_exports = {};
   __export(clotures_exports, {
     calcCaisse: () => calcCaisse,
-    render: () => render25
+    render: () => render24
   });
   function calcCaisse(site_id, date, payments, expenses) {
     const P = payments.filter((p) => p.site_id === site_id && p.date_paiement === date);
@@ -10484,7 +10872,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       parMode: Object.entries(P.reduce((m, p) => (m[p.mode] = (m[p.mode] || 0) + netMontant(p), m), {}))
     };
   }
-  async function render25({ el, app: app2 }) {
+  async function render24({ el, app: app2 }) {
     const u = me();
     const state = { site: app2.site || u.site_id || "", month: iso().slice(0, 7) };
     let D;
@@ -10513,7 +10901,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Comptage des esp\xE8ces et validation quotidienne \xB7 heure conseill\xE9e : ${esc(D.settings.heure_cloture || "18:00")}</p><h1>Cl\xF4ture de caisse</h1></div>
         <div class="page-actions">
-          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
           ${can("clotures", "c") ? `<button class="btn btn-primary" id="new"><i class="fa-solid fa-cash-register"></i> ${todayDone ? "Cl\xF4turer une journ\xE9e" : "Cl\xF4turer la caisse du jour"}</button>` : ""}</div></div>
       <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
         ${kpi7("\xC0 valider", num(pending.length), "fa-hourglass-half", "warning", canValidate ? "cl\xF4tures en attente de votre validation" : "en attente du chef de centre")}
@@ -10720,9 +11108,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/relances.js
   var relances_exports = {};
   __export(relances_exports, {
-    render: () => render26
+    render: () => render25
   });
-  async function render26({ el, app: app2 }) {
+  async function render25({ el, app: app2 }) {
     const [sites, secteurs, filieres, sessions, students, payments, relances] = await Promise.all(["sites", "secteurs", "filieres", "sessions", "students", "payments"].map((t) => store.all(t)).concat(store.all("relances", { force: true }).catch(() => [])));
     const ctx = makeCtx({ sites, secteurs, filieres, sessions });
     let R = relances;
@@ -10743,25 +11131,25 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       }
       return due.length ? `\xE9ch\xE9ance${due.length > 1 ? "s" : ""} : ${due.join(", ")}` : "";
     };
-    const base = app2.bySite(students).filter((s) => ["actif", "preinscrit"].includes(s.statut)).map((s) => ({ s, b: studentBalance(s, payments, ctx) })).filter((x) => x.b.arrears > 0).map((x) => ({ ...x, mois: Math.ceil(x.b.arrears / (x.b.men || 1)), last: R.filter((r) => r.student_id === x.s.id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0], nb: R.filter((r) => r.student_id === x.s.id).length }));
+    const base2 = app2.bySite(students).filter((s) => ["actif", "preinscrit"].includes(s.statut)).map((s) => ({ s, b: studentBalance(s, payments, ctx) })).filter((x) => x.b.arrears > 0).map((x) => ({ ...x, mois: Math.ceil(x.b.arrears / (x.b.men || 1)), last: R.filter((r) => r.student_id === x.s.id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0], nb: R.filter((r) => r.student_id === x.s.id).length }));
     const draw = () => {
       const q = normalize(state.q);
-      const rows = base.filter((x) => (!q || normalize(`${fullName(x.s)} ${x.s.matricule} ${x.s.telephone}`).includes(q)) && (!state.filiere || x.s.filiere_id === state.filiere) && (!state.niveau || (state.niveau === "1" ? x.mois <= 1 : state.niveau === "2" ? x.mois === 2 : x.mois >= 3))).sort((a, b) => b.b.arrears - a.b.arrears);
+      const rows = base2.filter((x) => (!q || normalize(`${fullName(x.s)} ${x.s.matricule} ${x.s.telephone}`).includes(q)) && (!state.filiere || x.s.filiere_id === state.filiere) && (!state.niveau || (state.niveau === "1" ? x.mois <= 1 : state.niveau === "2" ? x.mois === 2 : x.mois >= 3))).sort((a, b) => b.b.arrears - a.b.arrears);
       const today = R.filter((r) => r.created_at.slice(0, 10) === iso()).length;
       el.innerHTML = `
-      <div class="page-head"><div><p class="eyebrow">Liste mise \xE0 jour automatiquement \xB7 ${base.length} \xE9tudiant(s) en retard</p><h1>Relances des impay\xE9s</h1></div>
-        <div class="page-actions"><button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+      <div class="page-head"><div><p class="eyebrow">Liste mise \xE0 jour automatiquement \xB7 ${base2.length} \xE9tudiant(s) en retard</p><h1>Relances des impay\xE9s</h1></div>
+        <div class="page-actions"><button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
           <button class="btn btn-primary" id="serie" ${state.sel.size ? "" : "disabled"}><i class="fa-brands fa-whatsapp"></i> Relancer la s\xE9lection (${state.sel.size})</button></div></div>
       <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
-        ${kpi8("Montant \xE0 recouvrer", fcfa(base.reduce((t, x) => t + x.b.arrears, 0)), "fa-sack-xmark", "danger", `${base.length} \xE9tudiant(s)`)}
-        ${kpi8("Retard \u2265 3 mois", num(base.filter((x) => x.mois >= 3).length), "fa-triangle-exclamation", "warning", "dernier avis conseill\xE9")}
-        ${kpi8("Jamais relanc\xE9s", num(base.filter((x) => !x.last).length), "fa-bell-slash", "info", "\xE0 contacter en priorit\xE9")}
+        ${kpi8("Montant \xE0 recouvrer", fcfa(base2.reduce((t, x) => t + x.b.arrears, 0)), "fa-sack-xmark", "danger", `${base2.length} \xE9tudiant(s)`)}
+        ${kpi8("Retard \u2265 3 mois", num(base2.filter((x) => x.mois >= 3).length), "fa-triangle-exclamation", "warning", "dernier avis conseill\xE9")}
+        ${kpi8("Jamais relanc\xE9s", num(base2.filter((x) => !x.last).length), "fa-bell-slash", "info", "\xE0 contacter en priorit\xE9")}
         ${kpi8("Relances aujourd'hui", num(today), "fa-paper-plane", "success", `${R.length} au total`)}
       </div>
       <div class="card solid">
         <div class="filters mb-2">
           <div class="search"><i class="fa-solid fa-magnifying-glass"></i><input class="input" id="q" type="search" placeholder="Nom, matricule, t\xE9l\xE9phone\u2026" value="${esc(state.q)}" aria-label="Rechercher"></div>
-          <select class="select" id="f-fil" aria-label="Fili\xE8re"><option value="">Toutes les fili\xE8res</option>${options(filieres.filter((f) => base.some((x) => x.s.filiere_id === f.id)), state.filiere)}</select>
+          <select class="select" id="f-fil" aria-label="Fili\xE8re"><option value="">Toutes les fili\xE8res</option>${options(filieres.filter((f) => base2.some((x) => x.s.filiere_id === f.id)), state.filiere)}</select>
           <select class="select" id="f-niv" aria-label="Retard"><option value="">Tous les retards</option><option value="1" ${state.niveau === "1" ? "selected" : ""}>\u2264 1 mois</option><option value="2" ${state.niveau === "2" ? "selected" : ""}>2 mois</option><option value="3" ${state.niveau === "3" ? "selected" : ""}>3 mois et plus</option></select>
           <select class="select" id="f-mod" aria-label="Mod\xE8le de message">${Object.entries(MODELES).map(([k2, m]) => `<option value="${k2}" ${state.modele === k2 ? "selected" : ""}>${m.label}</option>`).join("")}</select>
         </div>
@@ -10782,7 +11170,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       </div>`;
     };
     draw();
-    const find = (id) => base.find((x) => x.s.id === id);
+    const find = (id) => base2.find((x) => x.s.id === id);
     const message = (x, modele = state.modele) => {
       const site = ctx.sites[x.s.site_id];
       return MODELES[modele].text(x.s, x.b, echeances(x.s, x.b), { site: site?.nom || "", tel: site?.telephone || "" });
@@ -10866,7 +11254,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         return;
       }
       if (e.target.closest("#serie")) return serie([...state.sel].map(find).filter((x) => x?.s.telephone));
-      if (e.target.closest("#csv")) downloadCSV(`relances-impayes-${iso()}.csv`, base, [
+      if (e.target.closest("#csv")) downloadCSV(`relances-impayes-${iso()}.csv`, base2, [
         { label: "Matricule", value: (x) => x.s.matricule },
         { label: "Nom", value: (x) => fullName(x.s) },
         { label: "T\xE9l\xE9phone", value: (x) => x.s.telephone },
@@ -10878,19 +11266,19 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         { label: "Derni\xE8re relance", value: (x) => x.last ? fdate(x.last.created_at) : "" }
       ]);
     });
-    function serie(list) {
-      if (!list.length) return toast("Aucun \xE9tudiant s\xE9lectionn\xE9 avec un t\xE9l\xE9phone", "info");
+    function serie(list2) {
+      if (!list2.length) return toast("Aucun \xE9tudiant s\xE9lectionn\xE9 avec un t\xE9l\xE9phone", "info");
       let i = 0;
       const m = modal({ title: '<i class="fa-brands fa-whatsapp c-success"></i> Relance en s\xE9rie', body: '<div id="sr"></div>', footer: '<button class="btn btn-ghost" data-close>Terminer</button><button class="btn btn-ghost" id="skip">Passer</button><button class="btn btn-primary" id="go"><i class="fa-brands fa-whatsapp"></i> Envoyer et suivant</button>' });
       const show = () => {
-        if (i >= list.length) {
-          m.el.querySelector("#sr").innerHTML = `<div class="empty"><i class="fa-solid fa-circle-check c-success"></i><p>${list.length} relance(s) trait\xE9e(s).</p></div>`;
+        if (i >= list2.length) {
+          m.el.querySelector("#sr").innerHTML = `<div class="empty"><i class="fa-solid fa-circle-check c-success"></i><p>${list2.length} relance(s) trait\xE9e(s).</p></div>`;
           m.el.querySelector("#go").disabled = true;
           m.el.querySelector("#skip").disabled = true;
           return;
         }
-        const x = list[i];
-        m.el.querySelector("#sr").innerHTML = `<p class="small muted">${i + 1} / ${list.length}</p><h3>${esc(fullName(x.s))} \u2014 <span class="c-danger">${num(x.b.arrears)} FCFA</span></h3><p class="small">${esc(x.s.telephone)}</p>
+        const x = list2[i];
+        m.el.querySelector("#sr").innerHTML = `<p class="small muted">${i + 1} / ${list2.length}</p><h3>${esc(fullName(x.s))} \u2014 <span class="c-danger">${num(x.b.arrears)} FCFA</span></h3><p class="small">${esc(x.s.telephone)}</p>
         <textarea class="input mt-1" id="msg" rows="5">${esc(message(x))}</textarea>`;
       };
       show();
@@ -10899,7 +11287,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         show();
       };
       m.el.querySelector("#go").onclick = async () => {
-        const x = list[i];
+        const x = list2[i];
         const msg = m.el.querySelector("#msg").value;
         window.open(`https://wa.me/${phone(x.s.telephone)}?text=${encodeURIComponent(msg)}`, "_blank");
         await log(x, "whatsapp", msg);
@@ -10932,9 +11320,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/rapprochement.js
   var rapprochement_exports = {};
   __export(rapprochement_exports, {
-    render: () => render27
+    render: () => render26
   });
-  function parseCSV(text) {
+  function parseCSV2(text) {
     const first = text.split(/\r?\n/)[0] || "";
     const sep = [";", "	", ","].sort((a, b) => first.split(b).length - first.split(a).length)[0];
     const rows = [];
@@ -10965,7 +11353,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     if (row.some(Boolean)) rows.push(row);
     return rows;
   }
-  async function render27({ el, app: app2 }) {
+  async function render26({ el, app: app2 }) {
     const u = me();
     const sites = isSuper() ? app2.sites.filter((s) => s.actif !== false) : app2.sites.filter((s) => s.id === u.site_id);
     const state = { site: app2.site || u.site_id || sites[0]?.id, op: "mtn_momo", statut: "", month: iso().slice(0, 7) };
@@ -11021,13 +11409,13 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         </tbody></table></div></div>` : ""}`;
     };
     draw();
-    const match = (line, used) => {
+    const match = (line2, used) => {
       const cands = P.filter((p2) => p2.mode === state.op && p2.site_id === state.site && !used.has(p2.id));
-      const id = normalize(line.transaction_id);
+      const id = normalize(line2.transaction_id);
       let p = cands.find((x) => x.reference && (normalize(x.reference).includes(id) || id.includes(normalize(x.reference))) && normalize(x.reference).length >= 4);
-      if (p) return { p, statut: p.montant === line.montant ? "rapproche" : "ecart", note: p.montant === line.montant ? "R\xE9f\xE9rence identique" : `Montant du re\xE7u : ${num(p.montant)} FCFA` };
-      const near = (d) => line.date_operation && Math.abs(new Date(d) - new Date(line.date_operation)) <= 864e5;
-      p = cands.find((x) => x.montant === line.montant && near(x.date_paiement));
+      if (p) return { p, statut: p.montant === line2.montant ? "rapproche" : "ecart", note: p.montant === line2.montant ? "R\xE9f\xE9rence identique" : `Montant du re\xE7u : ${num(p.montant)} FCFA` };
+      const near = (d) => line2.date_operation && Math.abs(new Date(d) - new Date(line2.date_operation)) <= 864e5;
+      p = cands.find((x) => x.montant === line2.montant && near(x.date_paiement));
       if (p) return { p, statut: "rapproche", note: "Montant et date identiques" };
       return { p: null, statut: "non_trouve", note: null };
     };
@@ -11047,7 +11435,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       if (e.target.id === "file") {
         const file = e.target.files[0];
         if (!file) return;
-        const rows = parseCSV(await file.text());
+        const rows = parseCSV2(await file.text());
         if (rows.length < 2) return toast("Fichier vide ou illisible", "error");
         const head = rows[0].map((h) => normalize(h));
         const col = (re) => head.findIndex((h) => re.test(h));
@@ -11160,9 +11548,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/comparatif.js
   var comparatif_exports = {};
   __export(comparatif_exports, {
-    render: () => render28
+    render: () => render27
   });
-  async function render28({ el, app: app2 }) {
+  async function render27({ el, app: app2 }) {
     if (!isSuper()) {
       el.innerHTML = `<div class="card">${empty("R\xE9serv\xE9 \xE0 la Direction G\xE9n\xE9rale", "fa-lock")}</div>`;
       return;
@@ -11215,7 +11603,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       const medal = (i) => ["\u{1F947}", "\u{1F948}", "\u{1F949}"][i] || `${i + 1}\u1D49`;
       el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Direction G\xE9n\xE9rale \xB7 performances compar\xE9es \xB7 ${esc(label)}</p><h1>Comparatif des sites</h1></div>
-        <div class="page-actions"><button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button></div></div>
+        <div class="page-actions"><button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button></div></div>
       <div class="filters mb-2">
         <div class="segmented">${[["mois", "Mois"], ["annee", "Ann\xE9e"]].map(([k2, l]) => `<button data-per="${k2}" class="${state.periode === k2 ? "active" : ""}">${l}</button>`).join("")}</div>
         ${state.periode === "mois" ? `<input class="input" type="month" id="f-month" value="${state.month}" style="width:auto" aria-label="Mois">` : `<select class="select" id="f-year" aria-label="Ann\xE9e">${[0, 1, 2, 3].map((i) => now.getFullYear() - i).map((y) => `<option ${String(y) === state.year ? "selected" : ""}>${y}</option>`).join("")}</select>`}
@@ -11299,9 +11687,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/portail.js
   var portail_exports = {};
   __export(portail_exports, {
-    render: () => render29
+    render: () => render28
   });
-  async function render29({ el, query }) {
+  async function render28({ el, query }) {
     document.title = "Espace \xE9tudiant \xB7 Institut C-Tech";
     let saved = null;
     try {
@@ -11447,9 +11835,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/verifier.js
   var verifier_exports = {};
   __export(verifier_exports, {
-    render: () => render30
+    render: () => render29
   });
-  async function render30({ el, params, query }) {
+  async function render29({ el, params, query }) {
     document.title = "V\xE9rification de re\xE7u \xB7 Institut C-Tech";
     const recu = decodeURIComponent(params[0] || query.r || ""), code = query.c || "";
     const shell2 = (inner) => `<div class="public-wrap"><header class="public-head"><img src="assets/img/logo.png" alt="" width="44" height="44"><div><b>Institut C-Tech</b><span>V\xE9rification de re\xE7u</span></div></header>${inner}</div>`;
@@ -11494,9 +11882,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/presence.js
   var presence_exports = {};
   __export(presence_exports, {
-    render: () => render31
+    render: () => render30
   });
-  async function render31({ el, params }) {
+  async function render30({ el, params }) {
     document.title = "Pr\xE9sence \xB7 Institut C-Tech";
     const token = params[0] || "";
     const shell2 = (inner) => `<div class="public-wrap"><header class="public-head"><img src="assets/img/logo.png" alt="" width="44" height="44"><div><b>Institut C-Tech</b><span>Pr\xE9sence au cours</span></div></header>${inner}</div>`;
@@ -11561,6 +11949,613 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     }
   });
 
+  // public/js/importspecs.js
+  var importspecs_exports = {};
+  __export(importspecs_exports, {
+    SPECS: () => SPECS,
+    attachIO: () => attachIO
+  });
+  function finder(list2, ...fields) {
+    return (v) => {
+      const n = N(v);
+      if (!n) return null;
+      return list2.find((x) => fields.some((f) => N(x[f]) === n)) || list2.find((x) => fields.some((f) => N(x[f]).includes(n) || n.length > 3 && n.includes(N(x[f])))) || null;
+    };
+  }
+  async function base() {
+    const [sites, secteurs, filieres, sessions] = await store.many("sites", "secteurs", "filieres", "sessions");
+    const site = finder(sites, "nom", "code", "id");
+    const fil = finder(filieres, "sigle", "nom", "id");
+    const ses = finder(sessions, "nom", "id");
+    const defSite = () => sites.find((s) => s.id === (window.ctechApp?.site || me().site_id)) || null;
+    return {
+      sites,
+      secteurs,
+      filieres,
+      sessions,
+      site: (v) => v ? allowedSite(need(site(v), "Site", v)) : need(defSite(), "Site", "(non pr\xE9cis\xE9)"),
+      fil: (v) => need(fil(v), "Fili\xE8re", v),
+      ses: (v) => v ? need(ses(v), "Session", v) : [...sessions].sort((a, b) => (a.statut === "en_cours" ? -1 : 1) - (b.statut === "en_cours" ? -1 : 1) || b.date_debut.localeCompare(a.date_debut))[0]
+    };
+  }
+  async function oneByOne(table, recs, label) {
+    let ok = 0;
+    const errs = [];
+    for (const r of recs) {
+      try {
+        await store.insert(table, r, label?.(r));
+        ok++;
+      } catch (e) {
+        errs.push(e.message);
+      }
+    }
+    if (errs.length) toast(`${errs.length} ligne(s) refus\xE9e(s) : ${[...new Set(errs)].slice(0, 2).join(" \xB7 ")}`, "error", 9e3);
+    return ok;
+  }
+  function attachIO(key, page, app2) {
+    const spec = SPECS[key];
+    if (!spec) return;
+    const ensure = () => {
+      const bar = page.querySelector(".page-head .page-actions");
+      if (!bar) return;
+      if (spec.build && spec.perm?.() && !bar.querySelector("[data-io=import]")) {
+        const b = document.createElement("button");
+        b.className = "btn btn-ghost";
+        b.dataset.io = "import";
+        b.innerHTML = '<i class="fa-solid fa-file-import"></i> Importer';
+        b.onclick = () => importDialog({ ...spec, onDone: () => {
+          store.invalidate(spec.table);
+          app2.refresh();
+        } });
+        bar.prepend(b);
+      }
+      if (spec.exportData && !bar.querySelector("[data-io=export]")) {
+        const b = document.createElement("button");
+        b.className = "btn btn-ghost";
+        b.dataset.io = "export";
+        b.innerHTML = '<i class="fa-solid fa-file-export"></i> Exporter';
+        b.onclick = async () => {
+          try {
+            const d = await spec.exportData(app2);
+            exportDialog(d.filename, d.rows, d.columns);
+          } catch (e) {
+            toast(e.message, "error");
+          }
+        };
+        bar.prepend(b);
+      }
+    };
+    ensure();
+    const obs = new MutationObserver(() => {
+      if (!page.isConnected) return obs.disconnect();
+      ensure();
+    });
+    obs.observe(page, { childList: true, subtree: true });
+  }
+  var N, need, toDate2, toNum, toTime, fromDict, list, allowedSite, SPECS;
+  var init_importspecs = __esm({
+    "public/js/importspecs.js"() {
+      init_store();
+      init_auth();
+      init_utils();
+      init_ui();
+      init_exporter();
+      init_domain();
+      init_catalog();
+      N = (v) => normalize(String(v ?? "")).trim();
+      need = (x, what, v) => {
+        if (!x) throw new Error(`${what} introuvable : \xAB ${v} \xBB`);
+        return x;
+      };
+      toDate2 = (v) => {
+        v = String(v ?? "").trim();
+        if (!v) return null;
+        let m;
+        if (m = v.match(/^(\d{4})-(\d{2})-(\d{2})/)) return `${m[1]}-${m[2]}-${m[3]}`;
+        if (m = v.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/)) return `${m[3].length === 2 ? "20" + m[3] : m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+        if (/^\d{5}$/.test(v)) return iso(new Date(Date.UTC(1899, 11, 30) + Number(v) * 864e5));
+        throw new Error(`Date invalide : \xAB ${v} \xBB`);
+      };
+      toNum = (v, what = "Montant") => {
+        if (v === "" || v == null) return null;
+        const n = Number(String(v).replace(/[\s  ]|FCFA|XAF/gi, "").replace(",", "."));
+        if (Number.isNaN(n)) throw new Error(`${what} invalide : \xAB ${v} \xBB`);
+        return n;
+      };
+      toTime = (v) => {
+        const m = String(v || "").match(/(\d{1,2})\s*[h:]\s*(\d{2})?/i);
+        if (!m) throw new Error(`Heure invalide : \xAB ${v} \xBB`);
+        return `${m[1].padStart(2, "0")}:${m[2] || "00"}`;
+      };
+      fromDict = (dict, v, what, labelOf = (x) => x) => {
+        const n = N(v);
+        const e = Object.entries(dict).find(([k2, x]) => N(k2) === n || N(labelOf(x)) === n || N(labelOf(x)).startsWith(n));
+        if (!e) throw new Error(`${what} inconnu(e) : \xAB ${v} \xBB`);
+        return e[0];
+      };
+      list = (v) => String(v || "").split(/[;,/&+]|\set\s/i).map((x) => x.trim()).filter(Boolean);
+      allowedSite = (s) => {
+        if (!isSuper() && s.id !== me().site_id) throw new Error(`Site non autoris\xE9 : ${s.nom}`);
+        return s;
+      };
+      SPECS = {
+        inscriptions: {
+          title: "Inscriptions (\xE9tudiants)",
+          table: "students",
+          perm: () => can("inscriptions", "c"),
+          columns: [
+            { key: "matricule", label: "Matricule" },
+            { key: "nom", label: "Nom", required: true },
+            { key: "prenom", label: "Pr\xE9nom", required: true, aliases: ["Pr\xE9nom(s)", "Prenoms"] },
+            { key: "sexe", label: "Sexe" },
+            { key: "date_naissance", label: "Date de naissance" },
+            { key: "lieu_naissance", label: "Lieu de naissance" },
+            { key: "nationalite", label: "Nationalit\xE9" },
+            { key: "telephone", label: "T\xE9l\xE9phone", required: true },
+            { key: "telephone2", label: "T\xE9l\xE9phone 2" },
+            { key: "telephone3", label: "T\xE9l\xE9phone 3" },
+            { key: "email", label: "Email" },
+            { key: "adresse", label: "Adresse" },
+            { key: "quartier", label: "Quartier" },
+            { key: "arrondissement", label: "Arrondissement", aliases: ["Arr", "Arr. N\xB0"] },
+            { key: "niveau_etude", label: "Niveau d'\xE9tude", aliases: ["Niveau d'\xE9tudes", "Niveau"] },
+            { key: "dernier_diplome", label: "Dernier dipl\xF4me obtenu", aliases: ["Dernier dipl\xF4me"] },
+            { key: "site", label: "Site" },
+            { key: "filiere", label: "Fili\xE8re", required: true, aliases: ["Formation", "Motif d'inscription"] },
+            { key: "session", label: "Session" },
+            { key: "duree", label: "Dur\xE9e (mois)", aliases: ["Dur\xE9e"] },
+            { key: "date_inscription", label: "Date d'inscription", aliases: ["Date inscription"] },
+            { key: "statut", label: "Statut" },
+            { key: "tuteur_nom", label: "Tuteur", aliases: ["Nom du tuteur"] },
+            { key: "tuteur_profession", label: "Profession du tuteur" },
+            { key: "tuteur_telephone", label: "T\xE9l. tuteur", aliases: ["T\xE9l\xE9phone du tuteur"] }
+          ],
+          sample: [{ nom: "MABIALA", prenom: "Gr\xE2ce", sexe: "F", date_naissance: "2004-05-12", lieu_naissance: "Brazzaville", nationalite: "Congolaise", telephone: "+242 06 000 00 00", quartier: "Poto-Poto", arrondissement: "3", niveau_etude: "BAC", dernier_diplome: "BAC s\xE9rie G2", site: "Site Poto-Poto", filiere: "Assistanat de Direction", duree: 6, tuteur_nom: "MABIALA Jean", tuteur_profession: "Commer\xE7ant", tuteur_telephone: "+242 05 000 00 00" }],
+          context: async () => ({ ...await base(), students: await store.all("students") }),
+          build(o, c) {
+            const site = c.site(o.site), fil = c.fil(o.filiere), ses = c.ses(o.session);
+            if (o.matricule && c.students.some((s) => s.matricule === o.matricule.toUpperCase())) throw new Error(`Matricule d\xE9j\xE0 existant : ${o.matricule}`);
+            const sexe = /^f/i.test(o.sexe) ? "F" : /^m|^h/i.test(o.sexe) ? "M" : "F";
+            const statut = o.statut ? fromDict(STATUTS_ETUDIANT, o.statut, "Statut", (x) => x.label) : "actif";
+            return {
+              matricule: o.matricule ? o.matricule.toUpperCase() : null,
+              nom: o.nom.toUpperCase(),
+              prenom: o.prenom,
+              sexe,
+              date_naissance: toDate2(o.date_naissance),
+              lieu_naissance: o.lieu_naissance || null,
+              nationalite: o.nationalite || "Congolaise",
+              telephone: o.telephone,
+              telephone2: o.telephone2 || null,
+              telephone3: o.telephone3 || null,
+              email: o.email || null,
+              adresse: o.adresse || null,
+              quartier: o.quartier || null,
+              arrondissement: o.arrondissement || null,
+              niveau_etude: o.niveau_etude || null,
+              dernier_diplome: o.dernier_diplome || null,
+              site_id: site.id,
+              filiere_id: fil.id,
+              session_id: ses?.id || null,
+              duree_mois: toNum(o.duree, "Dur\xE9e") || fil.duree_mois || 6,
+              date_inscription: toDate2(o.date_inscription) || iso(),
+              statut,
+              tuteur_nom: o.tuteur_nom || null,
+              tuteur_profession: o.tuteur_profession || null,
+              tuteur_telephone: o.tuteur_telephone || null,
+              dossier: {}
+            };
+          },
+          async save(recs) {
+            const [students, sites] = await Promise.all([store.all("students", { force: true }), store.all("sites")]);
+            const S = byId(sites);
+            const all = [...students];
+            for (const r of recs) {
+              if (!r.matricule) r.matricule = nextMatricule(S[r.site_id], all, parseDate(r.date_inscription));
+              all.push(r);
+            }
+            return saveChunks("students", recs);
+          }
+        },
+        formateurs: {
+          title: "Formateurs",
+          table: "formateurs",
+          perm: () => can("formateurs", "c"),
+          columns: [
+            { key: "civilite", label: "Civilit\xE9" },
+            { key: "nom", label: "Nom", required: true },
+            { key: "prenom", label: "Pr\xE9nom" },
+            { key: "telephone", label: "T\xE9l\xE9phone" },
+            { key: "email", label: "Email" },
+            { key: "adresse", label: "Adresse" },
+            { key: "specialites", label: "Sp\xE9cialit\xE9s", aliases: ["Sp\xE9cialit\xE9"] },
+            { key: "sites", label: "Sites", aliases: ["Sites d'intervention", "Site"] },
+            { key: "taux", label: "Taux s\xE9ance", aliases: ["Taux de la s\xE9ance", "Taux"] },
+            { key: "mode", label: "Mode de paiement", aliases: ["Mode"] }
+          ],
+          sample: [{ civilite: "M.", nom: "KOUBA", prenom: "Ars\xE8ne", telephone: "+242 06 000 00 00", specialites: "Bureautique, Secr\xE9tariat", sites: "Site Poto-Poto", taux: 5e3, mode: "Esp\xE8ces" }],
+          context: base,
+          build(o, c) {
+            const sites = o.sites ? list(o.sites).map((v) => c.site(v).id) : [c.site("").id];
+            return {
+              civilite: o.civilite || null,
+              nom: o.nom.toUpperCase(),
+              prenom: o.prenom || null,
+              telephone: o.telephone || null,
+              email: o.email || null,
+              adresse: o.adresse || null,
+              specialites: o.specialites || null,
+              site_ids: sites,
+              taux_seance: toNum(o.taux, "Taux"),
+              mode_paiement: o.mode ? fromDict(MODES_PAIEMENT, o.mode, "Mode", (x) => x.label) : "especes",
+              actif: true
+            };
+          },
+          save: (recs) => saveChunks("formateurs", recs)
+        },
+        filieres: {
+          title: "Secteurs et fili\xE8res",
+          table: "filieres",
+          perm: () => isSuper(),
+          columns: [
+            { key: "secteur", label: "Secteur", required: true },
+            { key: "nom", label: "Fili\xE8re", required: true, aliases: ["Nom"] },
+            { key: "sigle", label: "Sigle" },
+            { key: "duree", label: "Dur\xE9e (mois)", aliases: ["Dur\xE9e"] },
+            { key: "ins", label: "Frais d'inscription" },
+            { key: "men", label: "Mensualit\xE9" }
+          ],
+          sample: [{ secteur: "Secteur Tertiaire", nom: "Gestion des ressources humaines", sigle: "GRH", duree: 6, ins: 1e4, men: 2e4 }],
+          context: base,
+          build(o, c) {
+            const sec = need(finder(c.secteurs, "nom", "id")(o.secteur), "Secteur", o.secteur);
+            if (c.filieres.some((f) => N(f.nom) === N(o.nom))) throw new Error(`Fili\xE8re d\xE9j\xE0 existante : ${o.nom}`);
+            return { secteur_id: sec.id, nom: o.nom, sigle: o.sigle || null, duree_mois: toNum(o.duree, "Dur\xE9e") || 6, frais_inscription: toNum(o.ins, "Frais d'inscription"), mensualite: toNum(o.men, "Mensualit\xE9"), actif: true };
+          },
+          save: (recs) => saveChunks("filieres", recs),
+          exportData: async () => {
+            const { filieres, secteurs } = await base();
+            const S = byId(secteurs);
+            return { filename: `filieres-${iso()}.xlsx`, rows: [...filieres].sort((a, b) => (S[a.secteur_id]?.ordre || 0) - (S[b.secteur_id]?.ordre || 0) || a.nom.localeCompare(b.nom)), columns: [
+              { label: "Secteur", value: (f) => S[f.secteur_id]?.nom },
+              { label: "Fili\xE8re", value: "nom" },
+              { label: "Sigle", value: "sigle" },
+              { label: "Dur\xE9e (mois)", value: "duree_mois" },
+              { label: "Frais d'inscription", value: (f) => f.frais_inscription ?? S[f.secteur_id]?.frais_inscription },
+              { label: "Mensualit\xE9", value: (f) => f.mensualite ?? S[f.secteur_id]?.mensualite },
+              { label: "Active", value: (f) => f.actif === false ? "non" : "oui" }
+            ] };
+          }
+        },
+        cours: {
+          title: "Cours",
+          table: "cours",
+          perm: () => can("cours", "c"),
+          columns: [
+            { key: "intitule", label: "Intitul\xE9", required: true, aliases: ["Cours", "Module"] },
+            { key: "code", label: "Code" },
+            { key: "filieres", label: "Fili\xE8res", required: true, aliases: ["Fili\xE8re"] },
+            { key: "volume", label: "Volume horaire", aliases: ["Volume (h)", "Volume pr\xE9vu"] },
+            { key: "formateur", label: "Formateur" },
+            { key: "description", label: "Description" }
+          ],
+          sample: [{ intitule: "Bureautique \u2014 Word", code: "BUR-01", filieres: "AD, SEC", volume: 40, formateur: "KOUBA" }],
+          context: async () => ({ ...await base(), formateurs: await store.all("formateurs") }),
+          build(o, c) {
+            const fm = o.formateur ? need(finder(c.formateurs, "nom", "id")(o.formateur.replace(/^(M\.|Mme|Mlle|Dr)\s*/i, "").split(" ")[0]), "Formateur", o.formateur) : null;
+            return { intitule: o.intitule, code: o.code || null, filiere_ids: list(o.filieres).map((v) => c.fil(v).id), volume_horaire: toNum(o.volume, "Volume"), formateur_id: fm?.id || null, description: o.description || null, actif: true };
+          },
+          save: (recs) => saveChunks("cours", recs)
+        },
+        emploi_temps: {
+          title: "Emploi du temps",
+          table: "schedules",
+          perm: () => can("emploi_temps", "c"),
+          columns: [
+            { key: "date", label: "Date", required: true },
+            { key: "debut", label: "Heure de d\xE9but", required: true, aliases: ["D\xE9but"] },
+            { key: "fin", label: "Heure de fin", required: true, aliases: ["Fin"] },
+            { key: "module", label: "Cours", required: true, aliases: ["Module", "Mati\xE8re"] },
+            { key: "filieres", label: "Fili\xE8res", required: true, aliases: ["Fili\xE8re"] },
+            { key: "formateur", label: "Formateur" },
+            { key: "salle", label: "Salle" },
+            { key: "site", label: "Site" },
+            { key: "session", label: "Session" }
+          ],
+          sample: [{ date: iso(), debut: "08:00", fin: "10:00", module: "Bureautique \u2014 Word", filieres: "AD", formateur: "M. KOUBA", salle: "Salle 1", site: "Site Poto-Poto" }],
+          context: async () => ({ ...await base(), cours: await store.all("cours"), formateurs: await store.all("formateurs") }),
+          build(o, c) {
+            const fil = list(o.filieres).map((v) => c.fil(v).id);
+            const site = c.site(o.site);
+            const ses = c.ses(o.session);
+            const co = finder(c.cours, "intitule", "code")(o.module);
+            const fm = o.formateur ? finder(c.formateurs, "nom")(o.formateur.replace(/^(M\.|Mme|Mlle|Dr)\s*/i, "").split(" ")[0]) : null;
+            const d = toDate2(o.date);
+            const a = toTime(o.debut), b = toTime(o.fin);
+            if (b <= a) throw new Error("L'heure de fin doit suivre l'heure de d\xE9but");
+            return {
+              date: d,
+              jour: parseDate(d).getDay(),
+              heure_debut: a,
+              heure_fin: b,
+              module: co?.intitule || o.module,
+              cours_id: co?.id || null,
+              filiere_id: fil[0],
+              filiere_ids: fil,
+              formateur: o.formateur || null,
+              formateur_id: fm?.id || null,
+              salle: o.salle || null,
+              site_id: site.id,
+              session_id: ses?.id || null
+            };
+          },
+          save: (recs) => saveChunks("schedules", recs),
+          exportData: async (app2) => {
+            const [s, { filieres }] = await Promise.all([store.all("schedules"), base()]);
+            const F2 = byId(filieres);
+            return { filename: `emploi-du-temps-${iso()}.xlsx`, rows: app2.bySite(s).sort((a, b) => (a.date + a.heure_debut).localeCompare(b.date + b.heure_debut)), columns: [
+              { label: "Date", value: (x) => x.date },
+              { label: "Heure de d\xE9but", value: "heure_debut" },
+              { label: "Heure de fin", value: "heure_fin" },
+              { label: "Cours", value: "module" },
+              { label: "Fili\xE8res", value: (x) => (x.filiere_ids?.length ? x.filiere_ids : [x.filiere_id]).map((id) => F2[id]?.sigle || F2[id]?.nom).join(", ") },
+              { label: "Formateur", value: "formateur" },
+              { label: "Salle", value: "salle" },
+              { label: "Site", value: (x) => app2.siteName(x.site_id) }
+            ] };
+          }
+        },
+        evaluations: {
+          title: "Devoirs, examens et expos\xE9s",
+          table: "evaluations",
+          perm: () => can("evaluations", "c"),
+          columns: [
+            { key: "type", label: "Type", required: true },
+            { key: "titre", label: "Titre", required: true },
+            { key: "module", label: "Module", required: true, aliases: ["Cours"] },
+            { key: "date", label: "Date", required: true },
+            { key: "filiere", label: "Fili\xE8re", required: true },
+            { key: "site", label: "Site" },
+            { key: "session", label: "Session" },
+            { key: "coef", label: "Coefficient", aliases: ["Coef."] },
+            { key: "bareme", label: "Bar\xE8me" }
+          ],
+          sample: [{ type: "Devoir", titre: "Devoir n\xB01", module: "Bureautique", date: iso(), filiere: "AD", site: "Site Poto-Poto", coef: 1, bareme: 20 }],
+          context: base,
+          build(o, c) {
+            const type = fromDict(TYPES_EVALUATION, o.type, "Type", (x) => x.label);
+            return {
+              type,
+              titre: o.titre,
+              module: o.module,
+              date: toDate2(o.date),
+              filiere_id: c.fil(o.filiere).id,
+              site_id: c.site(o.site).id,
+              session_id: c.ses(o.session)?.id || null,
+              coefficient: toNum(o.coef, "Coefficient") || { devoir: 1, expose: 1, mi_parcours: 2, fin_session: 3 }[type] || 1,
+              bareme: toNum(o.bareme, "Bar\xE8me") || 20,
+              statut: "planifiee"
+            };
+          },
+          save: (recs) => saveChunks("evaluations", recs)
+        },
+        budgets: {
+          title: "Budgets",
+          table: "budgets",
+          perm: () => isSuper() || isAdmin(),
+          columns: [{ key: "site", label: "Site" }, { key: "mois", label: "Mois", required: true, aliases: ["Mois (AAAA-MM)"] }, { key: "categorie", label: "Cat\xE9gorie", required: true }, { key: "montant", label: "Budget", required: true, aliases: ["Montant"] }],
+          sample: [{ site: "Site Poto-Poto", mois: iso().slice(0, 7), categorie: "Fournitures & consommables", montant: 15e4 }],
+          context: async () => ({ ...await base(), budgets: await store.all("budgets", { force: true }) }),
+          build(o, c) {
+            const mois = String(o.mois).match(/^(\d{4})-(\d{1,2})/) ? String(o.mois).replace(/^(\d{4})-(\d{1,2}).*/, (m, y, mm) => `${y}-${mm.padStart(2, "0")}`) : (toDate2(o.mois) || "").slice(0, 7);
+            if (!/^\d{4}-\d{2}$/.test(mois)) throw new Error(`Mois invalide : \xAB ${o.mois} \xBB (format AAAA-MM)`);
+            const r = { site_id: c.site(o.site).id, mois, categorie: fromDict(CATEGORIES_DEPENSE, o.categorie, "Cat\xE9gorie", (x) => x.label), montant: toNum(o.montant) };
+            r._id = c.budgets.find((b) => b.site_id === r.site_id && b.mois === r.mois && b.categorie === r.categorie)?.id;
+            return r;
+          },
+          async save(recs) {
+            let n = 0;
+            for (const { _id, ...r } of recs) {
+              if (_id) await store.update("budgets", _id, { montant: r.montant });
+              else await store.insert("budgets", r);
+              n++;
+            }
+            return n;
+          }
+        },
+        encaissements: {
+          title: "Encaissements",
+          table: "payments",
+          perm: () => can("encaissements", "c"),
+          columns: [
+            { key: "date", label: "Date", required: true },
+            { key: "matricule", label: "Matricule" },
+            { key: "payeur", label: "Payeur", aliases: ["\xC9tudiant", "Nom"] },
+            { key: "type", label: "Type", required: true, aliases: ["Objet", "Type de recette"] },
+            { key: "mois", label: "Mois n\xB0" },
+            { key: "montant", label: "Montant", required: true },
+            { key: "mode", label: "Mode", aliases: ["Mode de paiement"] },
+            { key: "reference", label: "R\xE9f\xE9rence" },
+            { key: "site", label: "Site" }
+          ],
+          sample: [{ date: iso(), matricule: "CT-BZV-PTP-26-0001", type: "Mensualit\xE9", mois: 1, montant: 2e4, mode: "Esp\xE8ces" }],
+          context: async () => ({ ...await base(), students: await store.all("students") }),
+          build(o, c) {
+            const st = o.matricule ? need(c.students.find((s) => s.matricule === o.matricule.trim().toUpperCase()), "\xC9tudiant (matricule)", o.matricule) : null;
+            if (!st && !o.payeur) throw new Error("Matricule ou payeur requis");
+            const type = fromDict(TYPES_ENCAISSEMENT, o.type, "Type");
+            return {
+              date_paiement: toDate2(o.date),
+              student_id: st?.id || null,
+              payeur: st ? null : o.payeur,
+              libelle: st ? null : o.payeur || null,
+              type,
+              mois_index: type === "mensualite" ? toNum(o.mois, "Mois") : null,
+              montant: toNum(o.montant),
+              mode: o.mode ? fromDict(MODES_PAIEMENT, o.mode, "Mode", (x) => x.label) : "especes",
+              reference: o.reference || null,
+              site_id: st ? st.site_id : c.site(o.site).id,
+              encaisse_par: me().nom_complet
+            };
+          },
+          async save(recs) {
+            const all = [...await store.all("payments", { force: true })];
+            for (const r of recs) {
+              r.recu_no = nextNumber(all, "recu_no", "R");
+              all.push(r);
+            }
+            return oneByOne("payments", recs, (r) => `Re\xE7u ${r.recu_no} (import)`);
+          }
+        },
+        decaissements: {
+          title: "D\xE9caissements",
+          table: "expenses",
+          perm: () => can("decaissements", "c"),
+          columns: [
+            { key: "date", label: "Date", required: true },
+            { key: "libelle", label: "Libell\xE9", required: true },
+            { key: "categorie", label: "Cat\xE9gorie", required: true },
+            { key: "montant", label: "Montant", required: true },
+            { key: "mode", label: "Mode" },
+            { key: "beneficiaire", label: "B\xE9n\xE9ficiaire" },
+            { key: "justificatif", label: "Justificatif", aliases: ["R\xE9f\xE9rence"] },
+            { key: "site", label: "Site" }
+          ],
+          sample: [{ date: iso(), libelle: "Achat de rames de papier", categorie: "Fournitures & consommables", montant: 15e3, mode: "Esp\xE8ces", beneficiaire: "Librairie", site: "Site Poto-Poto" }],
+          context: base,
+          build(o, c) {
+            const cat = fromDict(CATEGORIES_DEPENSE, o.categorie, "Cat\xE9gorie", (x) => x.label);
+            if (cat === "remboursement") throw new Error("Les remboursements se font depuis les encaissements");
+            return {
+              date_depense: toDate2(o.date),
+              libelle: o.libelle,
+              categorie: cat,
+              montant: toNum(o.montant),
+              mode: o.mode ? fromDict(MODES_PAIEMENT, o.mode, "Mode", (x) => x.label) : "especes",
+              beneficiaire: o.beneficiaire || null,
+              justificatif: o.justificatif || null,
+              site_id: c.site(o.site).id,
+              saisi_par: me().nom_complet
+            };
+          },
+          async save(recs) {
+            const all = [...await store.all("expenses", { force: true })];
+            for (const r of recs) {
+              r.piece_no = nextNumber(all, "piece_no", "D");
+              all.push(r);
+            }
+            return oneByOne("expenses", recs, (r) => `D\xE9caissement ${r.piece_no} (import)`);
+          }
+        },
+        utilisateurs: {
+          title: "Utilisateurs",
+          table: "profiles",
+          perm: () => can("utilisateurs", "c"),
+          columns: [
+            { key: "nom_complet", label: "Nom complet", required: true, aliases: ["Nom"] },
+            { key: "email", label: "Email", required: true },
+            { key: "role", label: "R\xF4le" },
+            { key: "site", label: "Site" },
+            { key: "fonction", label: "Fonction" },
+            { key: "telephone", label: "T\xE9l\xE9phone" },
+            { key: "password", label: "Mot de passe" }
+          ],
+          sample: [{ nom_complet: "Perside MPANDOU", email: "perside@exemple.com", role: "Standard", site: "Site Poto-Poto", fonction: "Caissi\xE8re", telephone: "+242 06 000 00 00", password: "" }],
+          context: async () => ({ ...await base(), profiles: await store.all("profiles") }),
+          build(o, c) {
+            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email)) throw new Error(`Email invalide : ${o.email}`);
+            if (c.profiles.some((p) => N(p.email) === N(o.email))) throw new Error(`Compte d\xE9j\xE0 existant : ${o.email}`);
+            const role = o.role ? fromDict(ROLES, o.role, "R\xF4le", (x) => x.label) : "standard";
+            if (!isSuper() && role !== "standard") throw new Error("Seul le Super Administrateur peut cr\xE9er ce r\xF4le");
+            if (o.password && o.password.length < 8) throw new Error("Mot de passe trop court (8 caract\xE8res minimum)");
+            const [prenom, ...rest] = o.nom_complet.trim().split(/\s+/);
+            return {
+              nom_complet: o.nom_complet.trim(),
+              prenom,
+              nom: rest.join(" ") || null,
+              email: o.email.trim().toLowerCase(),
+              role,
+              site_id: role === "super_admin" ? null : c.site(o.site).id,
+              fonction: o.fonction || null,
+              telephone: o.telephone || null,
+              actif: true,
+              permissions: {},
+              password: o.password || `Ctech-${Math.random().toString(36).slice(2, 8)}${Math.floor(Math.random() * 90 + 10)}`
+            };
+          },
+          async save(recs) {
+            let n = 0;
+            const created = [], errs = [];
+            for (const r of recs) {
+              try {
+                await store.createUser(r);
+                n++;
+                created.push(r);
+              } catch (e) {
+                errs.push(`${r.email} : ${e.message}`);
+              }
+            }
+            if (errs.length) toast(`${errs.length} compte(s) refus\xE9(s) : ${errs.slice(0, 2).join(" \xB7 ")}`, "error", 9e3);
+            if (created.length) (await Promise.resolve().then(() => (init_exporter(), exporter_exports))).exportDialog(`utilisateurs-identifiants-${iso()}.pdf`, created, [{ label: "Nom complet", value: "nom_complet" }, { label: "Email (identifiant)", value: "email" }, { label: "Mot de passe provisoire", value: "password" }, { label: "R\xF4le", value: (r) => ROLES[r.role]?.label }], { title: "Identifiants des comptes import\xE9s \u2014 \xE0 remettre en main propre" });
+            return n;
+          },
+          exportData: async (app2) => {
+            const p = await store.all("profiles");
+            return { filename: `utilisateurs-${iso()}.xlsx`, rows: p, columns: [
+              { label: "Nom complet", value: "nom_complet" },
+              { label: "Nom d'utilisateur", value: "username" },
+              { label: "Email", value: "email" },
+              { label: "R\xF4le", value: (x) => ROLES[x.role]?.label },
+              { label: "Site", value: (x) => x.site_id ? app2.siteName(x.site_id) : "Tous les sites" },
+              { label: "Fonction", value: "fonction" },
+              { label: "T\xE9l\xE9phone", value: "telephone" },
+              { label: "Actif", value: (x) => x.actif === false ? "non" : "oui" },
+              { label: "Autorisations", value: (x) => Object.entries(x.permissions || {}).filter(([, a]) => a).map(([m, a]) => `${m}:${a}`).join(" ") },
+              { label: "Cr\xE9\xE9 le", value: (x) => fdate(x.created_at) }
+            ] };
+          }
+        },
+        emargement: {
+          exportData: async (app2) => {
+            const [e, fm, { filieres }] = await Promise.all([store.all("emargements"), store.all("formateurs"), base()]);
+            const F2 = byId(filieres), FM = byId(fm);
+            return { filename: `suivi-des-cours-${iso()}.xlsx`, rows: app2.bySite(e).sort((a, b) => (b.date + b.heure_debut).localeCompare(a.date + a.heure_debut)), columns: [
+              { label: "Date", value: "date" },
+              { label: "D\xE9but", value: "heure_debut" },
+              { label: "Fin", value: "heure_fin" },
+              { label: "Cours", value: "module" },
+              { label: "Fili\xE8res", value: (x) => (x.filiere_ids || []).map((id) => F2[id]?.sigle || F2[id]?.nom).join(", ") },
+              { label: "Formateur", value: (x) => FM[x.formateur_id] ? `${FM[x.formateur_id].civilite || ""} ${FM[x.formateur_id].nom}`.trim() : x.formateur },
+              { label: "Chapitre", value: "chapitre" },
+              { label: "Points abord\xE9s", value: "points_abordes" },
+              { label: "Pr\xE9sents", value: "nb_presents" },
+              { label: "Observation", value: "observation" },
+              { label: "Site", value: (x) => app2.siteName(x.site_id) }
+            ] };
+          }
+        },
+        rapports: {
+          exportData: async (app2) => {
+            const r = await store.all("rapports");
+            return { filename: `rapports-${iso()}.xlsx`, rows: app2.bySite(r).sort((a, b) => (b.date_debut || "").localeCompare(a.date_debut || "")), columns: [
+              { label: "Num\xE9ro", value: "numero" },
+              { label: "Titre", value: "titre" },
+              { label: "Du", value: "date_debut" },
+              { label: "Au", value: "date_fin" },
+              { label: "Site", value: (x) => x.site_id ? app2.siteName(x.site_id) : "Tous les sites" },
+              { label: "Encaissements", value: (x) => x.donnees?.encaissements ?? x.donnees?.total_encaissements ?? "" },
+              { label: "D\xE9caissements", value: (x) => x.donnees?.decaissements ?? x.donnees?.total_decaissements ?? "" },
+              { label: "Solde de cl\xF4ture", value: (x) => x.donnees?.solde_cloture ?? "" },
+              { label: "\xC9cart de caisse", value: "ecart" },
+              { label: "Statut", value: "statut" },
+              { label: "R\xE9dig\xE9 par", value: "redige_par" }
+            ] };
+          }
+        }
+      };
+    }
+  });
+
   // public/js/app.js
   function parseHash() {
     const raw = location.hash || "#/tableau-de-bord";
@@ -11604,12 +12599,6 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       location.replace(firstAllowed());
       return;
     }
-    if (key === "tv") {
-      const mod = await PAGES.tv();
-      app.cleanup = await mod.render({ el: root, app, params, query }) || null;
-      document.querySelector(".app")?.remove();
-      return;
-    }
     if (!allowed(key)) {
       toast("Acc\xE8s non autoris\xE9 \xE0 ce module", "error");
       location.replace(firstAllowed());
@@ -11626,6 +12615,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       const mod = await PAGES[key]();
       const ctx = { el: page, app, params, query };
       app.cleanup = await mod.render(ctx) || null;
+      Promise.resolve().then(() => (init_importspecs(), importspecs_exports)).then((m) => m.attachIO(key, page, app)).catch((e) => console.warn("IO", e));
       page.focus({ preventScroll: true });
       window.scrollTo({ top: 0 });
     } catch (e) {
@@ -11657,9 +12647,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     const siteSelector = isSuper() ? `<select class="select hide-sm" id="site-filter" aria-label="Filtrer par site" style="width:auto;border-radius:999px;min-height:2.5rem;padding-top:.45rem;padding-bottom:.45rem">
         <option value="">Tous les sites (${app.sites.length})</option>
         ${["Brazzaville", "Pointe-Noire", ...new Set(app.sites.map((s) => s.ville))].filter((v, i, a) => a.indexOf(v) === i).map((v) => {
-      const list = app.sites.filter((s) => s.ville === v);
-      if (!list.length) return "";
-      return `<optgroup label="${esc(v)}">${list.map((s) => `<option value="${s.id}" ${app.site === s.id ? "selected" : ""}>${esc(s.nom)}</option>`).join("")}</optgroup>`;
+      const list2 = app.sites.filter((s) => s.ville === v);
+      if (!list2.length) return "";
+      return `<optgroup label="${esc(v)}">${list2.map((s) => `<option value="${s.id}" ${app.site === s.id ? "selected" : ""}>${esc(s.nom)}</option>`).join("")}</optgroup>`;
     }).join("")}
       </select>` : `<span class="badge tone-primary hide-sm"><i class="fa-solid fa-location-dot"></i> ${esc(mySite?.nom || "")} \xB7 ${esc(mySite?.ville || "")}</span>`;
     root.innerHTML = `
@@ -11675,8 +12665,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         <a href="#" data-action="logout" title="D\xE9connexion"><i class="fa-solid fa-right-from-bracket"></i><span>D\xE9connexion</span></a>
       </nav>
       <div class="sidebar-foot">
-        <div class="sidebar-card"><b><i class="fa-solid fa-tv"></i> Mode affichage</b><p>Diffusez les chiffres cl\xE9s et les photos sur la Smart TV de l'accueil.</p>
-          <a class="btn btn-sm" style="background:#fff;color:var(--primary)" href="#/tv">Lancer</a></div>
+        <div class="sidebar-card welcome-card" id="welcome-card">${welcomeCard(u)}</div>
         ${store.mode === "dev" ? '<span class="badge tone-warning">D\xE9veloppement local</span>' : ""}
       </div>
     </aside>
@@ -11690,7 +12679,6 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         </div>
         <div class="topbar-actions">
           ${siteSelector}
-          <button class="icon-btn hide-sm" data-action="tv" title="Mode Smart TV" aria-label="Mode Smart TV"><i class="fa-solid fa-tv"></i></button>
           <button class="icon-btn" data-action="theme" title="Th\xE8me clair / sombre" aria-label="Changer de th\xE8me"><i class="fa-solid fa-circle-half-stroke"></i></button>
           <span class="sync-pill hidden" id="sync-pill" role="status"></span>
           <button class="icon-btn" data-action="activity" title="Activit\xE9 r\xE9cente" aria-label="Activit\xE9 r\xE9cente"><i class="fa-solid fa-clock-rotate-left"></i><span class="dot hidden" id="notif-dot"></span></button>
@@ -11729,7 +12717,6 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       }
       if (act === "close-drawer") appEl.classList.remove("drawer-open");
       if (act === "theme") toggleTheme();
-      if (act === "tv") location.hash = "#/tv";
       if (act === "logout") logout();
       if (act === "user") userMenu(a);
       if (act === "notifs") bellPanel(a);
@@ -11765,12 +12752,12 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         syncNow();
         return;
       }
-      const list = store.failed();
+      const list2 = store.failed();
       modal({
         title: '<i class="fa-solid fa-triangle-exclamation c-danger"></i> Saisies hors-ligne refus\xE9es',
         size: "lg",
         body: `<p class="small muted mb-2">Ces saisies faites sans connexion ont \xE9t\xE9 refus\xE9es par le serveur (doublon, verrou, droit\u2026). Ressaisissez-les si n\xE9cessaire.</p>
-        <div class="table-wrap"><table class="table"><thead><tr><th>Module</th><th>D\xE9tail</th><th>Motif du refus</th></tr></thead><tbody>${list.map((x) => `<tr><td>${esc(x.table)}</td><td class="small">${esc(x.row.recu_no || x.row.piece_no || x.row.matricule || x.row.libelle || x.row.module || x.row.id)}${x.row.montant ? " \xB7 " + x.row.montant + " FCFA" : ""}</td><td class="small c-danger">${esc(x.error)}</td></tr>`).join("")}</tbody></table></div>`,
+        <div class="table-wrap"><table class="table"><thead><tr><th>Module</th><th>D\xE9tail</th><th>Motif du refus</th></tr></thead><tbody>${list2.map((x) => `<tr><td>${esc(x.table)}</td><td class="small">${esc(x.row.recu_no || x.row.piece_no || x.row.matricule || x.row.libelle || x.row.module || x.row.id)}${x.row.montant ? " \xB7 " + x.row.montant + " FCFA" : ""}</td><td class="small c-danger">${esc(x.error)}</td></tr>`).join("")}</tbody></table></div>`,
         footer: '<button class="btn btn-ghost" data-close>Fermer</button><button class="btn btn-danger" data-clear data-close>Effacer la liste</button>'
       }).el.querySelector("[data-clear]").onclick = () => {
         store.clearFailed();
@@ -11828,7 +12815,6 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     <a href="#/profil?tab=apparence"><i class="fa-solid fa-image"></i> Photo & avatar</a>
     <a href="#/profil?tab=securite"><i class="fa-solid fa-key"></i> Email & mot de passe</a>
     <a href="#/parametres"><i class="fa-solid fa-gear"></i> Param\xE8tres</a>
-    <a href="#/tv"><i class="fa-solid fa-tv"></i> Mode Smart TV</a>
     <button data-m="install" class="${window.__deferredInstall ? "" : "hidden"}"><i class="fa-solid fa-download"></i> Installer l'application</button>
     <hr><button data-m="logout" style="color:var(--danger)"><i class="fa-solid fa-right-from-bracket"></i> D\xE9connexion</button>`).addEventListener("click", (e) => {
       const m = e.target.closest("[data-m]")?.dataset.m;
@@ -11836,9 +12822,19 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       if (m === "install") promptInstall();
     });
   }
+  function welcomeCard(u) {
+    const h = (/* @__PURE__ */ new Date()).getHours();
+    const salut = h < 12 ? "Bonjour" : h < 18 ? "Bon apr\xE8s-midi" : "Bonsoir";
+    const day = Math.floor((Date.now() - new Date((/* @__PURE__ */ new Date()).getFullYear(), 0, 0)) / 864e5);
+    const msg = ENCOURAGEMENTS[(day + (u.nom_complet || "").length) % ENCOURAGEMENTS.length];
+    return `<a href="#/profil" class="wc-id" title="Mon profil">${avatar(displayName(u), userPic(u))}<span><b>${esc(u.nom_complet || displayName(u))}</b>${u.username ? `<small>@${esc(u.username)}</small>` : `<small>${esc(u.email || "")}</small>`}</span></a>
+    <p class="wc-msg"><i class="fa-solid fa-quote-left"></i> <b>${salut} ${esc(u.prenom || displayName(u).split(" ")[0])} !</b> ${esc(msg)}</p>`;
+  }
   function refreshUserChip() {
     const u = store.user;
     if (!u) return;
+    const w = document.getElementById("welcome-card");
+    if (w) w.innerHTML = welcomeCard(u);
     const a = document.getElementById("chip-avatar");
     if (a) a.innerHTML = avatar(displayName(u), userPic(u));
     const n = document.getElementById("chip-name");
@@ -11877,23 +12873,23 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   }
   function setupGlobalSearch(input) {
     if (!input) return;
-    let box;
+    let box2;
     const run = debounce(async () => {
       const q = normalize(input.value);
-      box?.remove();
+      box2?.remove();
       if (q.length < 2 || !can("inscriptions", "r")) return;
       const students = app.bySite(await store.all("students"));
       const hits = students.filter((s) => normalize(`${s.nom} ${s.prenom} ${s.matricule} ${s.telephone}`).includes(q)).slice(0, 8);
-      box = dropdown(input, hits.length ? hits.map((s) => `<a href="#/inscription/${s.id}">${avatar(s.nom + " " + s.prenom, s.photo)}<span><b class="small">${esc(s.nom)} ${esc(s.prenom)}</b><small class="muted" style="display:block">${esc(s.matricule)} \xB7 ${esc(app.siteName(s.site_id))}</small></span></a>`).join("") : '<div class="small muted" style="padding:.75rem">Aucun r\xE9sultat</div>', { align: "left", width: input.offsetWidth + "px" });
+      box2 = dropdown(input, hits.length ? hits.map((s) => `<a href="#/inscription/${s.id}">${avatar(s.nom + " " + s.prenom, s.photo)}<span><b class="small">${esc(s.nom)} ${esc(s.prenom)}</b><small class="muted" style="display:block">${esc(s.matricule)} \xB7 ${esc(app.siteName(s.site_id))}</small></span></a>`).join("") : '<div class="small muted" style="padding:.75rem">Aucun r\xE9sultat</div>', { align: "left", width: input.offsetWidth + "px" });
     }, 200);
     input.addEventListener("input", run);
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
-        const first = box?.querySelector("a");
+        const first = box2?.querySelector("a");
         if (first) {
           location.hash = first.getAttribute("href");
           input.value = "";
-          box.remove();
+          box2.remove();
         }
       }
     });
@@ -11923,7 +12919,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     document.querySelector(".app")?.remove();
     route();
   }
-  var PAGES, PUBLIC, ALWAYS, NAV, ROUTES, app, PERM_OF, allowed;
+  var PAGES, PUBLIC, ALWAYS, NAV, ROUTES, app, PERM_OF, allowed, ENCOURAGEMENTS;
   var init_app = __esm({
     "public/js/app.js"() {
       init_store();
@@ -11951,7 +12947,6 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         utilisateurs: () => Promise.resolve().then(() => (init_utilisateurs(), utilisateurs_exports)),
         diplomes: () => Promise.resolve().then(() => (init_diplomes(), diplomes_exports)),
         parametres: () => Promise.resolve().then(() => (init_parametres(), parametres_exports)),
-        tv: () => Promise.resolve().then(() => (init_tv(), tv_exports)),
         profil: () => Promise.resolve().then(() => (init_profil(), profil_exports)),
         login: () => Promise.resolve().then(() => (init_login(), login_exports)),
         notifications: () => Promise.resolve().then(() => (init_notifications(), notifications_exports)),
@@ -12027,7 +13022,6 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         ["#/utilisateurs", "utilisateurs"],
         ["#/diplomes", "diplomes"],
         ["#/parametres", "parametres"],
-        ["#/tv", "tv"],
         ["#/profil", "profil"],
         ["#/connexion", "login"]
       ];
@@ -12053,6 +13047,18 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       window.ctechApp = app;
       PERM_OF = { relances: "encaissements", rapprochement: "encaissements" };
       allowed = (key) => ALWAYS.has(key) || can(PERM_OF[key] || key, "r");
+      ENCOURAGEMENTS = [
+        "Chaque inscription est une vie qui change. Merci pour votre engagement !",
+        "La rigueur d'aujourd'hui fait la r\xE9putation de C-Tech demain.",
+        "Un accueil chaleureux vaut la meilleure des publicit\xE9s. Bonne journ\xE9e !",
+        "Former les professionnels de demain commence par votre travail d'aujourd'hui.",
+        "Une caisse juste, des dossiers complets : la qualit\xE9 se voit dans les d\xE9tails.",
+        "Ensemble, faisons de C-Tech la r\xE9f\xE9rence de la formation au Congo.",
+        "Votre s\xE9rieux inspire nos \xE9tudiants. Continuez ainsi !",
+        "Petits progr\xE8s chaque jour = grands r\xE9sultats en fin de session.",
+        "Le succ\xE8s de nos \xE9tudiants est aussi le v\xF4tre. Bravo pour vos efforts !",
+        "Organisation, ponctualit\xE9, bienveillance : la recette C-Tech."
+      ];
       window.addEventListener("beforeinstallprompt", (e) => {
         e.preventDefault();
         window.__deferredInstall = e;

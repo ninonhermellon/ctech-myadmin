@@ -258,7 +258,7 @@ export async function render({ el, app }) {
     el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow"><i class="fa-solid fa-lock"></i> Réservé au Super Administrateur · journal infalsifiable</p><h1>Audit</h1></div>
         <div class="page-actions"><span id="drp"></span>
-          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
           <button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Imprimer</button></div></div>
       <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
         ${kpi('Actions enregistrées', num(logs.length), 'fa-list-check', 'primary', 'sur la période')}

@@ -48,7 +48,7 @@ export async function render({ el, app, query }) {
           <select class="select" id="f-type" aria-label="Type"><option value="">Tous les types</option>${Object.entries(TYPES_ENCAISSEMENT).map(([k, v]) => `<option value="${k}" ${state.type === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
           <select class="select" id="f-mode" aria-label="Mode"><option value="">Tous les modes</option>${Object.entries(MODES_PAIEMENT).map(([k, v]) => `<option value="${k}" ${state.mode === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
           <span id="drp"></span>
-          <button class="btn btn-ghost btn-sm" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-ghost btn-sm" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
         </div>
         ${byMode.length ? `<div class="flex flex-wrap mb-2" style="gap:.4rem">${byMode.map(([k, v]) => `<span class="tag"><i class="fa-solid ${MODES_PAIEMENT[k].icon}"></i>&nbsp;${MODES_PAIEMENT[k].label} : <b>&nbsp;${num(v)}</b></span>`).join('')}</div>` : ''}
         ${rows.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Reçu</th><th>Date</th><th>Payeur</th><th>Objet</th>${!app.site && isSuper() ? '<th>Site</th>' : ''}<th>Mode</th><th class="text-right">Montant</th><th></th></tr></thead><tbody>

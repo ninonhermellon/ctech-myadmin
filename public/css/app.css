@@ -952,3 +952,43 @@ p { margin: 0; }
 .dropdown .notif-panel .notif-head button { width: auto; padding: .3rem .6rem; font-size: .75rem; }
 .dropdown .notif-panel .notif-row { border-radius: 0; }
 .dropdown .notif-panel .notif-foot { justify-content: center; }
+
+/* ---------- Carte de bienvenue (remplace le mode Smart TV) ---------- */
+.welcome-card { display: flex; flex-direction: column; gap: .6rem; }
+.welcome-card .wc-id { display: flex; align-items: center; gap: .6rem; color: #fff; text-decoration: none; }
+.welcome-card .wc-id .avatar { width: 2.6rem; height: 2.6rem; flex: none; border: 2px solid rgba(255,255,255,.7); }
+.welcome-card .wc-id span { display: flex; flex-direction: column; min-width: 0; }
+.welcome-card .wc-id b { font-size: .85rem; line-height: 1.2; overflow-wrap: anywhere; }
+.welcome-card .wc-id small { font-size: .72rem; opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.welcome-card .wc-msg { margin: 0; font-size: .75rem; line-height: 1.45; opacity: .95; }
+.welcome-card .wc-msg i { opacity: .6; margin-right: .2rem; }
+
+/* ---------- Formulaire officiel d'inscription ---------- */
+.of-page { font-family: "Times New Roman", Times, serif; font-size: 10.5pt; line-height: 1.5; position: relative; }
+.of-page::before { content: ""; position: absolute; inset: 55mm 25mm 40mm; background: url(../assets/img/logo.png) center / contain no-repeat; opacity: .06; pointer-events: none; }
+.of-title { background: #d9d9d9; color: #000 !important; border: 1px solid #555; font-family: "Times New Roman", serif; letter-spacing: .05em; }
+.of-top { display: grid; grid-template-columns: 1fr 34mm; gap: 3mm; }
+.of-card { border: 1.5px solid #222; border-radius: 4mm; padding: 2mm 4mm; margin-bottom: 2.5mm; position: relative; }
+.of-card h5 { margin: 0 0 1.5mm; font-size: 10.5pt; font-weight: 400; text-decoration: underline; color: #444; }
+.of-card h5 span { font-size: 9.5pt; }
+.of-card p { margin: 0 0 1.2mm; }
+.of-line { display: inline-block; min-width: 25mm; border-bottom: 1px dashed #333; padding: 0 1.5mm; font-weight: 700; font-family: Arial, sans-serif; font-size: 9.5pt; }
+.of-card p > .of-line:last-child { min-width: 45mm; }
+.of-box { display: inline-grid; place-items: center; width: 4mm; height: 4mm; border: 1.2px solid #000; vertical-align: middle; font-size: 8pt; line-height: 1; font-family: Arial, sans-serif; }
+.of-photo { border: 1.5px solid #222; border-radius: 4mm; display: grid; place-items: center; min-height: 38mm; color: #777; font-weight: 700; overflow: hidden; }
+.of-photo img { width: 100%; height: 100%; object-fit: cover; }
+.of-pieces { display: grid; grid-template-columns: 1.1fr 1fr; gap: 4mm; }
+.of-pieces table { border-collapse: collapse; width: 100%; font-weight: 700; font-size: 9.5pt; }
+.of-pieces td { padding: .8mm 0; }
+.of-yn { white-space: nowrap; width: 15mm; text-align: right; }
+.of-rule { font-weight: 700; }
+.of-signs { display: flex; justify-content: space-between; min-height: 22mm; font-weight: 700; }
+
+/* ---------- Import / export ---------- */
+.export-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+@media (max-width: 480px) { .export-grid { grid-template-columns: 1fr; } }
+.export-opt { display: grid; grid-template-columns: 2.4rem 1fr; grid-template-rows: auto auto; column-gap: .6rem; align-items: center; text-align: left; padding: .8rem .9rem; border: 1px solid var(--border-strong); border-radius: 1rem; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; transition: .15s; }
+.export-opt:hover { border-color: var(--primary); transform: translateY(-1px); box-shadow: var(--shadow, 0 4px 14px rgba(0,0,0,.08)); }
+.export-opt i { grid-row: span 2; font-size: 1.9rem; }
+.export-opt b { font-size: .95rem; }
+.export-opt span { font-size: .75rem; color: var(--muted); }

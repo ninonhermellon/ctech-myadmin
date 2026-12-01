@@ -71,14 +71,9 @@ export function normalize(s) {
   return String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 }
 
-export function downloadCSV(filename, rows, columns) {
-  const head = columns.map(c => c.label);
-  const lines = [head, ...rows.map(r => columns.map(c => (typeof c.value === 'function' ? c.value(r) : r[c.value])))]
-    .map(line => line.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';'));
-  const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = filename; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+/** Export d'un tableau : ouvre le choix du format (PDF, Word, Excel, CSV) */
+export function downloadCSV(filename, rows, columns, opts = {}) {
+  import('./exporter.js').then(m => m.exportDialog(filename, rows, columns, opts));
 }
 
 export function readFileAsDataURL(file, maxSize = 360) {

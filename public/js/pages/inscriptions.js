@@ -28,6 +28,7 @@ async function renderList({ el, app, query }) {
       <div class="page-actions">
         <button class="btn btn-ghost" id="export"><i class="fa-solid fa-file-export"></i> Exporter</button>
         <button class="btn btn-ghost" id="liste"><i class="fa-solid fa-print"></i> Listes</button>
+        <button class="btn btn-ghost" id="blank-form"><i class="fa-regular fa-file-lines"></i> Formulaire vierge</button>
         ${can('inscriptions', 'c') ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-user-plus"></i> Nouvelle inscription</button>' : ''}
       </div>
     </div>
@@ -180,17 +181,20 @@ async function renderList({ el, app, query }) {
     if (e.target.dataset.sel) { e.target.checked ? state.selected.add(e.target.dataset.sel) : state.selected.delete(e.target.dataset.sel); e.target.closest('tr').classList.toggle('selected', e.target.checked); drawBulk(); }
   });
 
+  el.querySelector('#blank-form').onclick = async () => (await import('../docs.js')).printBlankForm();
   if (query.nouveau && can('inscriptions', 'c')) { history.replaceState(null, '', '#/inscription'); el.querySelector('#add').click(); }
 }
 
 function exportCSV(rows, data) {
   downloadCSV(`etudiants-ctech-${iso()}.csv`, rows, [
     { label: 'Matricule', value: 'matricule' }, { label: 'Nom', value: 'nom' }, { label: 'Prénom', value: 'prenom' }, { label: 'Sexe', value: 'sexe' },
-    { label: 'Date de naissance', value: 'date_naissance' }, { label: 'Téléphone', value: 'telephone' }, { label: 'Email', value: 'email' }, { label: 'Adresse', value: 'adresse' },
+    { label: 'Date de naissance', value: 'date_naissance' }, { label: 'Lieu de naissance', value: 'lieu_naissance' }, { label: 'Nationalité', value: 'nationalite' },
+    { label: 'Téléphone', value: 'telephone' }, { label: 'Téléphone 2', value: 'telephone2' }, { label: 'Téléphone 3', value: 'telephone3' }, { label: 'Email', value: 'email' }, { label: 'Adresse', value: 'adresse' },
+    { label: 'Quartier', value: 'quartier' }, { label: 'Arrondissement', value: 'arrondissement' }, { label: 'Niveau d\'étude', value: 'niveau_etude' }, { label: 'Dernier diplôme obtenu', value: 'dernier_diplome' },
     { label: 'Site', value: s => data.dctx.sites[s.site_id]?.nom }, { label: 'Filière', value: s => data.dctx.filieres[s.filiere_id]?.nom },
     { label: 'Session', value: s => data.dctx.sessions[s.session_id]?.nom }, { label: 'Durée (mois)', value: 'duree_mois' }, { label: 'Date inscription', value: 'date_inscription' },
     { label: 'Statut', value: s => STATUTS_ETUDIANT[s.statut]?.label }, { label: 'Payé', value: s => studentBalance(s, data.payments, data.dctx).paid },
-    { label: 'Reste à payer', value: s => studentBalance(s, data.payments, data.dctx).remaining }, { label: 'Tuteur', value: 'tuteur_nom' }, { label: 'Tél. tuteur', value: 'tuteur_telephone' },
+    { label: 'Reste à payer', value: s => studentBalance(s, data.payments, data.dctx).remaining }, { label: 'Tuteur', value: 'tuteur_nom' }, { label: 'Profession du tuteur', value: 'tuteur_profession' }, { label: 'Tél. tuteur', value: 'tuteur_telephone' },
   ]);
   toast(`${rows.length} étudiant(s) exporté(s)`);
 }
@@ -236,16 +240,23 @@ export function openStudentForm(student, data, app, onDone) {
           <div class="field"><label>Nom *</label><input class="input" name="nom" required value="${esc(s.nom || '')}" style="text-transform:uppercase"></div>
           <div class="field"><label>Prénom(s) *</label><input class="input" name="prenom" required value="${esc(s.prenom || '')}"></div>
           <div class="field"><label>Sexe *</label><select class="select" name="sexe" required><option value="F" ${s.sexe === 'F' ? 'selected' : ''}>Féminin</option><option value="M" ${s.sexe === 'M' ? 'selected' : ''}>Masculin</option></select></div>
-          <div class="field"><label>Niveau d'études</label><select class="select" name="niveau_etude">${['', 'CEPE', 'BEPC', 'BAC', 'BAC+2', 'Licence', 'Master', 'Autre'].map(n => `<option ${s.niveau_etude === n ? 'selected' : ''} value="${n}">${n || '—'}</option>`).join('')}</select></div>
-          <div class="field"><label>Date de naissance</label><input class="input" type="date" name="date_naissance" value="${esc(s.date_naissance || '')}" max="${iso()}"></div>
+          <div class="field"><label>Nationalité</label><input class="input" name="nationalite" value="${esc(s.nationalite ?? 'Congolaise')}" list="nat-list"><datalist id="nat-list">${['Congolaise', 'Congolaise (RDC)', 'Gabonaise', 'Camerounaise', 'Centrafricaine', 'Angolaise', 'Tchadienne', 'Ivoirienne', 'Sénégalaise', 'Malienne'].map(n => `<option value="${n}">`).join('')}</datalist></div>
+          <div class="field"><label>Date de naissance</label><input class="input" type="date" name="date_naissance" id="dn" value="${esc(s.date_naissance || '')}" max="${iso()}"><span class="hint" id="age"></span></div>
           <div class="field"><label>Lieu de naissance</label><input class="input" name="lieu_naissance" value="${esc(s.lieu_naissance || '')}"></div>
+          <div class="field"><label>Niveau d'étude</label><select class="select" name="niveau_etude">${['', 'CEPE', 'BEPC', 'BAC', 'BAC+2', 'Licence', 'Master', 'Autre'].map(n => `<option ${s.niveau_etude === n ? 'selected' : ''} value="${n}">${n || '—'}</option>`).join('')}</select></div>
+          <div class="field"><label>Dernier diplôme obtenu</label><input class="input" name="dernier_diplome" value="${esc(s.dernier_diplome || '')}" placeholder="Ex. BAC série G2" list="dip-list"><datalist id="dip-list">${['CEPE', 'BEPC', 'BAC série A', 'BAC série C', 'BAC série D', 'BAC série G1', 'BAC série G2', 'BAC série G3', 'BET', 'BTS', 'Licence', 'Master'].map(n => `<option value="${n}">`).join('')}</datalist></div>
         </div></div>
       <div class="form-section"><h4>Coordonnées</h4><div class="form-grid">
           <div class="field"><label>Téléphone *</label><input class="input" type="tel" name="telephone" required value="${esc(s.telephone || '+242 ')}"></div>
+          <div class="field"><label>Téléphone 2</label><input class="input" type="tel" name="telephone2" value="${esc(s.telephone2 || '')}" placeholder="+242 …"></div>
+          <div class="field"><label>Téléphone 3</label><input class="input" type="tel" name="telephone3" value="${esc(s.telephone3 || '')}" placeholder="+242 …"></div>
           <div class="field"><label>Email</label><input class="input" type="email" name="email" value="${esc(s.email || '')}"></div>
-          <div class="field full"><label>Adresse (quartier, ville)</label><input class="input" name="adresse" value="${esc(s.adresse || '')}"></div>
-          <div class="field"><label>Parent / tuteur</label><input class="input" name="tuteur_nom" value="${esc(s.tuteur_nom || '')}"></div>
-          <div class="field"><label>Téléphone du tuteur</label><input class="input" type="tel" name="tuteur_telephone" value="${esc(s.tuteur_telephone || '')}"></div>
+          <div class="field full"><label>Adresse (n°, rue)</label><input class="input" name="adresse" value="${esc(s.adresse || '')}"></div>
+          <div class="field"><label>Quartier</label><input class="input" name="quartier" value="${esc(s.quartier || '')}"></div>
+          <div class="field"><label>Arrondissement N°</label><input class="input" name="arrondissement" value="${esc(s.arrondissement || '')}" placeholder="Ex. 3 (Poto-Poto)"></div>
+          <div class="field"><label>Nom du tuteur</label><input class="input" name="tuteur_nom" value="${esc(s.tuteur_nom || '')}"></div>
+          <div class="field"><label>Profession du tuteur</label><input class="input" name="tuteur_profession" value="${esc(s.tuteur_profession || '')}"></div>
+          <div class="field"><label>Téléphone du tuteur</label><input class="input" type="tel" name="tuteur_telephone" value="${esc(s.tuteur_telephone || '')}" placeholder="+242 …"></div>
       </div></div>
       <div class="form-section"><h4>Formation</h4><div class="form-grid">
           <div class="field"><label>Site *</label><select class="select" name="site_id" required ${sites.length === 1 ? 'disabled' : ''}>${options(sites, s.site_id, { label: x => `${x.nom} — ${x.ville}` })}</select></div>
@@ -260,13 +271,13 @@ export function openStudentForm(student, data, app, onDone) {
       </div></div>
       <div class="form-section"><h4><i class="fa-solid fa-folder-open c-primary"></i> Composition du dossier d'inscription <span class="tag" id="dossier-count"></span></h4>
         <div class="dossier-grid">${PIECES_DOSSIER.filter(x => !x.frais).map(x => `<label class="dossier-item"><input type="checkbox" data-piece="${x.key}" ${s.dossier?.[x.key] ? 'checked' : ''}><i class="fa-solid ${x.icon}"></i><span>${esc(x.label)}</span></label>`).join('')}
-          <div class="dossier-item ${poloPaid(s, data) ? 'ok' : ''}" id="polo-state"><i class="fa-solid fa-shirt"></i><span>Frais de polo (<b class="polo-amt">5 000</b> FCFA) — ${poloPaid(s, data) ? '<b class="c-success">payés</b>' : isNew && can('encaissements', 'c') ? 'à encaisser ci-dessous' : '<b class="c-danger">non payés</b> (Encaissements → type « Frais de polo »)'}</span></div></div>
+          <div class="dossier-item ${poloPaid(s, data) ? 'ok' : ''}" id="polo-state"><i class="fa-solid fa-shirt"></i><span>Polo C-Tech (<b class="polo-amt">5 000</b> FCFA) — ${poloPaid(s, data) ? '<b class="c-success">payés</b>' : isNew && can('encaissements', 'c') ? 'à encaisser ci-dessous' : '<b class="c-danger">non payés</b> (Encaissements → type « Frais de polo »)'}</span></div></div>
         <div class="flex mt-1" style="gap:.5rem"><button type="button" class="btn btn-sm btn-ghost" id="all-pieces"><i class="fa-solid fa-check-double"></i> Tout est fourni</button></div></div>
       ${isNew && can('encaissements', 'c') ? `<div class="form-section"><h4>Encaissement des frais</h4>
         <div class="flex flex-wrap"><label class="switch"><input type="checkbox" id="pay-now" checked><span></span></label><label for="pay-now" class="small bold">Encaisser maintenant</label>
         <select class="select" id="pay-mode" style="width:auto">${Object.entries(MODES_PAIEMENT).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select>
         <label class="flex small"><input type="checkbox" id="pay-month1"> + 1ʳᵉ mensualité</label>
-        <label class="flex small"><input type="checkbox" id="pay-polo" checked> + Frais de polo (<span class="polo-amt">5 000</span> FCFA)</label></div></div>` : ''}
+        <label class="flex small"><input type="checkbox" id="pay-polo" checked> + Polo C-Tech (<span class="polo-amt">5 000</span> FCFA)</label></div></div>` : ''}
     </div>`,
     onMount(form) {
       const secSel = form.querySelector('#secteur'), filSel = form.querySelector('#filiere'), dur = form.querySelector('#duree');
@@ -296,6 +307,8 @@ export function openStudentForm(student, data, app, onDone) {
       form.querySelectorAll('[data-piece], #pay-polo').forEach(c => c.addEventListener('change', count));
       form.querySelector('#all-pieces').onclick = () => { form.querySelectorAll('[data-piece]').forEach(c => { c.checked = true; }); count(); };
       count();
+      const ageF = () => { const d = form.querySelector('#dn').value; form.querySelector('#age').textContent = d ? `Âge : ${ageOf(d)} ans` : ''; };
+      form.querySelector('#dn').addEventListener('change', ageF); ageF();
       store.settings().then(st => form.querySelectorAll('.polo-amt').forEach(x => { x.textContent = num(st.frais_polo || 5000); }));
     },
     async onSubmit(form) {
@@ -344,6 +357,12 @@ export function openStudentForm(student, data, app, onDone) {
 async function printPrompt(st, payments, data, sites) {
   const ok = await confirmDialog({ title: 'Imprimer les reçus ?', message: `Matricule attribué : <b>${esc(st.matricule)}</b><br>Code d'accès à l'espace étudiant : <b>${esc(st.code_acces || '—')}</b>`, confirmLabel: 'Imprimer', cancelLabel: 'Plus tard', tone: 'success', icon: 'fa-print' });
   if (ok) printHTML((await Promise.all(payments.map(p => receiptHTML(p, st, data.dctx, payments)))).join('<div style="page-break-after:always"></div>'));
+  if (await confirmDialog({ title: 'Imprimer le formulaire d\'inscription ?', message: 'Formulaire officiel pré-rempli, à faire signer par l\'apprenant(e).', confirmLabel: 'Imprimer', cancelLabel: 'Plus tard', tone: 'primary', icon: 'fa-file-lines' })) studentDocument('fiche', st);
+}
+
+export function ageOf(d, ref = new Date()) {
+  const b = parseDate(d); if (!b) return null;
+  let a = ref.getFullYear() - b.getFullYear(); if (ref.getMonth() < b.getMonth() || (ref.getMonth() === b.getMonth() && ref.getDate() < b.getDate())) a--; return a;
 }
 
 /** Frais de polo réglés ? (encaissement de type « polo ») */

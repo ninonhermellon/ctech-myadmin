@@ -36,7 +36,7 @@ export async function render({ el, app, query }) {
     el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Scolarité · Finances — 1 séance de ${Math.round((settings.duree_seance_min || 120) / 60)} h = ${fcfa(settings.taux_seance || DEFAULT_TAUX)}</p><h1>Pointage des formateurs</h1></div>
         <div class="page-actions">
-          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
           ${can('pointage', 'c') ? '<button class="btn btn-ghost" id="from-tt"><i class="fa-solid fa-calendar-check"></i> Pointer depuis l\'emploi du temps</button><button class="btn btn-primary" id="add"><i class="fa-solid fa-plus"></i> Nouveau pointage</button>' : ''}
         </div></div>
       <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">

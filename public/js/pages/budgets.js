@@ -27,7 +27,7 @@ export async function render({ el, app }) {
     el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Prévisions de dépenses et suivi du réalisé · alerte à 80 % et en cas de dépassement</p><h1>Budgets</h1></div>
         <div class="page-actions">
-          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
           ${edit ? '<button class="btn btn-ghost" id="copy"><i class="fa-regular fa-copy"></i> Reprendre le mois précédent</button>' : ''}</div></div>
       <div class="filters mb-2">
         ${sites.length > 1 ? `<select class="select" id="f-site" aria-label="Site">${options(sites, state.site)}</select>` : ''}

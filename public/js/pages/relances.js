@@ -36,7 +36,7 @@ export async function render({ el, app }) {
     const today = R.filter(r => r.created_at.slice(0, 10) === iso()).length;
     el.innerHTML = `
       <div class="page-head"><div><p class="eyebrow">Liste mise à jour automatiquement · ${base.length} étudiant(s) en retard</p><h1>Relances des impayés</h1></div>
-        <div class="page-actions"><button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+        <div class="page-actions"><button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
           <button class="btn btn-primary" id="serie" ${state.sel.size ? '' : 'disabled'}><i class="fa-brands fa-whatsapp"></i> Relancer la sélection (${state.sel.size})</button></div></div>
       <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
         ${kpi('Montant à recouvrer', fcfa(base.reduce((t, x) => t + x.b.arrears, 0)), 'fa-sack-xmark', 'danger', `${base.length} étudiant(s)`)}

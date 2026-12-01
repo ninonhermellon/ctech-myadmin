@@ -72,7 +72,7 @@ export async function render({ el, app, query }) {
         <div class="filters mb-2">
           <div class="search"><i class="fa-solid fa-magnifying-glass"></i><input class="input" id="q" type="search" placeholder="N° pièce, libellé, bénéficiaire…" value="${esc(state.q)}" aria-label="Rechercher"></div>
           <select class="select" id="f-cat" aria-label="Catégorie"><option value="">Toutes catégories</option>${Object.entries(CATEGORIES_DEPENSE).map(([k, c]) => `<option value="${k}" ${state.cat === k ? 'selected' : ''}>${c.label}</option>`).join('')}</select>
-          <button class="btn btn-ghost btn-sm" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-ghost btn-sm" id="csv"><i class="fa-solid fa-file-export"></i> Exporter</button>
         </div>
         ${rows.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Pièce</th><th>Date</th><th>Libellé</th><th>Catégorie</th>${!app.site && isSuper() ? '<th>Site</th>' : ''}<th>Mode</th><th class="text-right">Montant</th><th></th></tr></thead><tbody>
         ${p.rows.map(x => { const c = CATEGORIES_DEPENSE[x.categorie] || CATEGORIES_DEPENSE.autre; return `<tr>

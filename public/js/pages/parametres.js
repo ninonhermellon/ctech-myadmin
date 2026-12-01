@@ -36,7 +36,8 @@ export async function render({ el, app, query }) {
       <div class="form-grid">
         <div class="field"><label>Nom court</label><input class="input" name="nom" value="${esc(s.nom || '')}"></div>
         <div class="field"><label>Raison sociale</label><input class="input" name="nom_long" value="${esc(s.nom_long || '')}"></div>
-        <div class="field"><label>N° d'agrément</label><input class="input" name="agrement" value="${esc(s.agrement || '')}"></div>
+        <div class="field"><label>Agrément de création</label><input class="input" name="agrement" value="${esc(s.agrement || '')}"></div>
+        <div class="field"><label>Agrément d'ouverture</label><input class="input" name="agrement_ouverture" value="${esc(s.agrement_ouverture || '')}"></div>
         <div class="field"><label>Email de contact</label><input class="input" type="email" name="email" value="${esc(s.email || '')}"></div>
         <div class="field full"><label>Téléphones</label><input class="input" name="telephones" value="${esc(s.telephones || '')}"></div>
         <div class="field full"><label>Slogan</label><input class="input" name="slogan" value="${esc(s.slogan || '')}"></div>
@@ -54,7 +55,6 @@ export async function render({ el, app, query }) {
         <div class="field full"><label>Ministère de tutelle (en-tête des documents)</label><input class="input" name="ministere" value="${esc(s.ministere || '')}"></div>
         <div class="field"><label>Page Facebook</label><input class="input" name="facebook" value="${esc(s.facebook || '')}"></div>
         <div class="field full"><label>Notes « N.B » des emplois du temps (une par ligne)</label><textarea class="textarea" name="note_emploi_temps">${esc(s.note_emploi_temps || '')}</textarea></div>
-        <div class="field full"><label>Message défilant (mode Smart TV)</label><textarea class="textarea" name="annonce_tv">${esc(s.annonce_tv || '')}</textarea></div>
       </div></fieldset>
       ${editable ? '<div><button class="btn btn-primary"><i class="fa-solid fa-check"></i> Enregistrer</button></div>' : '<p class="small muted"><i class="fa-solid fa-lock"></i> Seul le Super Administrateur peut modifier ces informations.</p>'}</form>`;
     box.querySelector('#f').onsubmit = async e => { e.preventDefault(); await store.saveSettings(formData(e.target)); toast('Paramètres enregistrés'); };
@@ -173,7 +173,6 @@ export async function render({ el, app, query }) {
     box.innerHTML = `<div class="stack" style="max-width:44rem">
       <div><h4 class="mb-1">Thème</h4><div class="grid grid-3">${opts.map(([k, i, l]) => `<label class="list-item" style="cursor:pointer"><input type="radio" name="theme" value="${k}" ${cur === k ? 'checked' : ''} style="accent-color:var(--primary)"><i class="fa-solid ${i}"></i><b class="small">${l}</b></label>`).join('')}</div></div>
       <div><h4 class="mb-1">Navigation</h4><label class="list-item"><label class="switch"><input type="checkbox" id="collapse" ${sidebarCollapsed() ? 'checked' : ''}><span></span></label><span class="grow"><b>Menu latéral réduit</b><span>N'affiche que les icônes (le bouton ☰ bascule à tout moment)</span></span></label></div>
-      <div><h4 class="mb-1">Smart TV & affichage public</h4><a class="list-item" href="#/tv"><span class="kpi-icon tone-accent"><i class="fa-solid fa-tv"></i></span><span class="grow"><b>Lancer le mode affichage</b><span>Plein écran : chiffres clés, photos de cérémonie, annonces. Navigable à la télécommande.</span></span><i class="fa-solid fa-chevron-right muted"></i></a></div>
       <div><h4 class="mb-1">Mon compte</h4><a class="list-item" href="#/profil">${avatar(displayName(me()), userPic(me()))}<span class="grow"><b>${esc(displayName(me()))}</b><span>${esc(me().email)}</span></span>${badge(ROLES[me().role].label, ROLES[me().role].tone)}<span class="btn btn-sm btn-ghost"><i class="fa-solid fa-circle-user"></i> Modifier mon profil</span></a></div></div>`;
     box.querySelectorAll('[name=theme]').forEach(r => r.onchange = () => {
       localStorage.setItem('ctech.theme', r.value);
