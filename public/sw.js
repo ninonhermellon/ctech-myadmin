@@ -1,7 +1,7 @@
 // Service worker — C-Tech MyAdmin
 // Stratégie : coquille de l'application en cache (stale-while-revalidate),
 // API Supabase toujours en réseau.
-const VERSION = 'ctech-myadmin-v1.7.0';
+const VERSION = 'ctech-myadmin-v1.8.0';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/env.js', 'js/app.bundle.js',
   'assets/img/logo.png', 'assets/icons/icon-192.png', 'assets/icons/icon-512.png',
@@ -20,7 +20,10 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.hostname.endsWith('supabase.co') || url.hostname.endsWith('supabase.in')) return;
-  if (url.pathname.endsWith('/js/env.js')) return; // configuration toujours fraîche
+  if (url.pathname.endsWith('/js/env.js')) { // configuration : réseau d'abord, copie locale hors-ligne
+    e.respondWith(fetch(req).then(r => { caches.open(VERSION).then(c => c.put(req, r.clone())); return r; }).catch(() => caches.match(req)));
+    return;
+  }
   const sameOrigin = url.origin === location.origin;
   if (!sameOrigin && !CDN.includes(url.hostname)) return;
   if (req.mode === 'navigate') {

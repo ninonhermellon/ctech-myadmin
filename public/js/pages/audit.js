@@ -10,9 +10,10 @@ import { ROLES } from '../auth.js';
 import { TYPES_ENCAISSEMENT, MODES_PAIEMENT, CATEGORIES_DEPENSE, STATUTS_ETUDIANT, TYPES_EVALUATION } from '../data/catalog.js';
 
 const CATS = {
-  finances: { label: 'Finances', icon: 'fa-sack-dollar', tone: 'success', tables: ['payments', 'expenses', 'fonds_dg_transferts', 'pointages', 'rapports'] },
+  finances: { label: 'Finances', icon: 'fa-sack-dollar', tone: 'success', tables: ['payments', 'expenses', 'fonds_dg_transferts', 'pointages', 'rapports', 'clotures', 'demandes_decaissement', 'budgets', 'relances', 'rapprochements'] },
   inscriptions: { label: 'Inscriptions', icon: 'fa-user-graduate', tone: 'primary', tables: ['students', 'diplomas'] },
-  scolarite: { label: 'Scolarité', icon: 'fa-book-open', tone: 'info', tables: ['schedules', 'emargements', 'evaluations', 'grades', 'cours', 'formateurs', 'filieres', 'secteurs', 'sessions', 'jours_feries'] },
+  scolarite: { label: 'Scolarité', icon: 'fa-book-open', tone: 'info', tables: ['schedules', 'emargements', 'evaluations', 'grades', 'cours', 'formateurs', 'filieres', 'secteurs', 'sessions', 'jours_feries', 'presence_sessions'] },
+  communication: { label: 'Alertes & réunions', icon: 'fa-bullhorn', tone: 'accent', tables: ['alertes'] },
   securite: { label: 'Comptes & sécurité', icon: 'fa-user-shield', tone: 'danger', tables: ['profiles', 'auth'] },
   parametres: { label: 'Paramètres', icon: 'fa-gear', tone: 'violet', tables: ['settings', 'sites'] },
 };
@@ -183,6 +184,29 @@ export async function render({ el, app }) {
       case 'sites': q = `${ins ? 'a ouvert le site' : del ? 'a supprimé le site' : 'a modifié le site'} « ${d.nom} » (${d.ville})${ins || del ? '' : changeText(a)}`; break;
       case 'settings': q = `a modifié les paramètres de l'institut${changeText(a)}`; break;
       case 'jours_feries': q = `${ins ? 'a ajouté' : del ? 'a supprimé' : 'a modifié'} la journée « ${d.libelle} » du ${fdate(d.date)} (${d.type === 'ferie' ? 'jour férié' : d.type})`; break;
+      case 'clotures':
+        if (ins) { q = `a clôturé la caisse du ${fdate(d.date)} : ${money(d.especes_comptees)} comptés pour ${money(d.especes_attendues)} attendus${d.ecart ? `, écart de ${money(d.ecart)}` : ', sans écart'}`; why = d.observation ? `Observation : ${d.observation}` : ''; }
+        else if (a.old_data?.statut !== a.new_data?.statut && d.statut === 'validee') q = `a validé la clôture de caisse du ${fdate(d.date)}${d.ecart ? ` (écart de ${money(d.ecart)})` : ''}`;
+        else if (a.old_data?.statut !== a.new_data?.statut && d.statut === 'rejetee') { q = `a rejeté la clôture de caisse du ${fdate(d.date)}`; why = d.motif_rejet ? `Motif : ${d.motif_rejet}` : ''; }
+        else if (del) q = `a supprimé la clôture de caisse du ${fdate(d.date)}`;
+        else q = `a corrigé la clôture de caisse du ${fdate(d.date)}${changeText(a)}`;
+        break;
+      case 'demandes_decaissement':
+        if (ins) { q = `a demandé la validation d'un décaissement de ${money(d.montant)} pour « ${d.libelle} »`; why = [d.beneficiaire && `Bénéficiaire : ${d.beneficiaire}`, d.motif && `Motif : ${d.motif}`].filter(Boolean).join(' · '); }
+        else if (d.statut === 'approuvee' && a.old_data?.statut !== 'approuvee') q = `a approuvé le décaissement ${d.numero || ''} de ${money(d.montant)} (« ${d.libelle} »)`;
+        else if (d.statut === 'rejetee' && a.old_data?.statut !== 'rejetee') { q = `a rejeté la demande de décaissement ${d.numero || ''} de ${money(d.montant)} (« ${d.libelle} »)`; why = d.decision_motif ? `Motif : ${d.decision_motif}` : ''; }
+        else if (d.statut === 'annulee') q = `a annulé sa demande de décaissement ${d.numero || ''}`;
+        else q = `a modifié la demande de décaissement ${d.numero || ''}${changeText(a)}`;
+        break;
+      case 'budgets': q = `${ins ? 'a fixé' : del ? 'a supprimé' : 'a modifié'} le budget « ${CATEGORIES_DEPENSE[d.categorie]?.label || d.categorie} » de ${d.mois} à ${money(d.montant)}${!ins && !del ? ` (au lieu de ${money(a.old_data?.montant)})` : ''}`; break;
+      case 'relances': q = `a relancé ${stName(d.student_id)} par ${d.canal} pour un impayé de ${money(d.montant_du)}`; break;
+      case 'rapprochements': q = ins ? `a importé la transaction ${d.operateur === 'airtel_money' ? 'Airtel Money' : 'MTN MoMo'} ${d.transaction_id} de ${money(d.montant)} (${d.statut === 'rapproche' ? 'rapprochée' : 'à traiter'})` : `a mis à jour le rapprochement de la transaction ${d.transaction_id}${changeText(a)}`; break;
+      case 'presence_sessions': q = ins ? `a ouvert la prise de présence par QR code pour « ${d.module || 'séance'} » (${fils(d.filiere_ids)})` : `a fermé ou modifié la prise de présence « ${d.module || ''} »`; break;
+      case 'alertes':
+        if (ins) { q = `a diffusé ${d.type === 'reunion' ? 'une convocation de réunion' : 'une alerte'} « ${d.titre} » pour le ${new Date(d.date_reunion).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' })}${d.lieu ? ' (' + d.lieu + ')' : ''} à ${d.site_ids ? d.site_ids.map(siteName).join(', ') : 'tout le personnel'}`; why = d.message || ''; }
+        else if (d.annulee && !a.old_data?.annulee) q = `a annulé la réunion « ${d.titre} »`;
+        else q = `a modifié l'alerte « ${d.titre} »${changeText(a)}`;
+        break;
       default: q = `${OPS[op][0].toLowerCase()} dans ${t}`;
     }
     return { q: q + many, why };

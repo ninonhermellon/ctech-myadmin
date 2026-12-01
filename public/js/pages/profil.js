@@ -97,6 +97,9 @@ export async function render({ el, app, query }) {
         <div class="field"><label for="pw2">Confirmer *</label><input class="input" id="pw2" name="p2" type="password" required minlength="8" autocomplete="new-password"></div>
         <div class="full"><div class="progress"><span id="pw-meter" style="width:0"></span></div><span class="hint small muted" id="pw-hint">8 caractères minimum. Mélangez majuscules, chiffres et symboles.</span></div>
         </div><div class="flex mt-2" style="justify-content:flex-end"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-key"></i> Mettre à jour</button></div></form>
+      <div class="form-section" id="mfa-box"><h4><i class="fa-solid fa-shield-halved c-primary"></i> Double authentification (2FA)</h4>
+        <p class="small muted">Protégez votre compte : à chaque connexion, en plus du mot de passe, un code à 6 chiffres généré par une application (Google Authenticator, Microsoft Authenticator, Authy…) vous sera demandé.</p>
+        <div id="mfa-state" class="mt-1"><div class="spinner"></div></div></div>
       <div class="form-section"><h4>Mes accès</h4>
         <p class="small">${esc(ROLES[p.role].label)} — ${esc(ROLES[p.role].desc)}.</p>
         ${p.role === 'standard' ? (perms.length ? `<div class="flex flex-wrap mt-1" style="gap:.35rem">${perms.map(m => `<span class="tag" title="${[...p.permissions[m.key]].map(a => ACTIONS[a]).join(', ')}">${esc(m.label)} · ${esc(p.permissions[m.key].toUpperCase())}</span>`).join('')}</div>` : '<p class="small muted">Aucun module autorisé.</p>') : ''}
@@ -193,6 +196,7 @@ export async function render({ el, app, query }) {
         f.reset(); if (!r.pending) draw();
       } catch (err) { toast(friendly(err), 'error', 6000); }
     });
+    if (el.querySelector('#mfa-state')) mfaSection(el.querySelector('#mfa-state'));
     const pw = el.querySelector('#f-pw');
     if (pw) {
       pw.p1.addEventListener('input', () => {
@@ -212,6 +216,43 @@ export async function render({ el, app, query }) {
   }
 
   draw();
+}
+
+/** Activation / désactivation de la double authentification (TOTP) */
+async function mfaSection(box) {
+  const mfa = store.mfa;
+  if (!mfa) { box.innerHTML = '<p class="small muted">Disponible avec la base Supabase (non disponible en mode développement local).</p>'; return; }
+  const { data, error } = await mfa.listFactors();
+  if (error) { box.innerHTML = `<p class="small c-danger">${esc(error.message)}</p>`; return; }
+  const active = (data?.totp || []).find(f => f.status === 'verified');
+  if (active) {
+    box.innerHTML = `<div class="list-item" style="background:var(--success-100)"><i class="fa-solid fa-circle-check c-success"></i><span class="grow"><b>Activée</b><span>Application : ${esc(active.friendly_name || 'Authentificateur')} · depuis le ${new Date(active.created_at).toLocaleDateString('fr-FR')}</span></span>
+      <button class="btn btn-sm btn-ghost" id="mfa-off"><i class="fa-solid fa-power-off"></i> Désactiver</button></div>`;
+    box.querySelector('#mfa-off').onclick = async () => {
+      if (!(await confirmDialog({ title: 'Désactiver la double authentification ?', message: 'Votre compte ne sera plus protégé que par le mot de passe.', confirmLabel: 'Désactiver' }))) return;
+      const { error: e } = await mfa.unenroll({ factorId: active.id });
+      if (e) return toast(e.message, 'error'); toast('Double authentification désactivée'); mfaSection(box);
+    };
+    return;
+  }
+  box.innerHTML = `<div class="list-item"><i class="fa-solid fa-circle-exclamation c-warning"></i><span class="grow"><b>Non activée</b><span>Recommandé pour les comptes Direction, chefs de centre et caisse.</span></span><button class="btn btn-sm btn-primary" id="mfa-on"><i class="fa-solid fa-shield-halved"></i> Activer</button></div>`;
+  box.querySelector('#mfa-on').onclick = async () => {
+    for (const f of (data?.totp || []).filter(x => x.status !== 'verified')) await mfa.unenroll({ factorId: f.id }).catch(() => {});
+    const { data: en, error: e } = await mfa.enroll({ factorType: 'totp', friendlyName: `C-Tech MyAdmin ${new Date().toLocaleDateString('fr-FR')}` });
+    if (e) return toast(e.message, 'error', 6000);
+    box.innerHTML = `<div class="mfa-setup"><div class="mfa-qr"><img src="${esc(en.totp.qr_code)}" alt="QR code à scanner"></div>
+      <div class="stack"><p class="small"><b>1.</b> Ouvrez votre application d'authentification et scannez ce QR code.<br><span class="muted">Ou saisissez la clé : <code style="word-break:break-all">${esc(en.totp.secret)}</code></span></p>
+      <p class="small"><b>2.</b> Saisissez le code à 6 chiffres affiché :</p>
+      <form id="mfa-v" class="flex" style="gap:.5rem"><input class="input otp-input" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required style="max-width:12rem;font-size:1.3rem" autocomplete="one-time-code">
+      <button class="btn btn-primary">Vérifier et activer</button></form><button class="btn btn-ghost btn-sm" id="mfa-x" type="button">Annuler</button></div></div>`;
+    box.querySelector('#mfa-x').onclick = async () => { await mfa.unenroll({ factorId: en.id }).catch(() => {}); mfaSection(box); };
+    box.querySelector('#mfa-v').onsubmit = async ev => {
+      ev.preventDefault(); if (!ev.target.reportValidity()) return;
+      const { error: ve } = await mfa.challengeAndVerify({ factorId: en.id, code: ev.target.code.value.trim() });
+      if (ve) return toast('Code incorrect, réessayez', 'error');
+      toast('Double authentification activée ✔'); mfaSection(box);
+    };
+  };
 }
 
 function friendly(err) {

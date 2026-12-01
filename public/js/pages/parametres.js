@@ -1,6 +1,6 @@
 import { store } from '../data/store.js';
 import { can, me, isSuper, isAdmin, ROLES } from '../auth.js';
-import { esc, formData, fdate, iso, addMonths } from '../utils.js';
+import { esc, formData, fdate, iso, addMonths, num } from '../utils.js';
 import { toast, formModal, confirmDialog, badge, empty, avatar, printHTML } from '../ui.js';
 import { CAL_FIELDS, calendarHTML } from '../calendar.js';
 import { userPic, displayName } from '../avatars.js';
@@ -44,6 +44,12 @@ export async function render({ el, app, query }) {
         <div class="field"><label>Durée d'une séance (minutes)</label><input class="input" type="number" min="15" step="15" name="duree_seance_min" value="${s.duree_seance_min ?? 120}"><span class="hint">120 min = 2 h = 1 séance</span></div>
         <div class="field"><label>Fonds spécial DG — part des encaissements (%)</label><input class="input" type="number" min="0" max="100" step="0.5" name="taux_fonds_dg" value="${s.taux_fonds_dg ?? 10}"><span class="hint">Appliqué aux nouveaux encaissements (les anciens gardent leur taux)</span></div>
         <div class="field"><label>Délai maximal de remboursement (heures)</label><input class="input" type="number" min="1" max="720" name="delai_remboursement_h" value="${s.delai_remboursement_h ?? 72}"></div>
+        <div class="field"><label>Frais de polo (FCFA)</label><input class="input" type="number" min="0" step="500" name="frais_polo" value="${s.frais_polo ?? 5000}"><span class="hint">Composition du dossier d'inscription</span></div>
+        <div class="field"><label>Heure de clôture de caisse</label><input class="input" type="time" name="heure_cloture" value="${esc(s.heure_cloture || '18:00')}"></div>
+        <div class="field"><label>Seuil de validation des décaissements (FCFA)</label><input class="input" type="number" min="0" step="5000" name="seuil_validation" value="${s.seuil_validation ?? 100000}"><span class="hint">Au-delà, la Direction Générale doit approuver (0 = désactivé)</span></div>
+        <div class="field"><label>Seuil d'alerte au DG (FCFA)</label><input class="input" type="number" min="0" step="5000" name="seuil_alerte" value="${s.seuil_alerte ?? 50000}"><span class="hint">Notification immédiate à partir de ce montant</span></div>
+        <div class="field"><label>Téléphone WhatsApp du DG</label><input class="input" type="tel" name="telephone_dg" value="${esc(s.telephone_dg || '')}" placeholder="+242 06 …"><span class="hint">Résumé du jour, alertes</span></div>
+        <div class="field"><label>E-mail du DG</label><input class="input" type="email" name="email_dg" value="${esc(s.email_dg || '')}"></div>
         <div class="field full"><label>Compte personnel du DG (transferts du Fonds spécial)</label><input class="input" name="compte_dg" value="${esc(s.compte_dg || '')}" placeholder="Banque et n° de compte, ou n° Mobile Money"></div>
         <div class="field full"><label>Ministère de tutelle (en-tête des documents)</label><input class="input" name="ministere" value="${esc(s.ministere || '')}"></div>
         <div class="field"><label>Page Facebook</label><input class="input" name="facebook" value="${esc(s.facebook || '')}"></div>
@@ -178,13 +184,32 @@ export async function render({ el, app, query }) {
   }
 
   async function donnees() {
-    box.innerHTML = `<div class="stack" style="max-width:48rem">
+    let list = []; try { list = await store.rpc('liste_sauvegardes'); } catch { }
+    box.innerHTML = `<div class="stack" style="max-width:52rem">
       <div class="list-item"><span class="kpi-icon tone-success"><i class="fa-solid fa-database"></i></span><span class="grow"><b>Base Supabase connectée</b><span>${esc(ENV.SUPABASE_URL || '')}</span></span></div>
-      <div class="list-item"><span class="kpi-icon tone-primary"><i class="fa-solid fa-download"></i></span><span class="grow"><b>Sauvegarde complète (JSON)</b><span>Exporte toutes les tables visibles</span></span><button class="btn btn-sm btn-primary" id="backup">Télécharger</button></div>
+      <div class="list-item"><span class="kpi-icon tone-violet"><i class="fa-solid fa-clock-rotate-left"></i></span><span class="grow"><b>Sauvegarde automatique quotidienne</b><span>Chaque matin à 05h47 (heure de Brazzaville), une copie complète de la base est conservée sur le serveur — les 30 dernières sont gardées.</span></span>
+        <button class="btn btn-sm btn-primary" id="snap"><i class="fa-solid fa-camera"></i> Sauvegarder maintenant</button></div>
+      <div class="list-item"><span class="kpi-icon tone-primary"><i class="fa-solid fa-download"></i></span><span class="grow"><b>Export complet sur cet appareil (JSON)</b><span>Exporte toutes les tables visibles</span></span><button class="btn btn-sm btn-ghost" id="backup">Télécharger</button></div>
+      <h4 class="mt-2">Sauvegardes du serveur</h4>
+      ${list.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Date</th><th>Type</th><th class="text-right">Lignes</th><th class="text-right">Taille</th><th></th></tr></thead><tbody>
+        ${list.map(b => `<tr><td class="cell-main"><b>${new Date(b.created_at).toLocaleString('fr-FR')}</b></td><td data-label="Type">${b.auto ? '<span class="badge tone-primary">Automatique</span>' : `<span class="badge tone-success">Manuelle</span> <span class="tiny muted">${esc(b.par || '')}</span>`}</td>
+          <td data-label="Lignes" class="text-right">${num(b.lignes)}</td><td data-label="Taille" class="text-right">${(b.taille / 1048576).toFixed(2)} Mo</td>
+          <td><button class="icon-btn sm" data-dl="${b.id}" title="Télécharger" aria-label="Télécharger"><i class="fa-solid fa-download"></i></button></td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">Aucune sauvegarde pour le moment.</p>'}
     </div>`;
+    box.querySelector('#snap').onclick = async e => {
+      e.currentTarget.disabled = true;
+      try { await store.rpc('faire_sauvegarde', { p_auto: false }); toast('Sauvegarde effectuée'); donnees(); } catch (err) { toast(err.message, 'error'); e.currentTarget.disabled = false; }
+    };
+    box.querySelectorAll('[data-dl]').forEach(b => b.onclick = async () => {
+      try {
+        const row = store.mode === 'dev' ? null : await store.downloadBackup(b.dataset.dl);
+        const data = row || (await store.all('sauvegardes').catch(() => [])).find(x => x.id === b.dataset.dl)?.contenu;
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' })); a.download = `ctech-sauvegarde-serveur-${b.dataset.dl.slice(0, 8)}.json`; a.click();
+      } catch (err) { toast(err.message, 'error'); }
+    });
     box.querySelector('#backup').onclick = async () => {
       const out = {};
-      for (const t of ['settings', 'sites', 'secteurs', 'filieres', 'sessions', 'students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'jours_feries', 'formateurs', 'cours', 'emargements', 'pointages']) out[t] = await store.all(t, { force: true });
+      for (const t of ['settings', 'sites', 'secteurs', 'filieres', 'sessions', 'students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'jours_feries', 'formateurs', 'cours', 'emargements', 'pointages', 'rapports', 'fonds_dg_transferts', 'clotures', 'demandes_decaissement', 'budgets', 'relances', 'alertes', 'presence_sessions', 'presences', 'rapprochements']) out[t] = await store.all(t, { force: true });
       out.profiles = (await store.all('profiles')).map(({ password, ...p }) => p);
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' })); a.download = `ctech-sauvegarde-${iso()}.json`; a.click();
       toast('Sauvegarde téléchargée');

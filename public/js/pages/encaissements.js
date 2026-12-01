@@ -4,6 +4,7 @@ import { esc, fcfa, num, iso, fdate, normalize, downloadCSV, formData, options, 
 import { toast, formModal, confirmDialog, avatar, badge, empty, paginate, pager, printHTML } from '../ui.js';
 import { makeCtx, studentBalance, BALANCE_STATES, fullName, studentFees, nextNumber, lockInfo, lockBadge, refundInfo, netMontant } from '../domain.js';
 import { MODES_PAIEMENT, TYPES_ENCAISSEMENT } from '../data/catalog.js';
+import { qrSVG, recuURL, recuCode } from '../qr.js';
 import { dateRangePicker } from '../daterange.js';
 
 export async function render({ el, app, query }) {
@@ -143,11 +144,11 @@ function kpi(label, value, icon, tone, foot) {
 }
 
 /* ============ Formulaire d'encaissement (réutilisable) ============ */
-export async function openPaymentForm({ student = null, payment = null, onDone } = {}) {
+export async function openPaymentForm({ student = null, payment = null, preset = null, onDone } = {}) {
   const app = window.ctechApp;
   const D = await load(app);
   const isNew = !payment;
-  const p = payment || { type: student ? 'mensualite' : 'mensualite', mode: 'especes', date_paiement: iso(), student_id: student?.id || '' };
+  const p = payment || { type: preset || 'mensualite', mode: 'especes', date_paiement: iso(), student_id: student?.id || '' };
   const u = me();
   const studs = D.students.filter(s => s.statut !== 'abandon' || s.id === p.student_id).sort((a, b) => fullName(a).localeCompare(fullName(b)));
   const sites = isSuper() ? D.sites : D.sites.filter(s => s.id === u.site_id);
@@ -180,7 +181,7 @@ export async function openPaymentForm({ student = null, payment = null, onDone }
         sel.innerHTML = options(studs.filter(s => normalize(fullName(s) + ' ' + s.matricule).includes(q)), sel.value, { label: s => `${fullName(s)} — ${s.matricule}`, empty: '— Sélectionner —' });
       });
       const sync = () => {
-        const withStudent = ['inscription', 'mensualite', 'examen', 'diplome', 'tenue'].includes(type.value);
+        const withStudent = ['inscription', 'mensualite', 'examen', 'diplome', 'tenue', 'polo'].includes(type.value);
         form.querySelector('#stud-field').classList.toggle('hidden', !withStudent);
         sel.required = withStudent;
         ['#libelle-field', '#payeur-field', '#site-field'].forEach(f => form.querySelector(f).classList.toggle('hidden', withStudent));
@@ -197,6 +198,7 @@ export async function openPaymentForm({ student = null, payment = null, onDone }
           if (isNew) {
             if (type.value === 'inscription') mt.value = f.ins;
             if (type.value === 'mensualite') { mt.value = f.men; mois.value = b.nextMonth; }
+            if (type.value === 'polo') mt.value = D.settings?.frais_polo || 5000;
           }
         } else box.innerHTML = '';
       };
@@ -252,7 +254,8 @@ export async function receiptHTML(p, s, ctx, allPayments = []) {
     </table>
     <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:1rem">
       <div><div style="font-size:.75rem;color:#555">MONTANT</div><div class="amount">${num(p.montant)} FCFA</div></div>
-      <div style="text-align:center;font-size:.8rem">Le caissier<br><br><b>${esc(p.encaisse_par || '')}</b></div></div>
+      <div style="text-align:center;font-size:.8rem">Le caissier<br><br><b>${esc(p.encaisse_par || '')}</b></div>
+      ${p.id && p.recu_no ? `<div style="text-align:center;width:24mm"><div style="width:22mm;height:22mm;margin:0 auto">${qrSVG(recuURL(p), { margin: 0 })}</div><div style="font-size:.55rem;color:#777;line-height:1.2;margin-top:1mm">Authenticité : scannez<br>code ${recuCode(p)}</div></div>` : ''}</div>
     <p style="font-size:.65rem;color:#888;margin-top:.75rem;text-align:center">Les frais versés ne sont ni remboursables ni transférables. Merci de votre confiance.</p></div>`;
   return `<div style="display:flex;flex-direction:column;gap:6mm">${copy('Exemplaire étudiant')}<div style="border-top:1px dashed #999"></div>${copy('Souche administration')}</div>`;
 }

@@ -6,21 +6,41 @@ import { nextNumber, lockInfo, lockBadge } from '../domain.js';
 import { MODES_PAIEMENT, CATEGORIES_DEPENSE } from '../data/catalog.js';
 import { donut, legend, bindTips } from '../charts.js';
 import { dateRangePicker } from '../daterange.js';
+import { budgetWarning } from './budgets.js';
 
 export async function render({ el, app, query }) {
   const d = new Date();
   const state = { q: '', cat: '', page: 1, range: [iso(new Date(d.getFullYear(), d.getMonth(), 1)), iso(d)] };
   let sites = await store.all('sites');
-  let all = [], rowsAll = [];
-  const load = async () => { all = await store.all('expenses'); rowsAll = app.bySite(all); };
+  let all = [], rowsAll = [], demandes = [], settings = {};
+  const load = async () => {
+    [all, demandes, settings] = await Promise.all([store.all('expenses'), store.all('demandes_decaissement', { force: true }).catch(() => []), store.settings()]);
+    rowsAll = app.bySite(all); demandes = app.bySite(demandes);
+  };
   await load();
 
   el.innerHTML = `
     <div class="page-head">
       <div><p class="eyebrow">Finances · dépenses et sorties de caisse</p><h1>Décaissements</h1></div>
       <div class="page-actions">${can('decaissements', 'c') ? '<button class="btn btn-accent" id="add"><i class="fa-solid fa-plus"></i> Nouveau décaissement</button>' : ''}</div>
-    </div><div id="body"></div>`;
+    </div><div id="valid"></div><div id="body"></div>`;
   const body = el.querySelector('#body');
+  const ST = { en_attente: ['En attente de la DG', 'warning'], approuvee: ['Approuvée', 'success'], rejetee: ['Rejetée', 'danger'], annulee: ['Annulée', 'primary'] };
+
+  function drawValid() {
+    const box = el.querySelector('#valid');
+    const pend = demandes.filter(d => d.statut === 'en_attente').sort((a, b) => a.created_at.localeCompare(b.created_at));
+    const recent = demandes.filter(d => d.statut !== 'en_attente' && (isSuper() || d.demande_par === me().id)).sort((a, b) => (b.decide_at || b.created_at).localeCompare(a.decide_at || a.created_at)).slice(0, 5);
+    if (!pend.length && !recent.length) { box.innerHTML = ''; return; }
+    box.innerHTML = `<div class="card solid mb-2" id="validation" style="${pend.length ? 'border-color:var(--warning)' : ''}">
+      <div class="card-head"><div><h3><i class="fa-solid fa-stamp c-warning"></i> Validation des décaissements</h3><p class="sub">Au-delà de ${fcfa(settings.seuil_validation || 0)}, un décaissement doit être approuvé par la Direction Générale</p></div>${pend.length ? `<span class="badge tone-warning">${pend.length} en attente</span>` : ''}</div>
+      <div class="list">${[...pend, ...recent].map(d => `<div class="list-item"><span class="kpi-icon tone-${ST[d.statut][1]}"><i class="fa-solid ${d.statut === 'en_attente' ? 'fa-hourglass-half' : d.statut === 'approuvee' ? 'fa-check' : 'fa-xmark'}"></i></span>
+        <span class="grow"><b>${esc(d.numero || '')} · ${esc(d.libelle)} — ${fcfa(d.montant)}</b><span>${esc(app.siteName(d.site_id))} · ${esc(CATEGORIES_DEPENSE[d.categorie]?.label || d.categorie)} · demandé par ${esc(d.demande_par_nom || '')} le ${new Date(d.created_at).toLocaleString('fr-FR')}${d.beneficiaire ? ' · bénéficiaire : ' + esc(d.beneficiaire) : ''}</span>
+          ${d.motif ? `<span class="small"><i class="fa-regular fa-comment"></i> ${esc(d.motif)}</span>` : ''}${d.decision_motif ? `<span class="small c-${ST[d.statut][1]}">Décision : ${esc(d.decision_motif)} (${esc(d.decide_par_nom || '')})</span>` : ''}</span>
+        ${badge(ST[d.statut][0], ST[d.statut][1])}
+        ${d.statut === 'en_attente' && isSuper() ? `<button class="btn btn-sm btn-primary" data-approve="${d.id}"><i class="fa-solid fa-check"></i> Approuver</button><button class="btn btn-sm btn-ghost" data-reject="${d.id}"><i class="fa-solid fa-xmark"></i> Rejeter</button>` : ''}
+        ${d.statut === 'en_attente' && !isSuper() && d.demande_par === me().id ? `<button class="btn btn-sm btn-ghost" data-annul="${d.id}">Annuler</button>` : ''}</div>`).join('')}</div></div>`;
+  }
 
   function draw() {
     const [from, to] = state.range; const q = normalize(state.q);
@@ -77,14 +97,35 @@ export async function render({ el, app, query }) {
       { label: 'Bénéficiaire', value: 'beneficiaire' }, { label: 'Site', value: x => app.siteName(x.site_id) }, { label: 'Mode', value: x => MODES_PAIEMENT[x.mode]?.label }, { label: 'Montant', value: 'montant' },
     ]);
   }
-  draw();
-  const reload = async () => { await load(); draw(); };
+  draw(); drawValid();
+  const reload = async () => { await load(); draw(); drawValid(); };
+  if (query.onglet === 'validation') setTimeout(() => el.querySelector('#validation')?.scrollIntoView({ behavior: 'smooth' }), 200);
+  const unsub = store.on(t => { if (t === 'demandes_decaissement') reload(); });
 
   el.addEventListener('click', async e => {
     const c = e.target.closest('[data-cat]'); if (c) { state.cat = state.cat === c.dataset.cat ? '' : c.dataset.cat; state.page = 1; draw(); }
     if (e.target.closest('[data-page]')) { state.page = Number(e.target.closest('[data-page]').dataset.page); draw(); }
     const ed = e.target.closest('[data-edit]'); if (ed) openForm(all.find(x => x.id === ed.dataset.edit));
     const pr = e.target.closest('[data-print]'); if (pr) printVoucher(all.find(x => x.id === pr.dataset.print));
+    const ap = e.target.closest('[data-approve]');
+    if (ap) {
+      const d = demandes.find(x => x.id === ap.dataset.approve);
+      if (!(await confirmDialog({ title: `Approuver ${fcfa(d.montant)} ?`, message: `« ${esc(d.libelle)} » — ${esc(app.siteName(d.site_id))}<br>Le décaissement sera enregistré immédiatement dans la caisse du site.`, confirmLabel: 'Approuver', tone: 'success', icon: 'fa-check' }))) return;
+      try {
+        const x = await store.insert('expenses', { piece_no: nextNumber(all, 'piece_no', 'D'), site_id: d.site_id, categorie: d.categorie, libelle: d.libelle, montant: d.montant, beneficiaire: d.beneficiaire, mode: d.mode, justificatif: d.justificatif, date_depense: iso(), saisi_par: `${d.demande_par_nom || ''} · approuvé par ${me().nom_complet}` }, `Décaissement approuvé ${d.numero}`);
+        await store.update('demandes_decaissement', d.id, { statut: 'approuvee', expense_id: x.id, decision_motif: 'Approuvé' });
+        toast('Demande approuvée — décaissement enregistré'); reload();
+        if (await confirmDialog({ title: 'Imprimer le bon de décaissement ?', confirmLabel: 'Imprimer', cancelLabel: 'Plus tard', tone: 'primary', icon: 'fa-print' })) printVoucher(x);
+      } catch (err) { toast(err.message, 'error', 6000); }
+    }
+    const rj = e.target.closest('[data-reject]');
+    if (rj) {
+      const d = demandes.find(x => x.id === rj.dataset.reject);
+      formModal({ title: `Rejeter la demande ${esc(d.numero || '')}`, submitLabel: 'Rejeter', body: '<div class="field"><label for="rjm">Motif *</label><textarea class="input" id="rjm" name="m" rows="3" required></textarea></div>',
+        async onSubmit(f) { await store.update('demandes_decaissement', d.id, { statut: 'rejetee', decision_motif: f.m.value.trim() }); toast('Demande rejetée — le demandeur est notifié'); reload(); } });
+    }
+    const an = e.target.closest('[data-annul]');
+    if (an && await confirmDialog({ title: 'Annuler cette demande ?', confirmLabel: 'Annuler la demande' })) { await store.update('demandes_decaissement', an.dataset.annul, { statut: 'annulee' }); reload(); }
     const del = e.target.closest('[data-del]');
     if (del) {
       const x = all.find(y => y.id === del.dataset.del);
@@ -95,6 +136,8 @@ export async function render({ el, app, query }) {
   });
   el.querySelector('#add')?.addEventListener('click', () => openForm());
   if (query.nouveau && can('decaissements', 'c')) { history.replaceState(null, '', '#/finances/decaissements'); openForm(); }
+
+  return unsub;
 
   function openForm(x) {
     const isNew = !x; const u = me();
@@ -111,10 +154,31 @@ export async function render({ el, app, query }) {
         <div class="field"><label>Mode de paiement</label><select class="select" name="mode">${Object.entries(MODES_PAIEMENT).map(([k, m]) => `<option value="${k}" ${x.mode === k ? 'selected' : ''}>${m.label}</option>`).join('')}</select></div>
         <div class="field"><label>Bénéficiaire</label><input class="input" name="beneficiaire" value="${esc(x.beneficiaire || '')}"></div>
         <div class="field full"><label>Référence / justificatif</label><input class="input" name="justificatif" value="${esc(x.justificatif || '')}" placeholder="N° facture, référence transaction…"></div>
+        <div class="field full hidden" id="motif-f"><label>Motif de la demande (pour la Direction Générale) *</label><textarea class="input" name="motif" rows="2"></textarea></div>
+        <div class="full small" id="hint"></div>
       </div>`,
+      onMount(form) {
+        const upd = async () => {
+          const v = formData(form); const site = siteList.length === 1 ? siteList[0].id : v.site_id;
+          const needs = isNew && !isSuper() && settings.seuil_validation > 0 && Number(v.montant) > settings.seuil_validation && v.categorie !== 'salaires';
+          form.querySelector('#motif-f').classList.toggle('hidden', !needs); form.querySelector('[name=motif]').required = needs;
+          const bw = await budgetWarning(site, v.categorie, v.date_depense, isNew ? v.montant : 0);
+          form.querySelector('#hint').innerHTML = [needs ? `<span class="c-warning"><i class="fa-solid fa-stamp"></i> Montant supérieur au seuil de ${fcfa(settings.seuil_validation)} : une <b>demande de validation</b> sera envoyée à la Direction Générale.</span>` : '', bw].filter(Boolean).join('<br>');
+          const btn = form.closest('.modal')?.querySelector('[data-submit]'); if (btn) btn.innerHTML = `<i class="fa-solid ${needs ? 'fa-paper-plane' : 'fa-check'}"></i> ${needs ? 'Soumettre à la DG' : 'Enregistrer'}`;
+        };
+        form.addEventListener('input', debounce(upd, 250)); form.addEventListener('change', upd); upd();
+      },
       async onSubmit(form) {
         const v = formData(form);
         if (siteList.length === 1) v.site_id = siteList[0].id;
+        if (isNew && !isSuper() && settings.seuil_validation > 0 && v.montant > settings.seuil_validation && v.categorie !== 'salaires') {
+          const { motif, date_depense, ...rest } = v;
+          const numero = nextNumber(demandes, 'numero', 'DD');
+          await store.insert('demandes_decaissement', { ...rest, motif, numero, demande_par_nom: `${me().fonction ? me().fonction + ' ' : ''}${me().nom_complet}` });
+          toast('Demande envoyée à la Direction Générale pour validation', 'info', 5000);
+          return reload();
+        }
+        delete v.motif;
         if (isNew) {
           v.piece_no = nextNumber(all, 'piece_no', 'D'); v.saisi_par = me().nom_complet;
           await store.insert('expenses', v, `Décaissement ${v.piece_no} — ${v.libelle} (${num(v.montant)} FCFA)`); toast('Décaissement enregistré');

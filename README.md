@@ -21,6 +21,15 @@ extensible à d'autres sites et d'autres villes.
 | **Rapports financiers** | Rapports quotidiens, hebdomadaires, mensuels, annuels ou personnalisés, par site ou consolidés : solde d'ouverture, encaissements (par nature et par mode), décaissements (par catégorie et par mode), solde de clôture, arrêté de caisse (espèces attendues / comptées / écart), évolution, indicateurs, détail des opérations, observations. Brouillon modifiable → validé (figé). Document imprimable avec signatures caissier(ère), comptable et chef de centre |
 | **Fonds spécial DG** | Deuxième caisse alimentée automatiquement par **10 %** (taux modifiable dans Paramètres, figé sur chaque reçu) des encaissements nets de chaque journée ; solde par site, relevé mensuel jour par jour, transferts (jour J ou plus tard) vers le compte personnel du DG avec bordereau imprimable |
 | **Audit** *(Super Administrateur uniquement)* | Journal infalsifiable rédigé en langage courant : quoi, quand, qui, où et pourquoi (ex. « Lundi 12 Décembre 2026 à 12:01:06, la Caissière Perside a initié un décaissement de 10 000 FCFA pour « Achat de l'huile de moteur », sur le site de Poto-Poto. Bénéficiaire : NINON Hermellon. ») ; connexions avec appareil, détail avant → après de chaque modification, filtres (période, utilisateur, site, domaine, opération), recherche, CSV et impression |
+| **Notifications** | Cloche avec compteur en temps réel, panneau Non lues / Lues / Toutes, « Tout marquer comme lu », lecture au clic dans une fenêtre, centre complet (filtres par catégorie, recherche, suppression des lues), envoi de notifications par la Direction ou un chef de centre, résumé du jour pour le DG (WhatsApp, SMS, e-mail). Notifications automatiques : remboursements, gros décaissements, demandes de validation, clôtures, budgets à 80 % / dépassés, caisses non clôturées, réunions |
+| **Centre d'alertes** | Convocations de réunion et annonces (tous les sites ou sites choisis) : notification immédiate, pop-up instantané sur l'écran des utilisateurs connectés, puis rappel en pop-up **à chaque ouverture / rafraîchissement / connexion** tant que la réunion n'est pas passée ; rappel automatique la veille ; report, annulation, accusés de lecture (vu / confirmé) |
+| **Clôture de caisse** | Comptage des espèces par billetage, espèces attendues calculées (encaissements espèces − part Fonds DG − décaissements espèces), écart justifié, validation ou rejet par le chef de centre ; une journée validée n'accepte plus d'opération ; procès-verbal imprimable ; alerte des journées non clôturées |
+| **Budgets** | Budget mensuel par site et par catégorie, réalisé, reste, alertes à 80 % et en cas de dépassement, reprise du mois précédent, vue consolidée |
+| **Relances impayés** | Liste automatique des étudiants en retard avec échéances dues, messages WhatsApp / SMS (4 modèles), appel, message au tuteur, envoi en série, historique |
+| **Rapprochement Mobile Money** | Import du relevé MTN MoMo / Airtel Money (CSV), rapprochement automatique (référence, puis montant + date), association manuelle, reçus sans transaction |
+| **Comparatif des sites** *(DG)* | Classement des sites, encaissements / dépenses / résultat, taux de recouvrement, impayés, recettes par étudiant, écarts de caisse, rentabilité par filière |
+| **Espace étudiant** `#/espace-etudiant` | Accès public par matricule + code d'accès (verso de la carte) : situation financière, paiements, notes, emploi du temps, présences, documents |
+| **Présence par QR code** | Depuis « Suivi des cours » : QR projeté en salle, l'étudiant scanne et se déclare présent (`#/presence/…`), liste en direct, pointage manuel, taux d'assiduité par filière |
 | **Utilisateurs** | Comptes, rôles, site d'affectation, matrice d'autorisations par module (voir / créer / modifier / supprimer) |
 | **Diplômes** | Étudiants en fin de formation (moyenne, scolarité soldée), édition des CQP/DQP avec numérotation `CTECH/AAAA/0001`, impression du parchemin, suivi de remise |
 | **Paramètres** | Institut, sites (ouverture de nouveaux sites/villes), sessions, apparence (clair/sombre), sauvegarde JSON |
@@ -38,6 +47,16 @@ Tous les documents s'ouvrent dans un **aperçu avant impression** (cadre isolé)
 
 ### Verrouillage des opérations financières
 Un **encaissement**, un **décaissement**, un **pointage** ou un **transfert du Fonds DG** ne peut plus être modifié ni supprimé **6 heures** après son enregistrement (règle appliquée dans la base Supabase ; la date d'enregistrement ne peut pas être modifiée). Le **Super Administrateur n'est pas soumis à ce verrou**. Le paiement d'un pointage reste possible.
+
+### Dossier d'inscription
+Le formulaire d'inscription comprend la composition du dossier : copie couleur de l'acte de naissance, copie du dernier diplôme, deux photos d'identité, chemise cartonnée, paquet de markers non permanents, paquet de rame, enveloppe kaki A4 et frais de polo (5 000 FCFA, modifiable dans Paramètres, encaissés avec l'inscription). Suivi dans l'onglet « Dossier » de chaque étudiant et sur la fiche d'inscription imprimée.
+
+### Sécurité et continuité
+- **Reçus vérifiables** : chaque reçu porte un QR code ; `#/verifier/<reçu>?c=<code>` confirme son authenticité.
+- **Validation des décaissements** : au-delà du seuil (100 000 FCFA par défaut), une demande est envoyée à la Direction Générale qui approuve ou rejette.
+- **Double authentification (2FA)** : activable dans Profil → Sécurité (application d'authentification).
+- **Hors-ligne** : les données consultées restent disponibles sans réseau ; les saisies (inscriptions, encaissements, décaissements, émargements…) sont mises en file d'attente et envoyées au retour de la connexion.
+- **Sauvegarde automatique quotidienne** sur le serveur (30 dernières conservées), téléchargeable dans Paramètres → Données.
 
 ### Remboursements
 Au lieu de supprimer un encaissement, la caissière ou le comptable **initie un remboursement** (total ou partiel, motif obligatoire) dans les **72 heures** suivant l'encaissement (délai modifiable dans Paramètres ; au-delà, plus rien n'est possible, sauf pour le Super Administrateur). Le remboursement est enregistré comme un décaissement « Remboursements d'encaissements » lié au reçu d'origine, avec bon de remboursement imprimable ; le reçu affiche le montant remboursé.

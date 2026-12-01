@@ -3,7 +3,7 @@ import { can, me, isSuper } from '../auth.js';
 import { esc, fcfa, num, iso, fdate, normalize, downloadCSV, readFileAsDataURL, formData, options, debounce, addMonths, parseDate, MONTHS } from '../utils.js';
 import { toast, formModal, confirmDialog, avatar, badge, empty, paginate, pager, printHTML, dropdown } from '../ui.js';
 import { makeCtx, studentBalance, BALANCE_STATES, fullName, nextMatricule, studentFees, studentAverage, nextNumber, lockInfo } from '../domain.js';
-import { STATUTS_ETUDIANT, MODES_PAIEMENT, TYPES_EVALUATION } from '../data/catalog.js';
+import { STATUTS_ETUDIANT, MODES_PAIEMENT, TYPES_EVALUATION, PIECES_DOSSIER } from '../data/catalog.js';
 import { openPaymentForm, receiptHTML } from './encaissements.js';
 import { studentDocument, studentDocsMenu, classListDocument } from '../docs.js';
 
@@ -258,10 +258,15 @@ export function openStudentForm(student, data, app, onDone) {
           <div class="field"><label>Observations</label><input class="input" name="observations" value="${esc(s.observations || '')}"></div>
           <div class="full" id="fees"></div>
       </div></div>
-      ${isNew && can('encaissements', 'c') ? `<div class="form-section"><h4>Encaissement des frais d'inscription</h4>
+      <div class="form-section"><h4><i class="fa-solid fa-folder-open c-primary"></i> Composition du dossier d'inscription <span class="tag" id="dossier-count"></span></h4>
+        <div class="dossier-grid">${PIECES_DOSSIER.filter(x => !x.frais).map(x => `<label class="dossier-item"><input type="checkbox" data-piece="${x.key}" ${s.dossier?.[x.key] ? 'checked' : ''}><i class="fa-solid ${x.icon}"></i><span>${esc(x.label)}</span></label>`).join('')}
+          <div class="dossier-item ${poloPaid(s, data) ? 'ok' : ''}" id="polo-state"><i class="fa-solid fa-shirt"></i><span>Frais de polo (<b class="polo-amt">5 000</b> FCFA) — ${poloPaid(s, data) ? '<b class="c-success">payés</b>' : isNew && can('encaissements', 'c') ? 'à encaisser ci-dessous' : '<b class="c-danger">non payés</b> (Encaissements → type « Frais de polo »)'}</span></div></div>
+        <div class="flex mt-1" style="gap:.5rem"><button type="button" class="btn btn-sm btn-ghost" id="all-pieces"><i class="fa-solid fa-check-double"></i> Tout est fourni</button></div></div>
+      ${isNew && can('encaissements', 'c') ? `<div class="form-section"><h4>Encaissement des frais</h4>
         <div class="flex flex-wrap"><label class="switch"><input type="checkbox" id="pay-now" checked><span></span></label><label for="pay-now" class="small bold">Encaisser maintenant</label>
         <select class="select" id="pay-mode" style="width:auto">${Object.entries(MODES_PAIEMENT).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select>
-        <label class="flex small"><input type="checkbox" id="pay-month1"> + 1ʳᵉ mensualité</label></div></div>` : ''}
+        <label class="flex small"><input type="checkbox" id="pay-month1"> + 1ʳᵉ mensualité</label>
+        <label class="flex small"><input type="checkbox" id="pay-polo" checked> + Frais de polo (<span class="polo-amt">5 000</span> FCFA)</label></div></div>` : ''}
     </div>`,
     onMount(form) {
       const secSel = form.querySelector('#secteur'), filSel = form.querySelector('#filiere'), dur = form.querySelector('#duree');
@@ -287,6 +292,11 @@ export function openStudentForm(student, data, app, onDone) {
         form.querySelector('#ph').innerHTML = avatar('', photo, 'lg'); form.querySelector('#rm-photo').classList.remove('hidden');
       };
       form.querySelector('#rm-photo').onclick = () => { photo = null; form.querySelector('#ph').innerHTML = avatar(form.nom.value + ' ' + form.prenom.value, null, 'lg'); };
+      const count = () => { const n = form.querySelectorAll('[data-piece]:checked').length + (poloPaid(s, data) || form.querySelector('#pay-polo')?.checked ? 1 : 0); form.querySelector('#dossier-count').textContent = `${n} / ${PIECES_DOSSIER.length}`; };
+      form.querySelectorAll('[data-piece], #pay-polo').forEach(c => c.addEventListener('change', count));
+      form.querySelector('#all-pieces').onclick = () => { form.querySelectorAll('[data-piece]').forEach(c => { c.checked = true; }); count(); };
+      count();
+      store.settings().then(st => form.querySelectorAll('.polo-amt').forEach(x => { x.textContent = num(st.frais_polo || 5000); }));
     },
     async onSubmit(form) {
       const v = formData(form);
@@ -298,6 +308,8 @@ export function openStudentForm(student, data, app, onDone) {
         if (data.allStudents.some(x => normalize(fullName(x)) === normalize(`${v.nom} ${v.prenom}`) && x.telephone === v.telephone))
           throw new Error('Un étudiant avec ce nom et ce téléphone existe déjà.');
       }
+      v.dossier = { ...(s.dossier || {}) };
+      form.querySelectorAll('[data-piece]').forEach(c => { v.dossier[c.dataset.piece] = c.checked; });
       if (photo && photo.startsWith('data:')) v.photo = await store.uploadPhoto(`etudiants/${v.matricule || s.matricule}.jpg`, photo);
       else v.photo = photo;
       let saved;
@@ -308,6 +320,7 @@ export function openStudentForm(student, data, app, onDone) {
           const f = studentFees(saved, data.dctx); const mode = form.querySelector('#pay-mode').value;
           const pays = [{ type: 'inscription', montant: f.ins, mois_index: null }];
           if (form.querySelector('#pay-month1').checked) pays.push({ type: 'mensualite', montant: f.men, mois_index: 1 });
+          if (form.querySelector('#pay-polo').checked) pays.push({ type: 'polo', montant: (await store.settings()).frais_polo || 5000, mois_index: null });
           const all = await store.all('payments');
           let n = 0; const created = [];
           for (const p of pays) {
@@ -329,8 +342,19 @@ export function openStudentForm(student, data, app, onDone) {
 }
 
 async function printPrompt(st, payments, data, sites) {
-  const ok = await confirmDialog({ title: 'Imprimer le reçu ?', message: `Matricule attribué : <b>${esc(st.matricule)}</b>`, confirmLabel: 'Imprimer', cancelLabel: 'Plus tard', tone: 'success', icon: 'fa-print' });
-  if (ok) for (const p of payments.slice(0, 1)) printHTML(await receiptHTML(p, st, data.dctx, payments));
+  const ok = await confirmDialog({ title: 'Imprimer les reçus ?', message: `Matricule attribué : <b>${esc(st.matricule)}</b><br>Code d'accès à l'espace étudiant : <b>${esc(st.code_acces || '—')}</b>`, confirmLabel: 'Imprimer', cancelLabel: 'Plus tard', tone: 'success', icon: 'fa-print' });
+  if (ok) printHTML((await Promise.all(payments.map(p => receiptHTML(p, st, data.dctx, payments)))).join('<div style="page-break-after:always"></div>'));
+}
+
+/** Frais de polo réglés ? (encaissement de type « polo ») */
+function poloPaid(s, data) {
+  return !!s?.id && (data.payments || []).some(p => p.student_id === s.id && p.type === 'polo' && (p.montant - (p.montant_rembourse || 0)) > 0);
+}
+/** Pièces du dossier fournies */
+export function dossierState(s, payments = []) {
+  const polo = payments.some(p => p.student_id === s.id && p.type === 'polo' && (p.montant - (p.montant_rembourse || 0)) > 0);
+  const items = PIECES_DOSSIER.map(x => ({ ...x, ok: x.frais ? polo : !!s.dossier?.[x.key] }));
+  return { items, n: items.filter(x => x.ok).length, total: items.length, complet: items.every(x => x.ok) };
 }
 
 /* =========================== DOSSIER ÉTUDIANT =========================== */
@@ -390,7 +414,7 @@ async function renderProfile({ el, app, query }, id) {
           <div><span>Reste à payer</span><b>${fcfa(b.remaining)}</b></div><div><span>Impayé à ce jour</span><b class="${b.arrears ? 'c-danger' : ''}">${fcfa(b.arrears)}</b></div></div></div>
       </div>
       <div class="card solid">
-        <div class="tabs">${[['paiements', 'fa-wallet', 'Paiements'], ['echeancier', 'fa-calendar-days', 'Échéancier'], ['notes', 'fa-file-pen', 'Notes & évaluations']].map(([k, i, l]) => `<button data-t="${k}" class="${tab === k ? 'active' : ''}"><i class="fa-solid ${i}"></i> ${l}</button>`).join('')}</div>
+        <div class="tabs">${[['paiements', 'fa-wallet', 'Paiements'], ['echeancier', 'fa-calendar-days', 'Échéancier'], ['notes', 'fa-file-pen', 'Notes & évaluations'], ['dossier', 'fa-folder-open', `Dossier ${dossierState(s, data.payments).n}/${PIECES_DOSSIER.length}`]].map(([k, i, l]) => `<button data-t="${k}" class="${tab === k ? 'active' : ''}"><i class="fa-solid ${i}"></i> ${l}</button>`).join('')}</div>
         <div id="tab"></div>
       </div>
     </div>`;
@@ -403,7 +427,7 @@ async function renderProfile({ el, app, query }, id) {
       const list = [...b.payments].sort((a, c) => c.date_paiement.localeCompare(a.date_paiement));
       box.innerHTML = list.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Reçu</th><th>Date</th><th>Objet</th><th>Mode</th><th class="text-right">Montant</th><th></th></tr></thead><tbody>
         ${list.map(p => `<tr><td class="cell-main"><b>${esc(p.recu_no)}</b></td><td data-label="Date">${fdate(p.date_paiement)}</td>
-          <td data-label="Objet">${p.type === 'mensualite' ? `Mensualité n°${p.mois_index || '?'}` : esc({ inscription: 'Frais d\'inscription', examen: 'Frais d\'examen', diplome: 'Frais de diplôme', tenue: 'Tenue / badge' }[p.type] || p.libelle || p.type)}</td>
+          <td data-label="Objet">${p.type === 'mensualite' ? `Mensualité n°${p.mois_index || '?'}` : esc({ inscription: 'Frais d\'inscription', examen: 'Frais d\'examen', diplome: 'Frais de diplôme', tenue: 'Tenue / badge', polo: 'Frais de polo' }[p.type] || p.libelle || p.type)}</td>
           <td data-label="Mode">${esc(MODES_PAIEMENT[p.mode]?.label || p.mode)}</td><td data-label="Montant" class="text-right bold">${fcfa(p.montant)}</td>
           <td><div class="actions"><button class="icon-btn sm" data-print="${p.id}" title="Imprimer le reçu" aria-label="Imprimer"><i class="fa-solid fa-print"></i></button></div></td></tr>`).join('')}
         </tbody></table></div>` : empty('Aucun paiement enregistré', 'fa-wallet');
@@ -413,6 +437,20 @@ async function renderProfile({ el, app, query }, id) {
         <div class="task-card" style="background:var(--success-100)"><b>Inscription</b><p>${fcfa(b.ins)}</p>${badge(b.paid >= b.ins ? 'Payé' : 'Impayé', b.paid >= b.ins ? 'success' : 'danger')}</div>
         ${schedule.map(m => `<div class="task-card" style="background:var(--${schedState[m.state][1]}-100, var(--primary-50))"><b>Mois ${m.n}</b><p style="text-transform:capitalize">${m.label} · ${num(m.covered)}/${num(b.men)}</p>${badge(schedState[m.state][0], schedState[m.state][1])}</div>`).join('')}
       </div>`;
+    }
+    if (tab === 'dossier') {
+      const d = dossierState(s, data.payments); const edit = can('inscriptions', 'u');
+      box.innerHTML = `<div class="flex between flex-wrap mb-2"><div class="price-pill"><span>Pièces et fournitures</span><b class="${d.complet ? 'c-success' : 'c-warning'}">${d.n} / ${d.total} ${d.complet ? '· dossier complet' : '· incomplet'}</b></div>
+        <div class="price-pill"><span>Code d'accès espace étudiant</span><b>${esc(s.code_acces || '—')}</b></div></div>
+        <div class="progress mb-2"><span style="width:${d.n / d.total * 100}%;background:${d.complet ? 'var(--success)' : 'var(--warning)'}"></span></div>
+        <div class="dossier-grid">${d.items.map(x => x.frais
+          ? `<div class="dossier-item ${x.ok ? 'ok' : ''}"><i class="fa-solid ${x.icon}"></i><span>${esc(x.label)} — ${x.ok ? '<b class="c-success">payés</b>' : `<b class="c-danger">non payés</b>${can('encaissements', 'c') ? ' <button class="btn btn-sm btn-soft" id="pay-polo">Encaisser</button>' : ''}`}</span></div>`
+          : `<label class="dossier-item ${x.ok ? 'ok' : ''}"><input type="checkbox" data-dpiece="${x.key}" ${x.ok ? 'checked' : ''} ${edit ? '' : 'disabled'}><i class="fa-solid ${x.icon}"></i><span>${esc(x.label)}</span></label>`).join('')}</div>`;
+      box.querySelectorAll('[data-dpiece]').forEach(c => c.onchange = async () => {
+        try { s.dossier = { ...(s.dossier || {}), [c.dataset.dpiece]: c.checked }; await store.update('students', s.id, { dossier: s.dossier }); toast(c.checked ? 'Pièce reçue' : 'Pièce retirée'); drawTab(); el.querySelector('[data-t=dossier]').innerHTML = `<i class="fa-solid fa-folder-open"></i> Dossier ${dossierState(s, data.payments).n}/${PIECES_DOSSIER.length}`; }
+        catch (e) { toast(e.message, 'error'); c.checked = !c.checked; }
+      });
+      box.querySelector('#pay-polo')?.addEventListener('click', () => openPaymentForm({ student: s, preset: 'polo', onDone: () => app.refresh() }));
     }
     if (tab === 'notes') {
       box.innerHTML = myGrades.length ? `<div class="flex flex-wrap mb-2">${avg ? `<div class="price-pill"><span>Moyenne générale</span><b class="${avg.moyenne >= 10 ? 'c-success' : 'c-danger'}">${avg.moyenne.toFixed(2)} / 20</b></div><div class="price-pill"><span>Mention</span><b>${avg.mention}</b></div>` : ''}<div class="price-pill"><span>Évaluations</span><b>${myGrades.length}</b></div></div>

@@ -3,9 +3,10 @@
 import { store } from './data/store.js';
 import { esc, fdate, iso, num, fcfa, numberToFrench, parseDate, addMonths, MONTHS, byId } from './utils.js';
 import { printHTML, dropdown, toast } from './ui.js';
+import { qrSVG, appURL } from './qr.js';
 import { docHeader, docFooter, sessionTitle } from './print.js';
 import { makeCtx, studentBalance, studentAverage, fullName } from './domain.js';
-import { TYPES_EVALUATION, MENTIONS, MODES_PAIEMENT, TYPES_ENCAISSEMENT, STATUTS_ETUDIANT, DIPLOMES } from './data/catalog.js';
+import { TYPES_EVALUATION, MENTIONS, MODES_PAIEMENT, TYPES_ENCAISSEMENT, STATUTS_ETUDIANT, DIPLOMES, PIECES_DOSSIER } from './data/catalog.js';
 
 const longDate = d => fdate(d, { day: '2-digit', month: 'long', year: 'numeric' });
 const civ = s => (s.sexe === 'F' ? 'Mademoiselle / Madame' : 'Monsieur');
@@ -45,6 +46,8 @@ export function studentCardHTML(s, fil, site, ses, settings = {}) {
   const verso = `<div class="student-card verso"><b style="font-size:8pt">CONDITIONS D'UTILISATION</b>
     <ol><li>Cette carte est strictement personnelle.</li><li>Elle doit être présentée à toute réquisition du personnel de l'Institut.</li>
     <li>L'accès à la salle est interdit 30 minutes après le début du cours.</li><li>En cas de perte, en informer immédiatement l'administration.</li></ol>
+    ${s.code_acces ? `<div style="display:flex;gap:2mm;align-items:center;margin-top:1mm"><div style="width:13mm;height:13mm;flex:none">${qrSVG(`${appURL()}#/espace-etudiant?m=${encodeURIComponent(s.matricule)}`, { margin: 0 })}</div>
+      <div style="font-size:6pt;line-height:1.25">Espace étudiant (notes, paiements, emploi du temps, présence) : scannez puis saisissez le code <b style="font-size:7.5pt">${esc(s.code_acces)}</b></div></div>` : ''}
     <div class="sc-foot"><span>Valable : ${esc(ses?.nom?.replace(/^Session\s+/i, '') || '')}${ses?.date_fin ? ' → ' + fdate(ses.date_fin, { month: 'short', year: 'numeric' }) : ''}</span><span>Signature du DG</span></div></div>`;
   return `<div class="sc-pair">${recto}${verso}</div>`;
 }
@@ -91,6 +94,7 @@ export async function studentDocument(kind, s) {
 
   if (kind === 'fiche') {
     const b = studentBalance(s, await store.all('payments'), ctx);
+    const settingsPolo = (await store.settings()).frais_polo || 5000;
     const row = (k, v) => `<tr><th>${esc(k)}</th><td>${v || '—'}</td></tr>`;
     html = page('FICHE D\'INSCRIPTION', `
       <div class="doc-fiche-top"><div class="doc-photo">${s.photo ? `<img src="${esc(s.photo)}" alt="">` : 'Photo'}</div>
@@ -99,6 +103,8 @@ export async function studentDocument(kind, s) {
       <h4 class="doc-h">Coordonnées</h4><table class="doc-table">${row('Téléphone', esc(s.telephone))}${row('Email', esc(s.email))}${row('Adresse', esc(s.adresse))}${row('Parent / tuteur', `${esc(s.tuteur_nom || '')} ${s.tuteur_telephone ? '— ' + esc(s.tuteur_telephone) : ''}`)}</table>
       <h4 class="doc-h">Formation</h4><table class="doc-table">${row('Secteur', esc(sec?.nom))}${row('Filière', `${esc(fil?.nom || '')}${fil?.sigle ? ` (${esc(fil.sigle)})` : ''}`)}${row('Durée', `${s.duree_mois} mois — ${esc(DIPLOMES[s.duree_mois >= 10 ? 10 : 6])}`)}${row('Site', `${esc(site?.nom || '')} — ${esc(site?.ville || '')}`)}</table>
       <h4 class="doc-h">Frais de formation</h4><table class="doc-table">${row('Frais d\'inscription', fcfa(b.ins))}${row('Mensualité', `${fcfa(b.men)} × ${b.duree} mois`)}${row('Coût total', `<b>${fcfa(b.total)}</b>`)}${row('Déjà versé', fcfa(b.paid))}</table>
+      <h4 class="doc-h">Composition du dossier d'inscription</h4><table class="doc-table">${PIECES_DOSSIER.map(x => { const ok = x.frais ? (b.payments || []).some(p => p.type === 'polo' && p.montant > (p.montant_rembourse || 0)) : !!s.dossier?.[x.key];
+        return `<tr><th style="width:8mm;text-align:center">${ok ? '☑' : '☐'}</th><td>${esc(x.label)}${x.frais ? ` (${num(settingsPolo)} FCFA)` : ''}</td></tr>`; }).join('')}</table>
       <p class="small" style="margin-top:4mm">Je soussigné${s.sexe === 'F' ? 'e' : ''} certifie l'exactitude des renseignements ci-dessus et m'engage à respecter le règlement intérieur de l'Institut. Les frais versés ne sont ni remboursables ni transférables.</p>
       <div class="doc-signs" style="margin-top:6mm"><div><b>L'étudiant${s.sexe === 'F' ? 'e' : ''}</b><div class="doc-stamp">Lu et approuvé</div></div><div><b>L'administration</b><div class="doc-stamp">Signature et cachet</div></div></div>`);
   }

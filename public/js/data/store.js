@@ -1,10 +1,15 @@
 // Couche d'accès aux données : Supabase
 import { ENV } from '../config.js';
 import { setCurrentUser, siteScope } from '../auth.js';
+import { uid } from '../utils.js';
 
-export const TABLES = ['settings', 'sites', 'secteurs', 'filieres', 'sessions', 'profiles', 'students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity', 'jours_feries', 'formateurs', 'cours', 'emargements', 'pointages', 'rapports', 'fonds_dg_transferts'];
+export const TABLES = ['settings', 'sites', 'secteurs', 'filieres', 'sessions', 'profiles', 'students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity', 'jours_feries', 'formateurs', 'cours', 'emargements', 'pointages', 'rapports', 'fonds_dg_transferts',
+  'notifications', 'alertes', 'alertes_vues', 'clotures', 'demandes_decaissement', 'budgets', 'relances', 'rapprochements', 'presence_sessions', 'presences'];
 // Tables cloisonnées par site
-const SCOPED = new Set(['students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity', 'emargements', 'pointages', 'rapports', 'fonds_dg_transferts']);
+const SCOPED = new Set(['students', 'payments', 'expenses', 'evaluations', 'grades', 'schedules', 'diplomas', 'activity', 'emargements', 'pointages', 'rapports', 'fonds_dg_transferts',
+  'clotures', 'demandes_decaissement', 'budgets', 'relances', 'rapprochements', 'presence_sessions', 'presences']);
+// Saisies possibles hors connexion (synchronisées au retour du réseau)
+const OFFLINE_OK = new Set(['students', 'payments', 'expenses', 'emargements', 'pointages', 'relances', 'presences', 'grades']);
 const listeners = new Set();
 const cache = new Map();
 
@@ -14,27 +19,50 @@ class SupabaseBackend {
   async session() {
     const { data } = await this.sb.auth.getSession();
     if (!data.session) return null;
+    if (navigator.onLine) {
+      try { const { data: aal } = await this.sb.auth.mfa.getAuthenticatorAssuranceLevel(); if (aal?.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') return null; } catch { /* hors-ligne */ }
+    }
     const { data: p, error } = await this.sb.from('profiles').select('*').eq('id', data.session.user.id).maybeSingle();
+    if (error && isNetwork(error)) { const c = offline.profile(); return c?.id === data.session.user.id ? c : null; }
     if (error || !p || p.actif === false) return null;
+    offline.saveProfile(p);
     return p;
   }
+  async rpc(fn, args = {}) {
+    const { data, error } = await this.sb.rpc(fn, args);
+    if (error) throw new Error(error.message); return data;
+  }
+  get mfa() { return this.sb.auth.mfa; }
   async signIn(email, password) {
     const { error } = await this.sb.auth.signInWithPassword({ email, password });
     if (error) throw new Error(error.message === 'Invalid login credentials' ? 'Email ou mot de passe incorrect.' : error.message);
+    // Double authentification : code à 6 chiffres exigé si l'utilisateur l'a activée
+    const { data: aal } = await this.sb.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (aal?.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') {
+      const { data: f } = await this.sb.auth.mfa.listFactors();
+      const e = new Error('Code de vérification requis'); e.code = 'MFA_REQUIRED'; e.factorId = f?.totp?.find(x => x.status === 'verified')?.id; throw e;
+    }
     const p = await this.session();
     if (!p) { await this.sb.auth.signOut(); throw new Error('Profil introuvable ou désactivé. Contactez votre administrateur.'); }
     return p;
   }
   async signOut() { await this.sb.auth.signOut(); }
   async list(table) {
-    // Pagination (Supabase limite à 1000 lignes par requête)
+    // Pagination (Supabase limite à 1000 lignes par requête) ; copie locale pour le mode hors-ligne
     const out = []; const size = 1000;
-    for (let from = 0; ; from += size) {
-      const { data, error } = await this.sb.from(table).select('*').range(from, from + size - 1);
-      if (error) throw new Error(error.message);
-      out.push(...data);
-      if (data.length < size) break;
+    try {
+      for (let from = 0; ; from += size) {
+        const q = this.sb.from(table).select('*').range(from, from + size - 1);
+        const { data, error } = await (table === 'notifications' ? q.order('created_at', { ascending: false }) : q);
+        if (error) throw error;
+        out.push(...data);
+        if (data.length < size || table === 'notifications') break;
+      }
+    } catch (e) {
+      if (isNetwork(e)) { const c = await offline.get(table); if (c) return c; }
+      throw new Error(e.message || String(e));
     }
+    if (table !== 'notifications') offline.put(table, out);
     return out;
   }
   async insert(table, row) {
@@ -101,8 +129,12 @@ class SupabaseBackend {
     return out;
   }
   async auditLogin() { try { await this.sb.rpc('audit_login'); } catch { /* non bloquant */ } }
+  async downloadBackup(id) {
+    const { data, error } = await this.sb.from('sauvegardes').select('contenu').eq('id', id).single();
+    if (error) throw new Error(error.message); return data.contenu;
+  }
   subscribe(onChange) {
-    this.sb.channel('ctech-db').on('postgres_changes', { event: '*', schema: 'public' }, payload => onChange(payload.table)).subscribe();
+    this.sb.channel('ctech-db').on('postgres_changes', { event: '*', schema: 'public' }, payload => onChange(payload.table, payload)).subscribe();
   }
 }
 
@@ -122,7 +154,7 @@ export const store = {
         const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/+esm');
         const client = createClient(ENV.SUPABASE_URL, ENV.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
         backend = new SupabaseBackend(client);
-        backend.subscribe(table => { cache.delete(table); emit(table); });
+        backend.subscribe((table, payload) => { cache.delete(table); emit(table, payload); });
       } catch (e) {
         console.error('Supabase indisponible', e);
         const err = new Error('Impossible de joindre le serveur Supabase. Vérifiez votre connexion Internet.');
@@ -145,7 +177,16 @@ export const store = {
     backend.auditLogin?.();
     return this.user;
   },
-  async signOut() { await backend.signOut(); this.user = null; setCurrentUser(null); cache.clear(); },
+  async verifyMfa(factorId, code) {
+    const { error } = await backend.mfa.challengeAndVerify({ factorId, code: String(code).trim() });
+    if (error) throw new Error(/invalid|expired/i.test(error.message) ? 'Code incorrect ou expiré.' : error.message);
+    this.user = await backend.session();
+    if (!this.user) throw new Error('Profil introuvable ou désactivé.');
+    setCurrentUser(this.user); cache.clear();
+    backend.auditLogin?.();
+    return this.user;
+  },
+  async signOut() { await backend.signOut(); this.user = null; setCurrentUser(null); cache.clear(); offline.clear(); try { localStorage.removeItem('ctech.profile'); } catch { } },
   async refreshUser() {
     this.user = await backend.session(); setCurrentUser(this.user); return this.user;
   },
@@ -163,7 +204,11 @@ export const store = {
   async many(...tables) { return Promise.all(tables.map(t => this.all(t))); },
 
   async insert(table, row, logLabel) {
-    const r = await backend.insert(table, row); cache.delete(table); emit(table);
+    if (backend.mode === 'supabase' && !navigator.onLine && OFFLINE_OK.has(table)) return this.queueInsert(table, row);
+    let r;
+    try { r = await backend.insert(table, row); }
+    catch (e) { if (backend.mode === 'supabase' && OFFLINE_OK.has(table) && /fetch|network|Failed/i.test(e.message)) return this.queueInsert(table, row); throw e; }
+    cache.delete(table); emit(table);
     if (logLabel) this.log('création', table, logLabel, r.site_id).catch(() => {});
     return r;
   },
@@ -211,7 +256,57 @@ export const store = {
   /** Journal d'audit (Super Administrateur) sur une période [from, to[ (dates ISO) */
   async auditRange(from, to) { return backend.auditRange(from, to); },
   invalidate(table) { table ? cache.delete(table) : cache.clear(); },
+  async rpc(fn, args) { return backend.rpc(fn, args); },
+  async downloadBackup(id) { return backend.downloadBackup(id); },
+  get mfa() { return backend.mfa; },
+
+  /* ---------- Hors-ligne : file d'attente des saisies ---------- */
+  async queueInsert(table, row) {
+    const r = { id: row.id || uid(), ...row, created_at: new Date().toISOString(), _pending: true };
+    offline.enqueue({ table, row: { ...r, _pending: undefined } });
+    const rows = await (cache.get(table) || offline.get(table) || []);
+    cache.set(table, Promise.resolve([...(rows || []), r]));
+    emit(table); emit('_queue');
+    return r;
+  },
+  pending() { return offline.queue(); },
+  /** Envoie les saisies faites hors connexion ; renvoie { ok, errors } */
+  async sync() {
+    const q = offline.queue(); if (!q.length || !navigator.onLine || backend.mode !== 'supabase') return { ok: 0, errors: [] };
+    let ok = 0; const errors = []; const rest = [];
+    for (const item of q) {
+      try { const { _pending, ...clean } = item.row; delete clean.created_at; await backend.insert(item.table, clean); ok++; cache.delete(item.table); emit(item.table); }
+      catch (e) { if (isNetwork(e)) { rest.push(item); } else errors.push({ ...item, error: e.message }); }
+    }
+    offline.setQueue([...rest, ...offline.queue().slice(q.length)]);
+    if (errors.length) offline.addFailed(errors);
+    emit('_queue');
+    return { ok, errors };
+  },
+  failed() { return offline.failed(); },
+  clearFailed() { offline.setFailed([]); emit('_queue'); },
   on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 };
 
-function emit(table) { listeners.forEach(fn => { try { fn(table); } catch (e) { console.error(e); } }); }
+function emit(table, payload) { listeners.forEach(fn => { try { fn(table, payload); } catch (e) { console.error(e); } }); }
+
+/* ------------------------- Stockage hors-ligne ------------------------- */
+function isNetwork(e) { return !navigator.onLine || /fetch|network|Failed to fetch|NetworkError|Load failed/i.test(e?.message || String(e)); }
+const offline = (() => {
+  let dbp = null;
+  const db = () => (dbp ||= new Promise((res, rej) => {
+    const r = indexedDB.open('ctech-offline', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('tables');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  const tx = async (mode, fn) => { try { const d = await db(); return await new Promise((res, rej) => { const t = d.transaction('tables', mode); const req = fn(t.objectStore('tables')); t.oncomplete = () => res(req?.result); t.onerror = () => rej(t.error); }); } catch { return null; } };
+  const ls = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || 'null'); localStorage.setItem(k, JSON.stringify(v)); } catch { return null; } };
+  return {
+    get: table => tx('readonly', s => s.get(table)),
+    put: (table, rows) => tx('readwrite', s => s.put(rows, table)),
+    clear: () => tx('readwrite', s => s.clear()),
+    profile: () => ls('ctech.profile'), saveProfile: p => ls('ctech.profile', p),
+    queue: () => ls('ctech.queue') || [], setQueue: q => ls('ctech.queue', q), enqueue: item => ls('ctech.queue', [...(ls('ctech.queue') || []), item]),
+    failed: () => ls('ctech.queue.failed') || [], setFailed: f => ls('ctech.queue.failed', f), addFailed: f => ls('ctech.queue.failed', [...(ls('ctech.queue.failed') || []), ...f]),
+  };
+})();

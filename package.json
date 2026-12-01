@@ -9,5 +9,8 @@
     "bundle": "npx --yes esbuild@0.24.0 public/js/app.js --bundle --format=iife --target=es2020 --external:https://* --outfile=public/js/app.bundle.js --legal-comments=none",
     "build": "node scripts/build-env.mjs"
   },
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "qrcode-generator": "^2.0.4"
+  }
 }

@@ -97,6 +97,8 @@
         { key: "solde", label: "Solde & tr\xE9sorerie", group: "Finances", actions: "r" },
         { key: "rapports", label: "Rapports financiers (caisse)", group: "Finances", actions: "rcud" },
         { key: "fonds_dg", label: "Fonds sp\xE9cial DG (transferts)", group: "Finances", actions: "rcud" },
+        { key: "clotures", label: "Cl\xF4ture de caisse journali\xE8re", group: "Finances", actions: "rcu" },
+        { key: "budgets", label: "Budgets mensuels", group: "Finances", actions: "r" },
         { key: "diplomes", label: "Dipl\xF4mes", group: "Dipl\xF4mes", actions: "rcud" },
         { key: "utilisateurs", label: "Utilisateurs", group: "Utilisateurs", actions: "rcud" },
         { key: "parametres", label: "Param\xE8tres", group: "Param\xE8tres", actions: "ru" }
@@ -214,9 +216,9 @@
       reader.readAsDataURL(file);
     });
   }
-  function formData(form) {
+  function formData(form2) {
     const out = {};
-    for (const el of form.elements) {
+    for (const el of form2.elements) {
       if (!el.name || el.disabled) continue;
       if (el.type === "checkbox") out[el.name] = el.checked;
       else if (el.type === "number") out[el.name] = el.value === "" ? null : Number(el.value);
@@ -272,7 +274,7 @@
   });
 
   // public/js/data/catalog.js
-  var INSTITUT, SITES, SECTEURS, F, SIGLES, FILIERES, DIPLOMES, STATUTS_ETUDIANT, MODES_PAIEMENT, TYPES_ENCAISSEMENT, CATEGORIES_DEPENSE, TYPES_EVALUATION, MENTIONS;
+  var INSTITUT, SITES, SECTEURS, F, SIGLES, FILIERES, DIPLOMES, STATUTS_ETUDIANT, MODES_PAIEMENT, TYPES_ENCAISSEMENT, CATEGORIES_DEPENSE, TYPES_EVALUATION, MENTIONS, PIECES_DOSSIER;
   var init_catalog = __esm({
     "public/js/data/catalog.js"() {
       INSTITUT = {
@@ -368,6 +370,7 @@
         examen: "Frais d'examen",
         diplome: "Frais de dipl\xF4me",
         tenue: "Tenue / Badge",
+        polo: "Frais de polo",
         autre: "Autre recette"
       };
       CATEGORIES_DEPENSE = {
@@ -390,6 +393,16 @@
         examen_fin: { label: "Examen de fin de session", icon: "fa-flag-checkered", tone: "danger" }
       };
       MENTIONS = (n) => n >= 16 ? "Tr\xE8s bien" : n >= 14 ? "Bien" : n >= 12 ? "Assez bien" : n >= 10 ? "Passable" : "Ajourn\xE9";
+      PIECES_DOSSIER = [
+        { key: "acte_naissance", label: "Une (1) copie en couleur de l'acte de naissance", icon: "fa-file-image" },
+        { key: "diplome", label: "Une (1) copie du dernier dipl\xF4me", icon: "fa-scroll" },
+        { key: "photos", label: "Deux (2) photos format d'identit\xE9", icon: "fa-camera-retro" },
+        { key: "chemise", label: "Une (1) chemise cartonn\xE9e", icon: "fa-folder" },
+        { key: "markers", label: "Un (1) paquet de markers non permanents", icon: "fa-marker" },
+        { key: "rame", label: "Un (1) paquet de Rame", icon: "fa-copy" },
+        { key: "enveloppe", label: "Une (1) enveloppe kaki format A4", icon: "fa-envelope" },
+        { key: "polo", label: "Frais de polo", icon: "fa-shirt", frais: true }
+      ];
     }
   });
 
@@ -406,7 +419,36 @@
     if (table === "pointages" && patch && Object.keys(patch).every((k2) => ["statut", "expense_id", "date_paiement", "updated_at"].includes(k2))) return;
     throw new Error(`Op\xE9ration verrouill\xE9e : enregistr\xE9e il y a plus de 6 heures, elle ne peut plus \xEAtre ${verb}.`);
   }
+  function devNotify(db, cible, site, type, niveau, titre, message, lien = null, data = null) {
+    for (const p of db.profiles.filter((x) => x.actif !== false && (cible === "all" || cible === "supers" && x.role === "super_admin" || cible === "site_admins" && (x.role === "super_admin" || x.role === "admin" && x.site_id === site) || cible === "site" && (x.role === "super_admin" || x.site_id === site) || x.id === cible))) {
+      db.notifications.push({ id: uid(), user_id: p.id, type, niveau, titre, message, lien, site_id: site, data, lu_at: null, created_at: (/* @__PURE__ */ new Date()).toISOString() });
+    }
+  }
   function applyInsertRules(db, table, r) {
+    const st = db.settings?.[0] || {};
+    if (table === "expenses" && !r.payment_id && currentRole !== "super_admin" && st.seuil_validation > 0 && r.montant > st.seuil_validation && r.categorie !== "salaires")
+      throw new Error(`D\xE9caissement de ${r.montant} FCFA sup\xE9rieur au seuil de ${st.seuil_validation} FCFA : soumettez une demande de validation \xE0 la Direction G\xE9n\xE9rale.`);
+    if (["payments", "expenses"].includes(table) && currentRole !== "super_admin" && (db.clotures || []).some((c) => c.site_id === r.site_id && c.date === (r.date_paiement || r.date_depense) && c.statut === "validee"))
+      throw new Error("La caisse de ce jour est cl\xF4tur\xE9e et valid\xE9e : aucune op\xE9ration ne peut plus y \xEAtre enregistr\xE9e.");
+    if (table === "students" && !r.code_acces) r.code_acces = String(Math.floor(Math.random() * 1e6)).padStart(6, "0");
+    if (table === "alertes") {
+      r.created_by = currentUser?.id;
+      r.created_by_nom = currentUser?.nom_complet;
+      r.annulee = r.annulee || false;
+      for (const p of db.profiles.filter((x) => x.actif !== false && (!r.site_ids || x.role === "super_admin" || r.site_ids.includes(x.site_id))))
+        devNotify(db, p.id, null, "reunion", "attention", `${r.type === "reunion" ? "R\xE9union" : "Alerte"} : ${r.titre}`, `${r.message || ""} \u2014 ${new Date(r.date_reunion).toLocaleString("fr-FR")}${r.lieu ? " \xB7 " + r.lieu : ""}`, "#/alertes", { alerte_id: r.id });
+    }
+    if (table === "demandes_decaissement") {
+      r.statut = "en_attente";
+      r.demande_par = currentUser?.id;
+      r.demande_par_nom = `${currentUser?.fonction ? currentUser.fonction + " " : ""}${currentUser?.nom_complet}`;
+      devNotify(db, "supers", r.site_id, "validation", "urgent", `D\xE9caissement \xE0 valider : ${r.montant} FCFA`, `${r.demande_par_nom} demande ${r.montant} FCFA pour \xAB ${r.libelle} \xBB.`, "#/finances/decaissements?onglet=validation");
+    }
+    if (table === "clotures") {
+      r.statut = "soumise";
+      r.ecart = r.especes_comptees - r.especes_attendues;
+      devNotify(db, "site_admins", r.site_id, "cloture", r.ecart ? "urgent" : "info", `Cl\xF4ture de caisse du ${r.date} \xE0 valider`, `${currentUser?.nom_complet} a cl\xF4tur\xE9 la caisse : ${r.especes_comptees} FCFA compt\xE9s${r.ecart ? ", \xE9cart de " + r.ecart + " FCFA" : ", sans \xE9cart"}.`, "#/finances/clotures");
+    }
     if (table === "payments") {
       r.taux_dg = Number(db.settings?.[0]?.taux_fonds_dg ?? 10);
       r.montant_rembourse = 0;
@@ -427,7 +469,7 @@
   function initialData() {
     const now = (/* @__PURE__ */ new Date()).toISOString();
     return {
-      settings: [{ id: "institut", ...INSTITUT, taux_seance: 5e3, duree_seance_min: 120, taux_fonds_dg: 10, delai_remboursement_h: 72, created_at: now }],
+      settings: [{ id: "institut", ...INSTITUT, taux_seance: 5e3, duree_seance_min: 120, taux_fonds_dg: 10, delai_remboursement_h: 72, frais_polo: 5e3, seuil_validation: 1e5, seuil_alerte: 5e4, created_at: now }],
       sites: SITES.map((s) => ({ ...s, created_at: now })),
       secteurs: SECTEURS.map((s) => ({ ...s, created_at: now })),
       filieres: FILIERES.map((f) => ({ ...f, created_at: now })),
@@ -517,7 +559,11 @@
           localStorage.removeItem(LS_SESSION);
         }
         async list(table) {
-          return structuredClone(this.db[table] || []);
+          let rows = this.db[table] || [];
+          if (table === "notifications") rows = rows.filter((n) => n.user_id === currentUser?.id).sort((a, b) => b.created_at.localeCompare(a.created_at));
+          if (table === "alertes" && currentRole !== "super_admin") rows = rows.filter((a) => !a.site_ids || a.site_ids.includes(currentUser?.site_id));
+          if (table === "alertes_vues" && currentRole !== "super_admin") rows = rows.filter((a) => a.user_id === currentUser?.id);
+          return structuredClone(rows);
         }
         async insert(table, row) {
           const r = { id: row.id || uid(), ...row, created_at: (/* @__PURE__ */ new Date()).toISOString() };
@@ -539,6 +585,18 @@
           const r = this.db[table].find((x) => x.id === id);
           if (!r) throw new Error("Enregistrement introuvable");
           lockCheck(table, r, "modifi\xE9", patch);
+          if (table === "clotures" && patch.statut && patch.statut !== r.statut && ["validee", "rejetee"].includes(patch.statut)) {
+            if (!["super_admin", "admin"].includes(currentRole)) throw new Error("Seul le chef de centre ou la Direction G\xE9n\xE9rale peut valider une cl\xF4ture.");
+            patch = { ...patch, valide_par: currentUser?.nom_complet, valide_at: (/* @__PURE__ */ new Date()).toISOString() };
+            devNotify(this.db, "site", r.site_id, "cloture", patch.statut === "validee" ? "succes" : "attention", `Cl\xF4ture du ${r.date} ${patch.statut === "validee" ? "valid\xE9e" : "rejet\xE9e"}`, `${currentUser?.nom_complet} a ${patch.statut === "validee" ? "valid\xE9" : "rejet\xE9"} la cl\xF4ture.`, "#/finances/clotures");
+          }
+          if (table === "clotures" && r.statut === "validee" && currentRole !== "super_admin") throw new Error("Cette cl\xF4ture est valid\xE9e : seule la Direction G\xE9n\xE9rale peut la modifier.");
+          if (table === "clotures" && ("especes_comptees" in patch || "especes_attendues" in patch)) patch = { ...patch, ecart: (patch.especes_comptees ?? r.especes_comptees) - (patch.especes_attendues ?? r.especes_attendues) };
+          if (table === "demandes_decaissement" && patch.statut && patch.statut !== r.statut && ["approuvee", "rejetee"].includes(patch.statut)) {
+            if (currentRole !== "super_admin") throw new Error("Seule la Direction G\xE9n\xE9rale peut statuer sur une demande.");
+            patch = { ...patch, decide_par_nom: currentUser?.nom_complet, decide_at: (/* @__PURE__ */ new Date()).toISOString() };
+            if (r.demande_par) devNotify(this.db, r.demande_par, r.site_id, "validation", patch.statut === "approuvee" ? "succes" : "attention", `Demande ${r.numero || ""} ${patch.statut === "approuvee" ? "approuv\xE9e" : "rejet\xE9e"}`, `\xAB ${r.libelle} \xBB \u2014 ${r.montant} FCFA.`, "#/finances/decaissements?onglet=validation");
+          }
           const before = structuredClone(r);
           Object.assign(r, patch, { updated_at: (/* @__PURE__ */ new Date()).toISOString() });
           this.audit(table, "UPDATE", before, r);
@@ -587,6 +645,94 @@
         async uploadPhoto(_path, dataUrl) {
           return dataUrl;
         }
+        get mfa() {
+          return null;
+        }
+        /** Fonctions serveur émulées (mêmes réponses que la base Supabase) */
+        async rpc(fn, a = {}) {
+          const db = this.db;
+          const save = () => this.persist();
+          const st = (m) => db.students.find((x) => x.matricule === String(m || "").trim().toUpperCase());
+          switch (fn) {
+            case "audit_login":
+              return null;
+            case "alerte_vue": {
+              db.alertes_vues || (db.alertes_vues = []);
+              const v = db.alertes_vues.find((x) => x.alerte_id === a.p_id && x.user_id === currentUser?.id);
+              if (v) {
+                v.vues++;
+                v.derniere_vue = (/* @__PURE__ */ new Date()).toISOString();
+                v.confirme || (v.confirme = !!a.p_confirme);
+              } else db.alertes_vues.push({ alerte_id: a.p_id, user_id: currentUser?.id, vues: 1, premiere_vue: (/* @__PURE__ */ new Date()).toISOString(), derniere_vue: (/* @__PURE__ */ new Date()).toISOString(), confirme: !!a.p_confirme });
+              save();
+              return null;
+            }
+            case "envoyer_notification":
+              devNotify(db, a.p_cible, a.p_site, "info", a.p_niveau || "info", a.p_titre, a.p_message, null, { par: currentUser?.nom_complet });
+              save();
+              return 1;
+            case "verifier_recu": {
+              const p = db.payments.find((x) => x.recu_no === String(a.p_recu).toUpperCase() && x.id.replace(/-/g, "").slice(0, 8).toUpperCase() === String(a.p_code).toUpperCase());
+              if (!p) return { valide: false };
+              const s2 = db.students.find((x) => x.id === p.student_id);
+              const si = db.sites.find((x) => x.id === p.site_id);
+              return { valide: true, recu_no: p.recu_no, date: p.date_paiement, montant: p.montant, montant_rembourse: p.montant_rembourse || 0, type: p.type, mois_index: p.mois_index, mode: p.mode, site: si?.nom, ville: si?.ville, etudiant: s2 ? `${s2.prenom} ${s2.nom[0]}.` : p.payeur, matricule: s2?.matricule };
+            }
+            case "portail_etudiant": {
+              const s2 = st(a.p_matricule);
+              if (!s2 || s2.code_acces !== String(a.p_code).trim()) throw new Error("Matricule ou code d'acc\xE8s incorrect.");
+              const fil = db.filieres.find((f) => f.id === s2.filiere_id);
+              const { code_acces, dossier, ...pub } = s2;
+              const ps = db.presence_sessions || [];
+              return {
+                student: pub,
+                filiere: fil,
+                secteur: db.secteurs.find((x) => x.id === fil?.secteur_id),
+                session: db.sessions.find((x) => x.id === s2.session_id),
+                site: db.sites.find((x) => x.id === s2.site_id),
+                sites: db.sites,
+                settings: db.settings[0],
+                payments: db.payments.filter((p) => p.student_id === s2.id),
+                grades: db.grades.filter((g) => g.student_id === s2.id).map((g) => ({ note: g.note, appreciation: g.appreciation, evaluation: db.evaluations.find((e) => e.id === g.evaluation_id) })).filter((g) => g.evaluation),
+                evaluations: db.evaluations.filter((e) => e.filiere_id === s2.filiere_id && e.site_id === s2.site_id && e.date >= (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)),
+                schedules: db.schedules.filter((x) => x.site_id === s2.site_id && (x.filiere_id === s2.filiere_id || (x.filiere_ids || []).includes(s2.filiere_id))),
+                presences: (db.presences || []).filter((x) => x.student_id === s2.id).map((x) => ({ date: x.date, module: ps.find((y) => y.id === x.presence_session_id)?.module })),
+                diplome: db.diplomas.find((d) => d.student_id === s2.id) || null
+              };
+            }
+            case "presence_info": {
+              const ps = (db.presence_sessions || []).find((x) => x.id === a.p_token);
+              if (!ps) return null;
+              return { module: ps.module, date: ps.date, site: db.sites.find((x) => x.id === ps.site_id)?.nom, ouverte: new Date(ps.expire_at) > /* @__PURE__ */ new Date(), expire_at: ps.expire_at, filieres: ps.filiere_ids.map((f) => db.filieres.find((x) => x.id === f)?.nom) };
+            }
+            case "marquer_presence": {
+              const ps = (db.presence_sessions || []).find((x) => x.id === a.p_token);
+              if (!ps) throw new Error("QR code inconnu.");
+              if (new Date(ps.expire_at) < /* @__PURE__ */ new Date()) throw new Error("La prise de pr\xE9sence de cette s\xE9ance est ferm\xE9e.");
+              const s2 = st(a.p_matricule);
+              if (!s2 || s2.code_acces !== String(a.p_code).trim()) throw new Error("Matricule ou code d'acc\xE8s incorrect.");
+              if (s2.site_id !== ps.site_id || !ps.filiere_ids.includes(s2.filiere_id)) throw new Error("Vous n'\xEAtes pas inscrit(e) \xE0 cette s\xE9ance.");
+              db.presences || (db.presences = []);
+              if (!db.presences.some((x) => x.presence_session_id === ps.id && x.student_id === s2.id)) db.presences.push({ id: uid(), presence_session_id: ps.id, student_id: s2.id, site_id: ps.site_id, date: ps.date, mode: "qr", created_at: (/* @__PURE__ */ new Date()).toISOString() });
+              save();
+              return { ok: true, nom: `${s2.prenom} ${s2.nom}`, module: ps.module, heure: (/* @__PURE__ */ new Date()).toTimeString().slice(0, 5) };
+            }
+            case "faire_sauvegarde": {
+              db.sauvegardes || (db.sauvegardes = []);
+              const { sauvegardes, audit_log, ...rest } = db;
+              const contenu = { app: "C-Tech MyAdmin", date: (/* @__PURE__ */ new Date()).toISOString(), tables: rest };
+              const r = { id: uid(), auto: !!a.p_auto, contenu, lignes: Object.values(rest).reduce((n, t) => n + (t?.length || 0), 0), taille: JSON.stringify(rest).length, par: currentUser?.nom_complet, created_at: (/* @__PURE__ */ new Date()).toISOString() };
+              db.sauvegardes.unshift(r);
+              db.sauvegardes = db.sauvegardes.slice(0, 5);
+              save();
+              return r.id;
+            }
+            case "liste_sauvegardes":
+              return (db.sauvegardes || []).map(({ contenu, ...x }) => x);
+            default:
+              throw new Error("Fonction indisponible en mode d\xE9veloppement : " + fn);
+          }
+        }
         async auditRange(from, to) {
           return structuredClone((this.db.audit_log || []).filter((a) => a.created_at >= new Date(from).toISOString() && a.created_at < new Date(to).toISOString()).reverse());
         }
@@ -595,22 +741,79 @@
   });
 
   // public/js/data/store.js
-  function emit(table) {
+  function emit(table, payload) {
     listeners.forEach((fn) => {
       try {
-        fn(table);
+        fn(table, payload);
       } catch (e) {
         console.error(e);
       }
     });
   }
-  var TABLES, SCOPED, listeners, cache, SupabaseBackend, backend, store;
+  function isNetwork(e) {
+    return !navigator.onLine || /fetch|network|Failed to fetch|NetworkError|Load failed/i.test(e?.message || String(e));
+  }
+  var TABLES, SCOPED, OFFLINE_OK, listeners, cache, SupabaseBackend, backend, store, offline;
   var init_store = __esm({
     "public/js/data/store.js"() {
       init_config();
       init_auth();
-      TABLES = ["settings", "sites", "secteurs", "filieres", "sessions", "profiles", "students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "activity", "jours_feries", "formateurs", "cours", "emargements", "pointages", "rapports", "fonds_dg_transferts"];
-      SCOPED = /* @__PURE__ */ new Set(["students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "activity", "emargements", "pointages", "rapports", "fonds_dg_transferts"]);
+      init_utils();
+      TABLES = [
+        "settings",
+        "sites",
+        "secteurs",
+        "filieres",
+        "sessions",
+        "profiles",
+        "students",
+        "payments",
+        "expenses",
+        "evaluations",
+        "grades",
+        "schedules",
+        "diplomas",
+        "activity",
+        "jours_feries",
+        "formateurs",
+        "cours",
+        "emargements",
+        "pointages",
+        "rapports",
+        "fonds_dg_transferts",
+        "notifications",
+        "alertes",
+        "alertes_vues",
+        "clotures",
+        "demandes_decaissement",
+        "budgets",
+        "relances",
+        "rapprochements",
+        "presence_sessions",
+        "presences"
+      ];
+      SCOPED = /* @__PURE__ */ new Set([
+        "students",
+        "payments",
+        "expenses",
+        "evaluations",
+        "grades",
+        "schedules",
+        "diplomas",
+        "activity",
+        "emargements",
+        "pointages",
+        "rapports",
+        "fonds_dg_transferts",
+        "clotures",
+        "demandes_decaissement",
+        "budgets",
+        "relances",
+        "rapprochements",
+        "presence_sessions",
+        "presences"
+      ]);
+      OFFLINE_OK = /* @__PURE__ */ new Set(["students", "payments", "expenses", "emargements", "pointages", "relances", "presences", "grades"]);
       listeners = /* @__PURE__ */ new Set();
       cache = /* @__PURE__ */ new Map();
       SupabaseBackend = class {
@@ -621,13 +824,41 @@
         async session() {
           const { data } = await this.sb.auth.getSession();
           if (!data.session) return null;
+          if (navigator.onLine) {
+            try {
+              const { data: aal } = await this.sb.auth.mfa.getAuthenticatorAssuranceLevel();
+              if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") return null;
+            } catch {
+            }
+          }
           const { data: p, error } = await this.sb.from("profiles").select("*").eq("id", data.session.user.id).maybeSingle();
+          if (error && isNetwork(error)) {
+            const c = offline.profile();
+            return c?.id === data.session.user.id ? c : null;
+          }
           if (error || !p || p.actif === false) return null;
+          offline.saveProfile(p);
           return p;
+        }
+        async rpc(fn, args = {}) {
+          const { data, error } = await this.sb.rpc(fn, args);
+          if (error) throw new Error(error.message);
+          return data;
+        }
+        get mfa() {
+          return this.sb.auth.mfa;
         }
         async signIn(email, password) {
           const { error } = await this.sb.auth.signInWithPassword({ email, password });
           if (error) throw new Error(error.message === "Invalid login credentials" ? "Email ou mot de passe incorrect." : error.message);
+          const { data: aal } = await this.sb.auth.mfa.getAuthenticatorAssuranceLevel();
+          if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
+            const { data: f } = await this.sb.auth.mfa.listFactors();
+            const e = new Error("Code de v\xE9rification requis");
+            e.code = "MFA_REQUIRED";
+            e.factorId = f?.totp?.find((x) => x.status === "verified")?.id;
+            throw e;
+          }
           const p = await this.session();
           if (!p) {
             await this.sb.auth.signOut();
@@ -641,12 +872,22 @@
         async list(table) {
           const out = [];
           const size = 1e3;
-          for (let from = 0; ; from += size) {
-            const { data, error } = await this.sb.from(table).select("*").range(from, from + size - 1);
-            if (error) throw new Error(error.message);
-            out.push(...data);
-            if (data.length < size) break;
+          try {
+            for (let from = 0; ; from += size) {
+              const q = this.sb.from(table).select("*").range(from, from + size - 1);
+              const { data, error } = await (table === "notifications" ? q.order("created_at", { ascending: false }) : q);
+              if (error) throw error;
+              out.push(...data);
+              if (data.length < size || table === "notifications") break;
+            }
+          } catch (e) {
+            if (isNetwork(e)) {
+              const c = await offline.get(table);
+              if (c) return c;
+            }
+            throw new Error(e.message || String(e));
           }
+          if (table !== "notifications") offline.put(table, out);
           return out;
         }
         async insert(table, row) {
@@ -731,8 +972,13 @@
           } catch {
           }
         }
+        async downloadBackup(id) {
+          const { data, error } = await this.sb.from("sauvegardes").select("contenu").eq("id", id).single();
+          if (error) throw new Error(error.message);
+          return data.contenu;
+        }
         subscribe(onChange) {
-          this.sb.channel("ctech-db").on("postgres_changes", { event: "*", schema: "public" }, (payload) => onChange(payload.table)).subscribe();
+          this.sb.channel("ctech-db").on("postgres_changes", { event: "*", schema: "public" }, (payload) => onChange(payload.table, payload)).subscribe();
         }
       };
       backend = null;
@@ -750,9 +996,9 @@
               const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/+esm");
               const client = createClient(ENV.SUPABASE_URL, ENV.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
               backend = new SupabaseBackend(client);
-              backend.subscribe((table) => {
+              backend.subscribe((table, payload) => {
                 cache.delete(table);
-                emit(table);
+                emit(table, payload);
               });
             } catch (e) {
               console.error("Supabase indisponible", e);
@@ -781,11 +1027,26 @@
           backend.auditLogin?.();
           return this.user;
         },
+        async verifyMfa(factorId, code) {
+          const { error } = await backend.mfa.challengeAndVerify({ factorId, code: String(code).trim() });
+          if (error) throw new Error(/invalid|expired/i.test(error.message) ? "Code incorrect ou expir\xE9." : error.message);
+          this.user = await backend.session();
+          if (!this.user) throw new Error("Profil introuvable ou d\xE9sactiv\xE9.");
+          setCurrentUser(this.user);
+          cache.clear();
+          backend.auditLogin?.();
+          return this.user;
+        },
         async signOut() {
           await backend.signOut();
           this.user = null;
           setCurrentUser(null);
           cache.clear();
+          offline.clear();
+          try {
+            localStorage.removeItem("ctech.profile");
+          } catch {
+          }
         },
         async refreshUser() {
           this.user = await backend.session();
@@ -809,7 +1070,14 @@
           return Promise.all(tables.map((t) => this.all(t)));
         },
         async insert(table, row, logLabel) {
-          const r = await backend.insert(table, row);
+          if (backend.mode === "supabase" && !navigator.onLine && OFFLINE_OK.has(table)) return this.queueInsert(table, row);
+          let r;
+          try {
+            r = await backend.insert(table, row);
+          } catch (e) {
+            if (backend.mode === "supabase" && OFFLINE_OK.has(table) && /fetch|network|Failed/i.test(e.message)) return this.queueInsert(table, row);
+            throw e;
+          }
           cache.delete(table);
           emit(table);
           if (logLabel) this.log("cr\xE9ation", table, logLabel, r.site_id).catch(() => {
@@ -874,8 +1142,8 @@
         },
         /** Mise à jour de sa propre fiche (champs personnels uniquement) */
         async updateOwnProfile(patch) {
-          const allowed = ["prenom", "nom", "nom_complet", "username", "telephone", "adresse", "photo", "avatar"];
-          const clean = Object.fromEntries(Object.entries(patch).filter(([k2]) => allowed.includes(k2)));
+          const allowed2 = ["prenom", "nom", "nom_complet", "username", "telephone", "adresse", "photo", "avatar"];
+          const clean = Object.fromEntries(Object.entries(patch).filter(([k2]) => allowed2.includes(k2)));
           await backend.update("profiles", this.user.id, clean);
           cache.delete("profiles");
           emit("profiles");
@@ -902,11 +1170,109 @@
         invalidate(table) {
           table ? cache.delete(table) : cache.clear();
         },
+        async rpc(fn, args) {
+          return backend.rpc(fn, args);
+        },
+        async downloadBackup(id) {
+          return backend.downloadBackup(id);
+        },
+        get mfa() {
+          return backend.mfa;
+        },
+        /* ---------- Hors-ligne : file d'attente des saisies ---------- */
+        async queueInsert(table, row) {
+          const r = { id: row.id || uid(), ...row, created_at: (/* @__PURE__ */ new Date()).toISOString(), _pending: true };
+          offline.enqueue({ table, row: { ...r, _pending: void 0 } });
+          const rows = await (cache.get(table) || offline.get(table) || []);
+          cache.set(table, Promise.resolve([...rows || [], r]));
+          emit(table);
+          emit("_queue");
+          return r;
+        },
+        pending() {
+          return offline.queue();
+        },
+        /** Envoie les saisies faites hors connexion ; renvoie { ok, errors } */
+        async sync() {
+          const q = offline.queue();
+          if (!q.length || !navigator.onLine || backend.mode !== "supabase") return { ok: 0, errors: [] };
+          let ok = 0;
+          const errors = [];
+          const rest = [];
+          for (const item of q) {
+            try {
+              const { _pending, ...clean } = item.row;
+              delete clean.created_at;
+              await backend.insert(item.table, clean);
+              ok++;
+              cache.delete(item.table);
+              emit(item.table);
+            } catch (e) {
+              if (isNetwork(e)) {
+                rest.push(item);
+              } else errors.push({ ...item, error: e.message });
+            }
+          }
+          offline.setQueue([...rest, ...offline.queue().slice(q.length)]);
+          if (errors.length) offline.addFailed(errors);
+          emit("_queue");
+          return { ok, errors };
+        },
+        failed() {
+          return offline.failed();
+        },
+        clearFailed() {
+          offline.setFailed([]);
+          emit("_queue");
+        },
         on(fn) {
           listeners.add(fn);
           return () => listeners.delete(fn);
         }
       };
+      offline = /* @__PURE__ */ (() => {
+        let dbp = null;
+        const db = () => dbp || (dbp = new Promise((res, rej) => {
+          const r = indexedDB.open("ctech-offline", 1);
+          r.onupgradeneeded = () => r.result.createObjectStore("tables");
+          r.onsuccess = () => res(r.result);
+          r.onerror = () => rej(r.error);
+        }));
+        const tx = async (mode, fn) => {
+          try {
+            const d = await db();
+            return await new Promise((res, rej) => {
+              const t = d.transaction("tables", mode);
+              const req = fn(t.objectStore("tables"));
+              t.oncomplete = () => res(req?.result);
+              t.onerror = () => rej(t.error);
+            });
+          } catch {
+            return null;
+          }
+        };
+        const ls = (k2, v) => {
+          try {
+            if (v === void 0) return JSON.parse(localStorage.getItem(k2) || "null");
+            localStorage.setItem(k2, JSON.stringify(v));
+          } catch {
+            return null;
+          }
+        };
+        return {
+          get: (table) => tx("readonly", (s) => s.get(table)),
+          put: (table, rows) => tx("readwrite", (s) => s.put(rows, table)),
+          clear: () => tx("readwrite", (s) => s.clear()),
+          profile: () => ls("ctech.profile"),
+          saveProfile: (p) => ls("ctech.profile", p),
+          queue: () => ls("ctech.queue") || [],
+          setQueue: (q) => ls("ctech.queue", q),
+          enqueue: (item) => ls("ctech.queue", [...ls("ctech.queue") || [], item]),
+          failed: () => ls("ctech.queue.failed") || [],
+          setFailed: (f) => ls("ctech.queue.failed", f),
+          addFailed: (f) => ls("ctech.queue.failed", [...ls("ctech.queue.failed") || [], ...f])
+        };
+      })();
     }
   });
 
@@ -999,15 +1365,15 @@
       footer: `${extraFooter}<button class="btn btn-ghost" data-close type="button">Annuler</button>
              <button class="btn btn-primary" type="button" data-submit><i class="fa-solid fa-check"></i> ${esc(submitLabel)}</button>`
     });
-    const form = m.el.querySelector("#mf");
+    const form2 = m.el.querySelector("#mf");
     const btn = m.el.querySelector("[data-submit]");
     const submit = async () => {
-      if (!form.reportValidity()) return;
+      if (!form2.reportValidity()) return;
       btn.disabled = true;
       const prev = btn.innerHTML;
       btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Enregistrement\u2026';
       try {
-        await onSubmit(form, m);
+        await onSubmit(form2, m);
         m.close();
       } catch (e) {
         console.error(e);
@@ -1018,11 +1384,11 @@
       }
     };
     btn.onclick = submit;
-    form.addEventListener("submit", (e) => {
+    form2.addEventListener("submit", (e) => {
       e.preventDefault();
       submit();
     });
-    onMount?.(form, m);
+    onMount?.(form2, m);
     return m;
   }
   function dropdown(anchor, html, { align = "right", width } = {}) {
@@ -1232,6 +1598,218 @@ ${extra(acc)}
       ];
       CACHE = {};
       AVATAR_KEYS = DEF.map((_, i) => `av-${i + 1}`);
+    }
+  });
+
+  // public/js/notify.js
+  async function myNotifications(force = false) {
+    try {
+      return (await store.all("notifications", { force })).filter((n) => n.user_id === store.user?.id).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    } catch {
+      return [];
+    }
+  }
+  async function refreshBell() {
+    const list = await myNotifications();
+    const n = list.filter((x) => !x.lu_at).length;
+    const b = document.getElementById("notif-count");
+    if (b) {
+      b.textContent = n > 99 ? "99+" : String(n);
+      b.classList.toggle("hidden", !n);
+    }
+    const btn = document.querySelector("[data-action=notifs]");
+    if (btn) btn.setAttribute("aria-label", `Notifications${n ? ` (${n} non lue${n > 1 ? "s" : ""})` : ""}`);
+    document.title = document.title.replace(/^\(\d+\+?\) /, "");
+    if (n) document.title = `(${n > 99 ? "99+" : n}) ${document.title}`;
+    return n;
+  }
+  async function markRead(ids) {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    for (const id of ids) {
+      try {
+        await store.update("notifications", id, { lu_at: now });
+      } catch {
+      }
+    }
+    await refreshBell();
+  }
+  async function markUnread(id) {
+    await store.update("notifications", id, { lu_at: null });
+    await refreshBell();
+  }
+  function openNotification(n, { onChange } = {}) {
+    const nv = NIVEAUX[n.niveau] || NIVEAUX.info;
+    const t = TYPES_NOTIF[n.type] || TYPES_NOTIF.info;
+    const m = modal({
+      size: "sm",
+      body: `<div class="notif-modal">
+      <div class="dialog-icon tone-${nv.tone}"><i class="fa-solid ${t.icon}"></i></div>
+      <div class="flex" style="justify-content:center;gap:.4rem;flex-wrap:wrap"><span class="badge tone-${nv.tone}">${nv.label}</span><span class="badge tone-primary plain">${t.label}</span></div>
+      <h3>${esc(n.titre)}</h3>
+      <p class="notif-msg">${esc(n.message || "")}</p>
+      ${n.data?.par ? `<p class="small muted">Envoy\xE9e par ${esc(n.data.par)}</p>` : ""}
+      <p class="tiny muted"><i class="fa-regular fa-clock"></i> ${new Date(n.created_at).toLocaleString("fr-FR", { dateStyle: "full", timeStyle: "short" })}</p>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" data-unread><i class="fa-regular fa-envelope"></i> Marquer non lue</button>
+        ${n.lien ? `<a class="btn btn-primary" href="${esc(n.lien)}" data-close><i class="fa-solid fa-arrow-right"></i> Ouvrir</a>` : '<button class="btn btn-primary" data-close>Fermer</button>'}
+      </div></div>`
+    });
+    m.el.classList.add("center-sm");
+    if (!n.lu_at) {
+      n.lu_at = (/* @__PURE__ */ new Date()).toISOString();
+      markRead([n.id]).then(() => onChange?.());
+    }
+    m.el.querySelector("[data-unread]").onclick = async () => {
+      n.lu_at = null;
+      await markUnread(n.id);
+      m.close();
+      onChange?.();
+    };
+  }
+  function notifRow(n) {
+    const nv = NIVEAUX[n.niveau] || NIVEAUX.info;
+    const t = TYPES_NOTIF[n.type] || TYPES_NOTIF.info;
+    return `<button class="notif-row ${n.lu_at ? "" : "unread"}" data-notif="${n.id}">
+    <span class="kpi-icon tone-${nv.tone}"><i class="fa-solid ${t.icon}"></i></span>
+    <span class="grow"><b>${esc(n.titre)}</b><span class="notif-sub">${esc(n.message || "")}</span><small>${ago(n.created_at)}</small></span>
+    ${n.lu_at ? "" : '<span class="unread-dot" aria-label="Non lue"></span>'}</button>`;
+  }
+  async function bellPanel(anchor) {
+    let tab = "non_lues";
+    let list = await myNotifications(true);
+    const box = dropdown(anchor, '<div class="notif-panel"></div>', { width: "min(26rem, 94vw)" });
+    const panel = box.querySelector(".notif-panel");
+    const draw = () => {
+      const unread = list.filter((n) => !n.lu_at).length;
+      const rows = list.filter((n) => tab === "toutes" || (tab === "non_lues" ? !n.lu_at : n.lu_at)).slice(0, 30);
+      panel.innerHTML = `<div class="notif-head"><b>Notifications</b>${unread ? `<span class="badge tone-danger">${unread} non lue${unread > 1 ? "s" : ""}</span>` : ""}
+        <button class="btn btn-sm btn-ghost" data-all ${unread ? "" : "disabled"}><i class="fa-solid fa-check-double"></i> Tout marquer comme lu</button></div>
+      <div class="segmented notif-tabs">${[["non_lues", `Non lues (${unread})`], ["lues", "Lues"], ["toutes", `Toutes (${list.length})`]].map(([k2, l]) => `<button data-tab="${k2}" class="${tab === k2 ? "active" : ""}">${l}</button>`).join("")}</div>
+      <div class="notif-list">${rows.length ? rows.map(notifRow).join("") : `<div class="empty small" style="padding:1.5rem"><i class="fa-regular fa-bell-slash"></i><p>${tab === "non_lues" ? "Vous \xEAtes \xE0 jour : aucune notification non lue." : "Aucune notification."}</p></div>`}</div>
+      <a class="notif-foot" href="#/notifications"><i class="fa-solid fa-inbox"></i> Ouvrir le centre de notifications</a>`;
+    };
+    draw();
+    panel.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const t = e.target.closest("[data-tab]");
+      if (t) {
+        tab = t.dataset.tab;
+        draw();
+        return;
+      }
+      if (e.target.closest("[data-all]")) {
+        await markRead(list.filter((n) => !n.lu_at).map((n) => n.id));
+        list.forEach((n) => {
+          n.lu_at || (n.lu_at = (/* @__PURE__ */ new Date()).toISOString());
+        });
+        draw();
+        toast("Toutes les notifications sont marqu\xE9es comme lues");
+        return;
+      }
+      const r = e.target.closest("[data-notif]");
+      if (r) {
+        box.remove();
+        openNotification(list.find((n) => n.id === r.dataset.notif));
+      }
+      if (e.target.closest(".notif-foot")) box.remove();
+    });
+  }
+  async function upcomingAlerts(force = false) {
+    try {
+      const now = Date.now();
+      return (await store.all("alertes", { force })).filter((a) => !a.annulee && new Date(a.date_reunion).getTime() > now && (!a.site_ids || !store.user?.site_id || store.user.role === "super_admin" || a.site_ids.includes(store.user.site_id))).sort((a, b) => a.date_reunion.localeCompare(b.date_reunion));
+    } catch {
+      return [];
+    }
+  }
+  function countdown(d) {
+    const ms = new Date(d) - Date.now();
+    if (ms <= 0) return "maintenant";
+    const j = Math.floor(ms / 864e5), h = Math.floor(ms % 864e5 / 36e5), mn = Math.floor(ms % 36e5 / 6e4);
+    return j ? `dans ${j} jour${j > 1 ? "s" : ""} ${h} h` : h ? `dans ${h} h ${String(mn).padStart(2, "0")} min` : `dans ${mn} min`;
+  }
+  async function showAlertPopups({ only = null, force = false } = {}) {
+    const list = only ? [only] : await upcomingAlerts(true);
+    const queue = list.filter((a) => force || !shownThisLoad.has(a.id));
+    for (const a of queue) {
+      shownThisLoad.add(a.id);
+      await new Promise((resolve) => {
+        const urgent = a.type === "urgent";
+        const m = modal({
+          size: "sm",
+          body: `<div class="alert-pop ${urgent ? "urgent" : ""}">
+          <div class="alert-pop-band"><i class="fa-solid ${a.type === "reunion" ? "fa-people-group" : urgent ? "fa-triangle-exclamation" : "fa-bullhorn"}"></i>
+            <span>${a.type === "reunion" ? "RAPPEL DE R\xC9UNION" : urgent ? "ALERTE URGENTE" : "ANNONCE"}</span></div>
+          <h3>${esc(a.titre)}</h3>
+          ${a.message ? `<p>${esc(a.message)}</p>` : ""}
+          <div class="alert-pop-when">
+            <div><i class="fa-regular fa-calendar"></i><b class="cap">${new Date(a.date_reunion).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</b></div>
+            <div><i class="fa-regular fa-clock"></i><b>${new Date(a.date_reunion).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</b> <span class="tag" data-cd>${countdown(a.date_reunion)}</span></div>
+            ${a.lieu ? `<div><i class="fa-solid fa-location-dot"></i><b>${esc(a.lieu)}</b></div>` : ""}
+            ${a.lien_visio ? `<div><i class="fa-solid fa-video"></i><a href="${esc(a.lien_visio)}" target="_blank" rel="noopener">Rejoindre en visioconf\xE9rence</a></div>` : ""}
+          </div>
+          <p class="tiny muted">Convoqu\xE9e par ${esc(a.created_by_nom || "la Direction")} \xB7 ce rappel s'affichera \xE0 chaque ouverture de l'application jusqu'\xE0 la date de la r\xE9union.</p>
+          <div class="dialog-actions"><button class="btn btn-ghost" data-close>Me le rappeler</button><button class="btn btn-primary" data-ok><i class="fa-solid fa-check"></i> J'ai pris connaissance</button></div>
+        </div>`,
+          onClose: resolve
+        });
+        m.el.classList.add("center-sm");
+        const t = setInterval(() => {
+          const c = m.el.querySelector("[data-cd]");
+          if (c) c.textContent = countdown(a.date_reunion);
+          else clearInterval(t);
+        }, 3e4);
+        store.rpc("alerte_vue", { p_id: a.id, p_confirme: false }).catch(() => {
+        });
+        m.el.querySelector("[data-ok]").onclick = () => {
+          store.rpc("alerte_vue", { p_id: a.id, p_confirme: true }).catch(() => {
+          });
+          m.close();
+        };
+      });
+    }
+  }
+  function wireRealtime() {
+    return store.on(async (table, payload) => {
+      if (table === "notifications") {
+        const n = await refreshBell();
+        if (payload?.eventType === "INSERT" && payload.new?.user_id === store.user?.id) {
+          toast(`\u{1F514} ${payload.new.titre}`, payload.new.niveau === "urgent" ? "error" : "info", 6e3);
+          try {
+            navigator.vibrate?.(120);
+          } catch {
+          }
+        }
+        return n;
+      }
+      if (table === "alertes" && payload?.eventType === "INSERT" && store.user) {
+        const a = payload.new;
+        if (!a.annulee && new Date(a.date_reunion) > /* @__PURE__ */ new Date() && (!a.site_ids || store.user.role === "super_admin" || a.site_ids.includes(store.user.site_id))) showAlertPopups({ only: a });
+      }
+    });
+  }
+  var NIVEAUX, TYPES_NOTIF, shownThisLoad;
+  var init_notify = __esm({
+    "public/js/notify.js"() {
+      init_store();
+      init_utils();
+      init_ui();
+      NIVEAUX = {
+        info: { label: "Information", tone: "primary", icon: "fa-circle-info" },
+        succes: { label: "Succ\xE8s", tone: "success", icon: "fa-circle-check" },
+        attention: { label: "Attention", tone: "warning", icon: "fa-triangle-exclamation" },
+        urgent: { label: "Urgent", tone: "danger", icon: "fa-bell" }
+      };
+      TYPES_NOTIF = {
+        info: { label: "Information", icon: "fa-circle-info" },
+        finance: { label: "Finances", icon: "fa-sack-dollar" },
+        validation: { label: "Validation", icon: "fa-stamp" },
+        cloture: { label: "Cl\xF4ture de caisse", icon: "fa-cash-register" },
+        budget: { label: "Budget", icon: "fa-chart-pie" },
+        reunion: { label: "R\xE9unions & alertes", icon: "fa-people-group" },
+        systeme: { label: "Syst\xE8me", icon: "fa-gear" }
+      };
+      shownThisLoad = /* @__PURE__ */ new Set();
     }
   });
 
@@ -1615,6 +2193,1662 @@ ${extra(acc)}
     }
   });
 
+  // node_modules/qrcode-generator/dist/qrcode.mjs
+  var qrcode, QRMode, QRErrorCorrectionLevel, QRMaskPattern, QRUtil, QRMath, qrPolynomial, QRRSBlock, qrBitBuffer, qrNumber, qrAlphaNum, qr8BitByte, qrKanji, byteArrayOutputStream, base64EncodeOutputStream, base64DecodeInputStream, gifImage, createDataURL, qrcode_default, stringToBytes;
+  var init_qrcode = __esm({
+    "node_modules/qrcode-generator/dist/qrcode.mjs"() {
+      qrcode = function(typeNumber, errorCorrectionLevel) {
+        const PAD0 = 236;
+        const PAD1 = 17;
+        let _typeNumber = typeNumber;
+        const _errorCorrectionLevel = QRErrorCorrectionLevel[errorCorrectionLevel];
+        let _modules = null;
+        let _moduleCount = 0;
+        let _dataCache = null;
+        const _dataList = [];
+        const _this = {};
+        const makeImpl = function(test, maskPattern) {
+          _moduleCount = _typeNumber * 4 + 17;
+          _modules = function(moduleCount) {
+            const modules = new Array(moduleCount);
+            for (let row = 0; row < moduleCount; row += 1) {
+              modules[row] = new Array(moduleCount);
+              for (let col = 0; col < moduleCount; col += 1) {
+                modules[row][col] = null;
+              }
+            }
+            return modules;
+          }(_moduleCount);
+          setupPositionProbePattern(0, 0);
+          setupPositionProbePattern(_moduleCount - 7, 0);
+          setupPositionProbePattern(0, _moduleCount - 7);
+          setupPositionAdjustPattern();
+          setupTimingPattern();
+          setupTypeInfo(test, maskPattern);
+          if (_typeNumber >= 7) {
+            setupTypeNumber(test);
+          }
+          if (_dataCache == null) {
+            _dataCache = createData(_typeNumber, _errorCorrectionLevel, _dataList);
+          }
+          mapData(_dataCache, maskPattern);
+        };
+        const setupPositionProbePattern = function(row, col) {
+          for (let r = -1; r <= 7; r += 1) {
+            if (row + r <= -1 || _moduleCount <= row + r) continue;
+            for (let c = -1; c <= 7; c += 1) {
+              if (col + c <= -1 || _moduleCount <= col + c) continue;
+              if (0 <= r && r <= 6 && (c == 0 || c == 6) || 0 <= c && c <= 6 && (r == 0 || r == 6) || 2 <= r && r <= 4 && 2 <= c && c <= 4) {
+                _modules[row + r][col + c] = true;
+              } else {
+                _modules[row + r][col + c] = false;
+              }
+            }
+          }
+        };
+        const getBestMaskPattern = function() {
+          let minLostPoint = 0;
+          let pattern = 0;
+          for (let i = 0; i < 8; i += 1) {
+            makeImpl(true, i);
+            const lostPoint = QRUtil.getLostPoint(_this);
+            if (i == 0 || minLostPoint > lostPoint) {
+              minLostPoint = lostPoint;
+              pattern = i;
+            }
+          }
+          return pattern;
+        };
+        const setupTimingPattern = function() {
+          for (let r = 8; r < _moduleCount - 8; r += 1) {
+            if (_modules[r][6] != null) {
+              continue;
+            }
+            _modules[r][6] = r % 2 == 0;
+          }
+          for (let c = 8; c < _moduleCount - 8; c += 1) {
+            if (_modules[6][c] != null) {
+              continue;
+            }
+            _modules[6][c] = c % 2 == 0;
+          }
+        };
+        const setupPositionAdjustPattern = function() {
+          const pos = QRUtil.getPatternPosition(_typeNumber);
+          for (let i = 0; i < pos.length; i += 1) {
+            for (let j = 0; j < pos.length; j += 1) {
+              const row = pos[i];
+              const col = pos[j];
+              if (_modules[row][col] != null) {
+                continue;
+              }
+              for (let r = -2; r <= 2; r += 1) {
+                for (let c = -2; c <= 2; c += 1) {
+                  if (r == -2 || r == 2 || c == -2 || c == 2 || r == 0 && c == 0) {
+                    _modules[row + r][col + c] = true;
+                  } else {
+                    _modules[row + r][col + c] = false;
+                  }
+                }
+              }
+            }
+          }
+        };
+        const setupTypeNumber = function(test) {
+          const bits = QRUtil.getBCHTypeNumber(_typeNumber);
+          for (let i = 0; i < 18; i += 1) {
+            const mod = !test && (bits >> i & 1) == 1;
+            _modules[Math.floor(i / 3)][i % 3 + _moduleCount - 8 - 3] = mod;
+          }
+          for (let i = 0; i < 18; i += 1) {
+            const mod = !test && (bits >> i & 1) == 1;
+            _modules[i % 3 + _moduleCount - 8 - 3][Math.floor(i / 3)] = mod;
+          }
+        };
+        const setupTypeInfo = function(test, maskPattern) {
+          const data = _errorCorrectionLevel << 3 | maskPattern;
+          const bits = QRUtil.getBCHTypeInfo(data);
+          for (let i = 0; i < 15; i += 1) {
+            const mod = !test && (bits >> i & 1) == 1;
+            if (i < 6) {
+              _modules[i][8] = mod;
+            } else if (i < 8) {
+              _modules[i + 1][8] = mod;
+            } else {
+              _modules[_moduleCount - 15 + i][8] = mod;
+            }
+          }
+          for (let i = 0; i < 15; i += 1) {
+            const mod = !test && (bits >> i & 1) == 1;
+            if (i < 8) {
+              _modules[8][_moduleCount - i - 1] = mod;
+            } else if (i < 9) {
+              _modules[8][15 - i - 1 + 1] = mod;
+            } else {
+              _modules[8][15 - i - 1] = mod;
+            }
+          }
+          _modules[_moduleCount - 8][8] = !test;
+        };
+        const mapData = function(data, maskPattern) {
+          let inc = -1;
+          let row = _moduleCount - 1;
+          let bitIndex = 7;
+          let byteIndex = 0;
+          const maskFunc = QRUtil.getMaskFunction(maskPattern);
+          for (let col = _moduleCount - 1; col > 0; col -= 2) {
+            if (col == 6) col -= 1;
+            while (true) {
+              for (let c = 0; c < 2; c += 1) {
+                if (_modules[row][col - c] == null) {
+                  let dark = false;
+                  if (byteIndex < data.length) {
+                    dark = (data[byteIndex] >>> bitIndex & 1) == 1;
+                  }
+                  const mask = maskFunc(row, col - c);
+                  if (mask) {
+                    dark = !dark;
+                  }
+                  _modules[row][col - c] = dark;
+                  bitIndex -= 1;
+                  if (bitIndex == -1) {
+                    byteIndex += 1;
+                    bitIndex = 7;
+                  }
+                }
+              }
+              row += inc;
+              if (row < 0 || _moduleCount <= row) {
+                row -= inc;
+                inc = -inc;
+                break;
+              }
+            }
+          }
+        };
+        const createBytes = function(buffer, rsBlocks) {
+          let offset = 0;
+          let maxDcCount = 0;
+          let maxEcCount = 0;
+          const dcdata = new Array(rsBlocks.length);
+          const ecdata = new Array(rsBlocks.length);
+          for (let r = 0; r < rsBlocks.length; r += 1) {
+            const dcCount = rsBlocks[r].dataCount;
+            const ecCount = rsBlocks[r].totalCount - dcCount;
+            maxDcCount = Math.max(maxDcCount, dcCount);
+            maxEcCount = Math.max(maxEcCount, ecCount);
+            dcdata[r] = new Array(dcCount);
+            for (let i = 0; i < dcdata[r].length; i += 1) {
+              dcdata[r][i] = 255 & buffer.getBuffer()[i + offset];
+            }
+            offset += dcCount;
+            const rsPoly = QRUtil.getErrorCorrectPolynomial(ecCount);
+            const rawPoly = qrPolynomial(dcdata[r], rsPoly.getLength() - 1);
+            const modPoly = rawPoly.mod(rsPoly);
+            ecdata[r] = new Array(rsPoly.getLength() - 1);
+            for (let i = 0; i < ecdata[r].length; i += 1) {
+              const modIndex = i + modPoly.getLength() - ecdata[r].length;
+              ecdata[r][i] = modIndex >= 0 ? modPoly.getAt(modIndex) : 0;
+            }
+          }
+          let totalCodeCount = 0;
+          for (let i = 0; i < rsBlocks.length; i += 1) {
+            totalCodeCount += rsBlocks[i].totalCount;
+          }
+          const data = new Array(totalCodeCount);
+          let index = 0;
+          for (let i = 0; i < maxDcCount; i += 1) {
+            for (let r = 0; r < rsBlocks.length; r += 1) {
+              if (i < dcdata[r].length) {
+                data[index] = dcdata[r][i];
+                index += 1;
+              }
+            }
+          }
+          for (let i = 0; i < maxEcCount; i += 1) {
+            for (let r = 0; r < rsBlocks.length; r += 1) {
+              if (i < ecdata[r].length) {
+                data[index] = ecdata[r][i];
+                index += 1;
+              }
+            }
+          }
+          return data;
+        };
+        const createData = function(typeNumber2, errorCorrectionLevel2, dataList) {
+          const rsBlocks = QRRSBlock.getRSBlocks(typeNumber2, errorCorrectionLevel2);
+          const buffer = qrBitBuffer();
+          for (let i = 0; i < dataList.length; i += 1) {
+            const data = dataList[i];
+            buffer.put(data.getMode(), 4);
+            buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber2));
+            data.write(buffer);
+          }
+          let totalDataCount = 0;
+          for (let i = 0; i < rsBlocks.length; i += 1) {
+            totalDataCount += rsBlocks[i].dataCount;
+          }
+          if (buffer.getLengthInBits() > totalDataCount * 8) {
+            throw "code length overflow. (" + buffer.getLengthInBits() + ">" + totalDataCount * 8 + ")";
+          }
+          if (buffer.getLengthInBits() + 4 <= totalDataCount * 8) {
+            buffer.put(0, 4);
+          }
+          while (buffer.getLengthInBits() % 8 != 0) {
+            buffer.putBit(false);
+          }
+          while (true) {
+            if (buffer.getLengthInBits() >= totalDataCount * 8) {
+              break;
+            }
+            buffer.put(PAD0, 8);
+            if (buffer.getLengthInBits() >= totalDataCount * 8) {
+              break;
+            }
+            buffer.put(PAD1, 8);
+          }
+          return createBytes(buffer, rsBlocks);
+        };
+        _this.addData = function(data, mode) {
+          mode = mode || "Byte";
+          let newData = null;
+          switch (mode) {
+            case "Numeric":
+              newData = qrNumber(data);
+              break;
+            case "Alphanumeric":
+              newData = qrAlphaNum(data);
+              break;
+            case "Byte":
+              newData = qr8BitByte(data);
+              break;
+            case "Kanji":
+              newData = qrKanji(data);
+              break;
+            default:
+              throw "mode:" + mode;
+          }
+          _dataList.push(newData);
+          _dataCache = null;
+        };
+        _this.isDark = function(row, col) {
+          if (row < 0 || _moduleCount <= row || col < 0 || _moduleCount <= col) {
+            throw row + "," + col;
+          }
+          return _modules[row][col];
+        };
+        _this.getModuleCount = function() {
+          return _moduleCount;
+        };
+        _this.make = function() {
+          if (_typeNumber < 1) {
+            let typeNumber2 = 1;
+            for (; typeNumber2 < 40; typeNumber2++) {
+              const rsBlocks = QRRSBlock.getRSBlocks(typeNumber2, _errorCorrectionLevel);
+              const buffer = qrBitBuffer();
+              for (let i = 0; i < _dataList.length; i++) {
+                const data = _dataList[i];
+                buffer.put(data.getMode(), 4);
+                buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber2));
+                data.write(buffer);
+              }
+              let totalDataCount = 0;
+              for (let i = 0; i < rsBlocks.length; i++) {
+                totalDataCount += rsBlocks[i].dataCount;
+              }
+              if (buffer.getLengthInBits() <= totalDataCount * 8) {
+                break;
+              }
+            }
+            _typeNumber = typeNumber2;
+          }
+          makeImpl(false, getBestMaskPattern());
+        };
+        _this.createTableTag = function(cellSize, margin) {
+          cellSize = cellSize || 2;
+          margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+          let qrHtml = "";
+          qrHtml += '<table style="';
+          qrHtml += " border-width: 0px; border-style: none;";
+          qrHtml += " border-collapse: collapse;";
+          qrHtml += " padding: 0px; margin: " + margin + "px;";
+          qrHtml += '">';
+          qrHtml += "<tbody>";
+          for (let r = 0; r < _this.getModuleCount(); r += 1) {
+            qrHtml += "<tr>";
+            for (let c = 0; c < _this.getModuleCount(); c += 1) {
+              qrHtml += '<td style="';
+              qrHtml += " border-width: 0px; border-style: none;";
+              qrHtml += " border-collapse: collapse;";
+              qrHtml += " padding: 0px; margin: 0px;";
+              qrHtml += " width: " + cellSize + "px;";
+              qrHtml += " height: " + cellSize + "px;";
+              qrHtml += " background-color: ";
+              qrHtml += _this.isDark(r, c) ? "#000000" : "#ffffff";
+              qrHtml += ";";
+              qrHtml += '"/>';
+            }
+            qrHtml += "</tr>";
+          }
+          qrHtml += "</tbody>";
+          qrHtml += "</table>";
+          return qrHtml;
+        };
+        _this.createSvgTag = function(cellSize, margin, alt, title) {
+          let opts = {};
+          if (typeof arguments[0] == "object") {
+            opts = arguments[0];
+            cellSize = opts.cellSize;
+            margin = opts.margin;
+            alt = opts.alt;
+            title = opts.title;
+          }
+          cellSize = cellSize || 2;
+          margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+          alt = typeof alt === "string" ? { text: alt } : alt || {};
+          alt.text = alt.text || null;
+          alt.id = alt.text ? alt.id || "qrcode-description" : null;
+          title = typeof title === "string" ? { text: title } : title || {};
+          title.text = title.text || null;
+          title.id = title.text ? title.id || "qrcode-title" : null;
+          const size = _this.getModuleCount() * cellSize + margin * 2;
+          let c, mc, r, mr, qrSvg = "", rect;
+          rect = "l" + cellSize + ",0 0," + cellSize + " -" + cellSize + ",0 0,-" + cellSize + "z ";
+          qrSvg += '<svg version="1.1" xmlns="http://www.w3.org/2000/svg"';
+          qrSvg += !opts.scalable ? ' width="' + size + 'px" height="' + size + 'px"' : "";
+          qrSvg += ' viewBox="0 0 ' + size + " " + size + '" ';
+          qrSvg += ' preserveAspectRatio="xMinYMin meet"';
+          qrSvg += title.text || alt.text ? ' role="img" aria-labelledby="' + escapeXml([title.id, alt.id].join(" ").trim()) + '"' : "";
+          qrSvg += ">";
+          qrSvg += title.text ? '<title id="' + escapeXml(title.id) + '">' + escapeXml(title.text) + "</title>" : "";
+          qrSvg += alt.text ? '<description id="' + escapeXml(alt.id) + '">' + escapeXml(alt.text) + "</description>" : "";
+          qrSvg += '<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>';
+          qrSvg += '<path d="';
+          for (r = 0; r < _this.getModuleCount(); r += 1) {
+            mr = r * cellSize + margin;
+            for (c = 0; c < _this.getModuleCount(); c += 1) {
+              if (_this.isDark(r, c)) {
+                mc = c * cellSize + margin;
+                qrSvg += "M" + mc + "," + mr + rect;
+              }
+            }
+          }
+          qrSvg += '" stroke="transparent" fill="black"/>';
+          qrSvg += "</svg>";
+          return qrSvg;
+        };
+        _this.createDataURL = function(cellSize, margin) {
+          cellSize = cellSize || 2;
+          margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+          const size = _this.getModuleCount() * cellSize + margin * 2;
+          const min = margin;
+          const max = size - margin;
+          return createDataURL(size, size, function(x, y) {
+            if (min <= x && x < max && min <= y && y < max) {
+              const c = Math.floor((x - min) / cellSize);
+              const r = Math.floor((y - min) / cellSize);
+              return _this.isDark(r, c) ? 0 : 1;
+            } else {
+              return 1;
+            }
+          });
+        };
+        _this.createImgTag = function(cellSize, margin, alt) {
+          cellSize = cellSize || 2;
+          margin = typeof margin == "undefined" ? cellSize * 4 : margin;
+          const size = _this.getModuleCount() * cellSize + margin * 2;
+          let img = "";
+          img += "<img";
+          img += ' src="';
+          img += _this.createDataURL(cellSize, margin);
+          img += '"';
+          img += ' width="';
+          img += size;
+          img += '"';
+          img += ' height="';
+          img += size;
+          img += '"';
+          if (alt) {
+            img += ' alt="';
+            img += escapeXml(alt);
+            img += '"';
+          }
+          img += "/>";
+          return img;
+        };
+        const escapeXml = function(s) {
+          let escaped = "";
+          for (let i = 0; i < s.length; i += 1) {
+            const c = s.charAt(i);
+            switch (c) {
+              case "<":
+                escaped += "&lt;";
+                break;
+              case ">":
+                escaped += "&gt;";
+                break;
+              case "&":
+                escaped += "&amp;";
+                break;
+              case '"':
+                escaped += "&quot;";
+                break;
+              default:
+                escaped += c;
+                break;
+            }
+          }
+          return escaped;
+        };
+        const _createHalfASCII = function(margin) {
+          const cellSize = 1;
+          margin = typeof margin == "undefined" ? cellSize * 2 : margin;
+          const size = _this.getModuleCount() * cellSize + margin * 2;
+          const min = margin;
+          const max = size - margin;
+          let y, x, r1, r2, p;
+          const blocks = {
+            "\u2588\u2588": "\u2588",
+            "\u2588 ": "\u2580",
+            " \u2588": "\u2584",
+            "  ": " "
+          };
+          const blocksLastLineNoMargin = {
+            "\u2588\u2588": "\u2580",
+            "\u2588 ": "\u2580",
+            " \u2588": " ",
+            "  ": " "
+          };
+          let ascii = "";
+          for (y = 0; y < size; y += 2) {
+            r1 = Math.floor((y - min) / cellSize);
+            r2 = Math.floor((y + 1 - min) / cellSize);
+            for (x = 0; x < size; x += 1) {
+              p = "\u2588";
+              if (min <= x && x < max && min <= y && y < max && _this.isDark(r1, Math.floor((x - min) / cellSize))) {
+                p = " ";
+              }
+              if (min <= x && x < max && min <= y + 1 && y + 1 < max && _this.isDark(r2, Math.floor((x - min) / cellSize))) {
+                p += " ";
+              } else {
+                p += "\u2588";
+              }
+              ascii += margin < 1 && y + 1 >= max ? blocksLastLineNoMargin[p] : blocks[p];
+            }
+            ascii += "\n";
+          }
+          if (size % 2 && margin > 0) {
+            return ascii.substring(0, ascii.length - size - 1) + Array(size + 1).join("\u2580");
+          }
+          return ascii.substring(0, ascii.length - 1);
+        };
+        _this.createASCII = function(cellSize, margin) {
+          cellSize = cellSize || 1;
+          if (cellSize < 2) {
+            return _createHalfASCII(margin);
+          }
+          cellSize -= 1;
+          margin = typeof margin == "undefined" ? cellSize * 2 : margin;
+          const size = _this.getModuleCount() * cellSize + margin * 2;
+          const min = margin;
+          const max = size - margin;
+          let y, x, r, p;
+          const white = Array(cellSize + 1).join("\u2588\u2588");
+          const black = Array(cellSize + 1).join("  ");
+          let ascii = "";
+          let line = "";
+          for (y = 0; y < size; y += 1) {
+            r = Math.floor((y - min) / cellSize);
+            line = "";
+            for (x = 0; x < size; x += 1) {
+              p = 1;
+              if (min <= x && x < max && min <= y && y < max && _this.isDark(r, Math.floor((x - min) / cellSize))) {
+                p = 0;
+              }
+              line += p ? white : black;
+            }
+            for (r = 0; r < cellSize; r += 1) {
+              ascii += line + "\n";
+            }
+          }
+          return ascii.substring(0, ascii.length - 1);
+        };
+        _this.renderTo2dContext = function(context2, cellSize) {
+          cellSize = cellSize || 2;
+          const length = _this.getModuleCount();
+          for (let row = 0; row < length; row++) {
+            for (let col = 0; col < length; col++) {
+              context2.fillStyle = _this.isDark(row, col) ? "black" : "white";
+              context2.fillRect(col * cellSize, row * cellSize, cellSize, cellSize);
+            }
+          }
+        };
+        return _this;
+      };
+      qrcode.stringToBytes = function(s) {
+        const bytes = [];
+        for (let i = 0; i < s.length; i += 1) {
+          const c = s.charCodeAt(i);
+          bytes.push(c & 255);
+        }
+        return bytes;
+      };
+      qrcode.createStringToBytes = function(unicodeData, numChars) {
+        const unicodeMap = function() {
+          const bin = base64DecodeInputStream(unicodeData);
+          const read = function() {
+            const b = bin.read();
+            if (b == -1) throw "eof";
+            return b;
+          };
+          let count = 0;
+          const unicodeMap2 = {};
+          while (true) {
+            const b0 = bin.read();
+            if (b0 == -1) break;
+            const b1 = read();
+            const b2 = read();
+            const b3 = read();
+            const k2 = String.fromCharCode(b0 << 8 | b1);
+            const v = b2 << 8 | b3;
+            unicodeMap2[k2] = v;
+            count += 1;
+          }
+          if (count != numChars) {
+            throw count + " != " + numChars;
+          }
+          return unicodeMap2;
+        }();
+        const unknownChar = "?".charCodeAt(0);
+        return function(s) {
+          const bytes = [];
+          for (let i = 0; i < s.length; i += 1) {
+            const c = s.charCodeAt(i);
+            if (c < 128) {
+              bytes.push(c);
+            } else {
+              const b = unicodeMap[s.charAt(i)];
+              if (typeof b == "number") {
+                if ((b & 255) == b) {
+                  bytes.push(b);
+                } else {
+                  bytes.push(b >>> 8);
+                  bytes.push(b & 255);
+                }
+              } else {
+                bytes.push(unknownChar);
+              }
+            }
+          }
+          return bytes;
+        };
+      };
+      QRMode = {
+        MODE_NUMBER: 1 << 0,
+        MODE_ALPHA_NUM: 1 << 1,
+        MODE_8BIT_BYTE: 1 << 2,
+        MODE_KANJI: 1 << 3
+      };
+      QRErrorCorrectionLevel = {
+        L: 1,
+        M: 0,
+        Q: 3,
+        H: 2
+      };
+      QRMaskPattern = {
+        PATTERN000: 0,
+        PATTERN001: 1,
+        PATTERN010: 2,
+        PATTERN011: 3,
+        PATTERN100: 4,
+        PATTERN101: 5,
+        PATTERN110: 6,
+        PATTERN111: 7
+      };
+      QRUtil = function() {
+        const PATTERN_POSITION_TABLE = [
+          [],
+          [6, 18],
+          [6, 22],
+          [6, 26],
+          [6, 30],
+          [6, 34],
+          [6, 22, 38],
+          [6, 24, 42],
+          [6, 26, 46],
+          [6, 28, 50],
+          [6, 30, 54],
+          [6, 32, 58],
+          [6, 34, 62],
+          [6, 26, 46, 66],
+          [6, 26, 48, 70],
+          [6, 26, 50, 74],
+          [6, 30, 54, 78],
+          [6, 30, 56, 82],
+          [6, 30, 58, 86],
+          [6, 34, 62, 90],
+          [6, 28, 50, 72, 94],
+          [6, 26, 50, 74, 98],
+          [6, 30, 54, 78, 102],
+          [6, 28, 54, 80, 106],
+          [6, 32, 58, 84, 110],
+          [6, 30, 58, 86, 114],
+          [6, 34, 62, 90, 118],
+          [6, 26, 50, 74, 98, 122],
+          [6, 30, 54, 78, 102, 126],
+          [6, 26, 52, 78, 104, 130],
+          [6, 30, 56, 82, 108, 134],
+          [6, 34, 60, 86, 112, 138],
+          [6, 30, 58, 86, 114, 142],
+          [6, 34, 62, 90, 118, 146],
+          [6, 30, 54, 78, 102, 126, 150],
+          [6, 24, 50, 76, 102, 128, 154],
+          [6, 28, 54, 80, 106, 132, 158],
+          [6, 32, 58, 84, 110, 136, 162],
+          [6, 26, 54, 82, 110, 138, 166],
+          [6, 30, 58, 86, 114, 142, 170]
+        ];
+        const G15 = 1 << 10 | 1 << 8 | 1 << 5 | 1 << 4 | 1 << 2 | 1 << 1 | 1 << 0;
+        const G18 = 1 << 12 | 1 << 11 | 1 << 10 | 1 << 9 | 1 << 8 | 1 << 5 | 1 << 2 | 1 << 0;
+        const G15_MASK = 1 << 14 | 1 << 12 | 1 << 10 | 1 << 4 | 1 << 1;
+        const _this = {};
+        const getBCHDigit = function(data) {
+          let digit = 0;
+          while (data != 0) {
+            digit += 1;
+            data >>>= 1;
+          }
+          return digit;
+        };
+        _this.getBCHTypeInfo = function(data) {
+          let d = data << 10;
+          while (getBCHDigit(d) - getBCHDigit(G15) >= 0) {
+            d ^= G15 << getBCHDigit(d) - getBCHDigit(G15);
+          }
+          return (data << 10 | d) ^ G15_MASK;
+        };
+        _this.getBCHTypeNumber = function(data) {
+          let d = data << 12;
+          while (getBCHDigit(d) - getBCHDigit(G18) >= 0) {
+            d ^= G18 << getBCHDigit(d) - getBCHDigit(G18);
+          }
+          return data << 12 | d;
+        };
+        _this.getPatternPosition = function(typeNumber) {
+          return PATTERN_POSITION_TABLE[typeNumber - 1];
+        };
+        _this.getMaskFunction = function(maskPattern) {
+          switch (maskPattern) {
+            case QRMaskPattern.PATTERN000:
+              return function(i, j) {
+                return (i + j) % 2 == 0;
+              };
+            case QRMaskPattern.PATTERN001:
+              return function(i, j) {
+                return i % 2 == 0;
+              };
+            case QRMaskPattern.PATTERN010:
+              return function(i, j) {
+                return j % 3 == 0;
+              };
+            case QRMaskPattern.PATTERN011:
+              return function(i, j) {
+                return (i + j) % 3 == 0;
+              };
+            case QRMaskPattern.PATTERN100:
+              return function(i, j) {
+                return (Math.floor(i / 2) + Math.floor(j / 3)) % 2 == 0;
+              };
+            case QRMaskPattern.PATTERN101:
+              return function(i, j) {
+                return i * j % 2 + i * j % 3 == 0;
+              };
+            case QRMaskPattern.PATTERN110:
+              return function(i, j) {
+                return (i * j % 2 + i * j % 3) % 2 == 0;
+              };
+            case QRMaskPattern.PATTERN111:
+              return function(i, j) {
+                return (i * j % 3 + (i + j) % 2) % 2 == 0;
+              };
+            default:
+              throw "bad maskPattern:" + maskPattern;
+          }
+        };
+        _this.getErrorCorrectPolynomial = function(errorCorrectLength) {
+          let a = qrPolynomial([1], 0);
+          for (let i = 0; i < errorCorrectLength; i += 1) {
+            a = a.multiply(qrPolynomial([1, QRMath.gexp(i)], 0));
+          }
+          return a;
+        };
+        _this.getLengthInBits = function(mode, type) {
+          if (1 <= type && type < 10) {
+            switch (mode) {
+              case QRMode.MODE_NUMBER:
+                return 10;
+              case QRMode.MODE_ALPHA_NUM:
+                return 9;
+              case QRMode.MODE_8BIT_BYTE:
+                return 8;
+              case QRMode.MODE_KANJI:
+                return 8;
+              default:
+                throw "mode:" + mode;
+            }
+          } else if (type < 27) {
+            switch (mode) {
+              case QRMode.MODE_NUMBER:
+                return 12;
+              case QRMode.MODE_ALPHA_NUM:
+                return 11;
+              case QRMode.MODE_8BIT_BYTE:
+                return 16;
+              case QRMode.MODE_KANJI:
+                return 10;
+              default:
+                throw "mode:" + mode;
+            }
+          } else if (type < 41) {
+            switch (mode) {
+              case QRMode.MODE_NUMBER:
+                return 14;
+              case QRMode.MODE_ALPHA_NUM:
+                return 13;
+              case QRMode.MODE_8BIT_BYTE:
+                return 16;
+              case QRMode.MODE_KANJI:
+                return 12;
+              default:
+                throw "mode:" + mode;
+            }
+          } else {
+            throw "type:" + type;
+          }
+        };
+        _this.getLostPoint = function(qrcode2) {
+          const moduleCount = qrcode2.getModuleCount();
+          let lostPoint = 0;
+          for (let row = 0; row < moduleCount; row += 1) {
+            for (let col = 0; col < moduleCount; col += 1) {
+              let sameCount = 0;
+              const dark = qrcode2.isDark(row, col);
+              for (let r = -1; r <= 1; r += 1) {
+                if (row + r < 0 || moduleCount <= row + r) {
+                  continue;
+                }
+                for (let c = -1; c <= 1; c += 1) {
+                  if (col + c < 0 || moduleCount <= col + c) {
+                    continue;
+                  }
+                  if (r == 0 && c == 0) {
+                    continue;
+                  }
+                  if (dark == qrcode2.isDark(row + r, col + c)) {
+                    sameCount += 1;
+                  }
+                }
+              }
+              if (sameCount > 5) {
+                lostPoint += 3 + sameCount - 5;
+              }
+            }
+          }
+          ;
+          for (let row = 0; row < moduleCount - 1; row += 1) {
+            for (let col = 0; col < moduleCount - 1; col += 1) {
+              let count = 0;
+              if (qrcode2.isDark(row, col)) count += 1;
+              if (qrcode2.isDark(row + 1, col)) count += 1;
+              if (qrcode2.isDark(row, col + 1)) count += 1;
+              if (qrcode2.isDark(row + 1, col + 1)) count += 1;
+              if (count == 0 || count == 4) {
+                lostPoint += 3;
+              }
+            }
+          }
+          for (let row = 0; row < moduleCount; row += 1) {
+            for (let col = 0; col < moduleCount - 6; col += 1) {
+              if (qrcode2.isDark(row, col) && !qrcode2.isDark(row, col + 1) && qrcode2.isDark(row, col + 2) && qrcode2.isDark(row, col + 3) && qrcode2.isDark(row, col + 4) && !qrcode2.isDark(row, col + 5) && qrcode2.isDark(row, col + 6)) {
+                lostPoint += 40;
+              }
+            }
+          }
+          for (let col = 0; col < moduleCount; col += 1) {
+            for (let row = 0; row < moduleCount - 6; row += 1) {
+              if (qrcode2.isDark(row, col) && !qrcode2.isDark(row + 1, col) && qrcode2.isDark(row + 2, col) && qrcode2.isDark(row + 3, col) && qrcode2.isDark(row + 4, col) && !qrcode2.isDark(row + 5, col) && qrcode2.isDark(row + 6, col)) {
+                lostPoint += 40;
+              }
+            }
+          }
+          let darkCount = 0;
+          for (let col = 0; col < moduleCount; col += 1) {
+            for (let row = 0; row < moduleCount; row += 1) {
+              if (qrcode2.isDark(row, col)) {
+                darkCount += 1;
+              }
+            }
+          }
+          const ratio = Math.abs(100 * darkCount / moduleCount / moduleCount - 50) / 5;
+          lostPoint += ratio * 10;
+          return lostPoint;
+        };
+        return _this;
+      }();
+      QRMath = function() {
+        const EXP_TABLE = new Array(256);
+        const LOG_TABLE = new Array(256);
+        for (let i = 0; i < 8; i += 1) {
+          EXP_TABLE[i] = 1 << i;
+        }
+        for (let i = 8; i < 256; i += 1) {
+          EXP_TABLE[i] = EXP_TABLE[i - 4] ^ EXP_TABLE[i - 5] ^ EXP_TABLE[i - 6] ^ EXP_TABLE[i - 8];
+        }
+        for (let i = 0; i < 255; i += 1) {
+          LOG_TABLE[EXP_TABLE[i]] = i;
+        }
+        const _this = {};
+        _this.glog = function(n) {
+          if (n < 1) {
+            throw "glog(" + n + ")";
+          }
+          return LOG_TABLE[n];
+        };
+        _this.gexp = function(n) {
+          while (n < 0) {
+            n += 255;
+          }
+          while (n >= 256) {
+            n -= 255;
+          }
+          return EXP_TABLE[n];
+        };
+        return _this;
+      }();
+      qrPolynomial = function(num2, shift) {
+        if (typeof num2.length == "undefined") {
+          throw num2.length + "/" + shift;
+        }
+        const _num = function() {
+          let offset = 0;
+          while (offset < num2.length && num2[offset] == 0) {
+            offset += 1;
+          }
+          const _num2 = new Array(num2.length - offset + shift);
+          for (let i = 0; i < num2.length - offset; i += 1) {
+            _num2[i] = num2[i + offset];
+          }
+          return _num2;
+        }();
+        const _this = {};
+        _this.getAt = function(index) {
+          return _num[index];
+        };
+        _this.getLength = function() {
+          return _num.length;
+        };
+        _this.multiply = function(e) {
+          const num3 = new Array(_this.getLength() + e.getLength() - 1);
+          for (let i = 0; i < _this.getLength(); i += 1) {
+            for (let j = 0; j < e.getLength(); j += 1) {
+              num3[i + j] ^= QRMath.gexp(QRMath.glog(_this.getAt(i)) + QRMath.glog(e.getAt(j)));
+            }
+          }
+          return qrPolynomial(num3, 0);
+        };
+        _this.mod = function(e) {
+          if (_this.getLength() - e.getLength() < 0) {
+            return _this;
+          }
+          const ratio = QRMath.glog(_this.getAt(0)) - QRMath.glog(e.getAt(0));
+          const num3 = new Array(_this.getLength());
+          for (let i = 0; i < _this.getLength(); i += 1) {
+            num3[i] = _this.getAt(i);
+          }
+          for (let i = 0; i < e.getLength(); i += 1) {
+            num3[i] ^= QRMath.gexp(QRMath.glog(e.getAt(i)) + ratio);
+          }
+          return qrPolynomial(num3, 0).mod(e);
+        };
+        return _this;
+      };
+      QRRSBlock = function() {
+        const RS_BLOCK_TABLE = [
+          // L
+          // M
+          // Q
+          // H
+          // 1
+          [1, 26, 19],
+          [1, 26, 16],
+          [1, 26, 13],
+          [1, 26, 9],
+          // 2
+          [1, 44, 34],
+          [1, 44, 28],
+          [1, 44, 22],
+          [1, 44, 16],
+          // 3
+          [1, 70, 55],
+          [1, 70, 44],
+          [2, 35, 17],
+          [2, 35, 13],
+          // 4
+          [1, 100, 80],
+          [2, 50, 32],
+          [2, 50, 24],
+          [4, 25, 9],
+          // 5
+          [1, 134, 108],
+          [2, 67, 43],
+          [2, 33, 15, 2, 34, 16],
+          [2, 33, 11, 2, 34, 12],
+          // 6
+          [2, 86, 68],
+          [4, 43, 27],
+          [4, 43, 19],
+          [4, 43, 15],
+          // 7
+          [2, 98, 78],
+          [4, 49, 31],
+          [2, 32, 14, 4, 33, 15],
+          [4, 39, 13, 1, 40, 14],
+          // 8
+          [2, 121, 97],
+          [2, 60, 38, 2, 61, 39],
+          [4, 40, 18, 2, 41, 19],
+          [4, 40, 14, 2, 41, 15],
+          // 9
+          [2, 146, 116],
+          [3, 58, 36, 2, 59, 37],
+          [4, 36, 16, 4, 37, 17],
+          [4, 36, 12, 4, 37, 13],
+          // 10
+          [2, 86, 68, 2, 87, 69],
+          [4, 69, 43, 1, 70, 44],
+          [6, 43, 19, 2, 44, 20],
+          [6, 43, 15, 2, 44, 16],
+          // 11
+          [4, 101, 81],
+          [1, 80, 50, 4, 81, 51],
+          [4, 50, 22, 4, 51, 23],
+          [3, 36, 12, 8, 37, 13],
+          // 12
+          [2, 116, 92, 2, 117, 93],
+          [6, 58, 36, 2, 59, 37],
+          [4, 46, 20, 6, 47, 21],
+          [7, 42, 14, 4, 43, 15],
+          // 13
+          [4, 133, 107],
+          [8, 59, 37, 1, 60, 38],
+          [8, 44, 20, 4, 45, 21],
+          [12, 33, 11, 4, 34, 12],
+          // 14
+          [3, 145, 115, 1, 146, 116],
+          [4, 64, 40, 5, 65, 41],
+          [11, 36, 16, 5, 37, 17],
+          [11, 36, 12, 5, 37, 13],
+          // 15
+          [5, 109, 87, 1, 110, 88],
+          [5, 65, 41, 5, 66, 42],
+          [5, 54, 24, 7, 55, 25],
+          [11, 36, 12, 7, 37, 13],
+          // 16
+          [5, 122, 98, 1, 123, 99],
+          [7, 73, 45, 3, 74, 46],
+          [15, 43, 19, 2, 44, 20],
+          [3, 45, 15, 13, 46, 16],
+          // 17
+          [1, 135, 107, 5, 136, 108],
+          [10, 74, 46, 1, 75, 47],
+          [1, 50, 22, 15, 51, 23],
+          [2, 42, 14, 17, 43, 15],
+          // 18
+          [5, 150, 120, 1, 151, 121],
+          [9, 69, 43, 4, 70, 44],
+          [17, 50, 22, 1, 51, 23],
+          [2, 42, 14, 19, 43, 15],
+          // 19
+          [3, 141, 113, 4, 142, 114],
+          [3, 70, 44, 11, 71, 45],
+          [17, 47, 21, 4, 48, 22],
+          [9, 39, 13, 16, 40, 14],
+          // 20
+          [3, 135, 107, 5, 136, 108],
+          [3, 67, 41, 13, 68, 42],
+          [15, 54, 24, 5, 55, 25],
+          [15, 43, 15, 10, 44, 16],
+          // 21
+          [4, 144, 116, 4, 145, 117],
+          [17, 68, 42],
+          [17, 50, 22, 6, 51, 23],
+          [19, 46, 16, 6, 47, 17],
+          // 22
+          [2, 139, 111, 7, 140, 112],
+          [17, 74, 46],
+          [7, 54, 24, 16, 55, 25],
+          [34, 37, 13],
+          // 23
+          [4, 151, 121, 5, 152, 122],
+          [4, 75, 47, 14, 76, 48],
+          [11, 54, 24, 14, 55, 25],
+          [16, 45, 15, 14, 46, 16],
+          // 24
+          [6, 147, 117, 4, 148, 118],
+          [6, 73, 45, 14, 74, 46],
+          [11, 54, 24, 16, 55, 25],
+          [30, 46, 16, 2, 47, 17],
+          // 25
+          [8, 132, 106, 4, 133, 107],
+          [8, 75, 47, 13, 76, 48],
+          [7, 54, 24, 22, 55, 25],
+          [22, 45, 15, 13, 46, 16],
+          // 26
+          [10, 142, 114, 2, 143, 115],
+          [19, 74, 46, 4, 75, 47],
+          [28, 50, 22, 6, 51, 23],
+          [33, 46, 16, 4, 47, 17],
+          // 27
+          [8, 152, 122, 4, 153, 123],
+          [22, 73, 45, 3, 74, 46],
+          [8, 53, 23, 26, 54, 24],
+          [12, 45, 15, 28, 46, 16],
+          // 28
+          [3, 147, 117, 10, 148, 118],
+          [3, 73, 45, 23, 74, 46],
+          [4, 54, 24, 31, 55, 25],
+          [11, 45, 15, 31, 46, 16],
+          // 29
+          [7, 146, 116, 7, 147, 117],
+          [21, 73, 45, 7, 74, 46],
+          [1, 53, 23, 37, 54, 24],
+          [19, 45, 15, 26, 46, 16],
+          // 30
+          [5, 145, 115, 10, 146, 116],
+          [19, 75, 47, 10, 76, 48],
+          [15, 54, 24, 25, 55, 25],
+          [23, 45, 15, 25, 46, 16],
+          // 31
+          [13, 145, 115, 3, 146, 116],
+          [2, 74, 46, 29, 75, 47],
+          [42, 54, 24, 1, 55, 25],
+          [23, 45, 15, 28, 46, 16],
+          // 32
+          [17, 145, 115],
+          [10, 74, 46, 23, 75, 47],
+          [10, 54, 24, 35, 55, 25],
+          [19, 45, 15, 35, 46, 16],
+          // 33
+          [17, 145, 115, 1, 146, 116],
+          [14, 74, 46, 21, 75, 47],
+          [29, 54, 24, 19, 55, 25],
+          [11, 45, 15, 46, 46, 16],
+          // 34
+          [13, 145, 115, 6, 146, 116],
+          [14, 74, 46, 23, 75, 47],
+          [44, 54, 24, 7, 55, 25],
+          [59, 46, 16, 1, 47, 17],
+          // 35
+          [12, 151, 121, 7, 152, 122],
+          [12, 75, 47, 26, 76, 48],
+          [39, 54, 24, 14, 55, 25],
+          [22, 45, 15, 41, 46, 16],
+          // 36
+          [6, 151, 121, 14, 152, 122],
+          [6, 75, 47, 34, 76, 48],
+          [46, 54, 24, 10, 55, 25],
+          [2, 45, 15, 64, 46, 16],
+          // 37
+          [17, 152, 122, 4, 153, 123],
+          [29, 74, 46, 14, 75, 47],
+          [49, 54, 24, 10, 55, 25],
+          [24, 45, 15, 46, 46, 16],
+          // 38
+          [4, 152, 122, 18, 153, 123],
+          [13, 74, 46, 32, 75, 47],
+          [48, 54, 24, 14, 55, 25],
+          [42, 45, 15, 32, 46, 16],
+          // 39
+          [20, 147, 117, 4, 148, 118],
+          [40, 75, 47, 7, 76, 48],
+          [43, 54, 24, 22, 55, 25],
+          [10, 45, 15, 67, 46, 16],
+          // 40
+          [19, 148, 118, 6, 149, 119],
+          [18, 75, 47, 31, 76, 48],
+          [34, 54, 24, 34, 55, 25],
+          [20, 45, 15, 61, 46, 16]
+        ];
+        const qrRSBlock = function(totalCount, dataCount) {
+          const _this2 = {};
+          _this2.totalCount = totalCount;
+          _this2.dataCount = dataCount;
+          return _this2;
+        };
+        const _this = {};
+        const getRsBlockTable = function(typeNumber, errorCorrectionLevel) {
+          switch (errorCorrectionLevel) {
+            case QRErrorCorrectionLevel.L:
+              return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 0];
+            case QRErrorCorrectionLevel.M:
+              return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 1];
+            case QRErrorCorrectionLevel.Q:
+              return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 2];
+            case QRErrorCorrectionLevel.H:
+              return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 3];
+            default:
+              return void 0;
+          }
+        };
+        _this.getRSBlocks = function(typeNumber, errorCorrectionLevel) {
+          const rsBlock = getRsBlockTable(typeNumber, errorCorrectionLevel);
+          if (typeof rsBlock == "undefined") {
+            throw "bad rs block @ typeNumber:" + typeNumber + "/errorCorrectionLevel:" + errorCorrectionLevel;
+          }
+          const length = rsBlock.length / 3;
+          const list = [];
+          for (let i = 0; i < length; i += 1) {
+            const count = rsBlock[i * 3 + 0];
+            const totalCount = rsBlock[i * 3 + 1];
+            const dataCount = rsBlock[i * 3 + 2];
+            for (let j = 0; j < count; j += 1) {
+              list.push(qrRSBlock(totalCount, dataCount));
+            }
+          }
+          return list;
+        };
+        return _this;
+      }();
+      qrBitBuffer = function() {
+        const _buffer = [];
+        let _length = 0;
+        const _this = {};
+        _this.getBuffer = function() {
+          return _buffer;
+        };
+        _this.getAt = function(index) {
+          const bufIndex = Math.floor(index / 8);
+          return (_buffer[bufIndex] >>> 7 - index % 8 & 1) == 1;
+        };
+        _this.put = function(num2, length) {
+          for (let i = 0; i < length; i += 1) {
+            _this.putBit((num2 >>> length - i - 1 & 1) == 1);
+          }
+        };
+        _this.getLengthInBits = function() {
+          return _length;
+        };
+        _this.putBit = function(bit) {
+          const bufIndex = Math.floor(_length / 8);
+          if (_buffer.length <= bufIndex) {
+            _buffer.push(0);
+          }
+          if (bit) {
+            _buffer[bufIndex] |= 128 >>> _length % 8;
+          }
+          _length += 1;
+        };
+        return _this;
+      };
+      qrNumber = function(data) {
+        const _mode = QRMode.MODE_NUMBER;
+        const _data = data;
+        const _this = {};
+        _this.getMode = function() {
+          return _mode;
+        };
+        _this.getLength = function(buffer) {
+          return _data.length;
+        };
+        _this.write = function(buffer) {
+          const data2 = _data;
+          let i = 0;
+          while (i + 2 < data2.length) {
+            buffer.put(strToNum(data2.substring(i, i + 3)), 10);
+            i += 3;
+          }
+          if (i < data2.length) {
+            if (data2.length - i == 1) {
+              buffer.put(strToNum(data2.substring(i, i + 1)), 4);
+            } else if (data2.length - i == 2) {
+              buffer.put(strToNum(data2.substring(i, i + 2)), 7);
+            }
+          }
+        };
+        const strToNum = function(s) {
+          let num2 = 0;
+          for (let i = 0; i < s.length; i += 1) {
+            num2 = num2 * 10 + chatToNum(s.charAt(i));
+          }
+          return num2;
+        };
+        const chatToNum = function(c) {
+          if ("0" <= c && c <= "9") {
+            return c.charCodeAt(0) - "0".charCodeAt(0);
+          }
+          throw "illegal char :" + c;
+        };
+        return _this;
+      };
+      qrAlphaNum = function(data) {
+        const _mode = QRMode.MODE_ALPHA_NUM;
+        const _data = data;
+        const _this = {};
+        _this.getMode = function() {
+          return _mode;
+        };
+        _this.getLength = function(buffer) {
+          return _data.length;
+        };
+        _this.write = function(buffer) {
+          const s = _data;
+          let i = 0;
+          while (i + 1 < s.length) {
+            buffer.put(
+              getCode(s.charAt(i)) * 45 + getCode(s.charAt(i + 1)),
+              11
+            );
+            i += 2;
+          }
+          if (i < s.length) {
+            buffer.put(getCode(s.charAt(i)), 6);
+          }
+        };
+        const getCode = function(c) {
+          if ("0" <= c && c <= "9") {
+            return c.charCodeAt(0) - "0".charCodeAt(0);
+          } else if ("A" <= c && c <= "Z") {
+            return c.charCodeAt(0) - "A".charCodeAt(0) + 10;
+          } else {
+            switch (c) {
+              case " ":
+                return 36;
+              case "$":
+                return 37;
+              case "%":
+                return 38;
+              case "*":
+                return 39;
+              case "+":
+                return 40;
+              case "-":
+                return 41;
+              case ".":
+                return 42;
+              case "/":
+                return 43;
+              case ":":
+                return 44;
+              default:
+                throw "illegal char :" + c;
+            }
+          }
+        };
+        return _this;
+      };
+      qr8BitByte = function(data) {
+        const _mode = QRMode.MODE_8BIT_BYTE;
+        const _data = data;
+        const _bytes = qrcode.stringToBytes(data);
+        const _this = {};
+        _this.getMode = function() {
+          return _mode;
+        };
+        _this.getLength = function(buffer) {
+          return _bytes.length;
+        };
+        _this.write = function(buffer) {
+          for (let i = 0; i < _bytes.length; i += 1) {
+            buffer.put(_bytes[i], 8);
+          }
+        };
+        return _this;
+      };
+      qrKanji = function(data) {
+        const _mode = QRMode.MODE_KANJI;
+        const _data = data;
+        const stringToBytes2 = qrcode.stringToBytes;
+        !function(c, code) {
+          const test = stringToBytes2(c);
+          if (test.length != 2 || (test[0] << 8 | test[1]) != code) {
+            throw "sjis not supported.";
+          }
+        }("\u53CB", 38726);
+        const _bytes = stringToBytes2(data);
+        const _this = {};
+        _this.getMode = function() {
+          return _mode;
+        };
+        _this.getLength = function(buffer) {
+          return ~~(_bytes.length / 2);
+        };
+        _this.write = function(buffer) {
+          const data2 = _bytes;
+          let i = 0;
+          while (i + 1 < data2.length) {
+            let c = (255 & data2[i]) << 8 | 255 & data2[i + 1];
+            if (33088 <= c && c <= 40956) {
+              c -= 33088;
+            } else if (57408 <= c && c <= 60351) {
+              c -= 49472;
+            } else {
+              throw "illegal char at " + (i + 1) + "/" + c;
+            }
+            c = (c >>> 8 & 255) * 192 + (c & 255);
+            buffer.put(c, 13);
+            i += 2;
+          }
+          if (i < data2.length) {
+            throw "illegal char at " + (i + 1);
+          }
+        };
+        return _this;
+      };
+      byteArrayOutputStream = function() {
+        const _bytes = [];
+        const _this = {};
+        _this.writeByte = function(b) {
+          _bytes.push(b & 255);
+        };
+        _this.writeShort = function(i) {
+          _this.writeByte(i);
+          _this.writeByte(i >>> 8);
+        };
+        _this.writeBytes = function(b, off, len) {
+          off = off || 0;
+          len = len || b.length;
+          for (let i = 0; i < len; i += 1) {
+            _this.writeByte(b[i + off]);
+          }
+        };
+        _this.writeString = function(s) {
+          for (let i = 0; i < s.length; i += 1) {
+            _this.writeByte(s.charCodeAt(i));
+          }
+        };
+        _this.toByteArray = function() {
+          return _bytes;
+        };
+        _this.toString = function() {
+          let s = "";
+          s += "[";
+          for (let i = 0; i < _bytes.length; i += 1) {
+            if (i > 0) {
+              s += ",";
+            }
+            s += _bytes[i];
+          }
+          s += "]";
+          return s;
+        };
+        return _this;
+      };
+      base64EncodeOutputStream = function() {
+        let _buffer = 0;
+        let _buflen = 0;
+        let _length = 0;
+        let _base64 = "";
+        const _this = {};
+        const writeEncoded = function(b) {
+          _base64 += String.fromCharCode(encode(b & 63));
+        };
+        const encode = function(n) {
+          if (n < 0) {
+            throw "n:" + n;
+          } else if (n < 26) {
+            return 65 + n;
+          } else if (n < 52) {
+            return 97 + (n - 26);
+          } else if (n < 62) {
+            return 48 + (n - 52);
+          } else if (n == 62) {
+            return 43;
+          } else if (n == 63) {
+            return 47;
+          } else {
+            throw "n:" + n;
+          }
+        };
+        _this.writeByte = function(n) {
+          _buffer = _buffer << 8 | n & 255;
+          _buflen += 8;
+          _length += 1;
+          while (_buflen >= 6) {
+            writeEncoded(_buffer >>> _buflen - 6);
+            _buflen -= 6;
+          }
+        };
+        _this.flush = function() {
+          if (_buflen > 0) {
+            writeEncoded(_buffer << 6 - _buflen);
+            _buffer = 0;
+            _buflen = 0;
+          }
+          if (_length % 3 != 0) {
+            const padlen = 3 - _length % 3;
+            for (let i = 0; i < padlen; i += 1) {
+              _base64 += "=";
+            }
+          }
+        };
+        _this.toString = function() {
+          return _base64;
+        };
+        return _this;
+      };
+      base64DecodeInputStream = function(str) {
+        const _str = str;
+        let _pos = 0;
+        let _buffer = 0;
+        let _buflen = 0;
+        const _this = {};
+        _this.read = function() {
+          while (_buflen < 8) {
+            if (_pos >= _str.length) {
+              if (_buflen == 0) {
+                return -1;
+              }
+              throw "unexpected end of file./" + _buflen;
+            }
+            const c = _str.charAt(_pos);
+            _pos += 1;
+            if (c == "=") {
+              _buflen = 0;
+              return -1;
+            } else if (c.match(/^\s$/)) {
+              continue;
+            }
+            _buffer = _buffer << 6 | decode(c.charCodeAt(0));
+            _buflen += 6;
+          }
+          const n = _buffer >>> _buflen - 8 & 255;
+          _buflen -= 8;
+          return n;
+        };
+        const decode = function(c) {
+          if (65 <= c && c <= 90) {
+            return c - 65;
+          } else if (97 <= c && c <= 122) {
+            return c - 97 + 26;
+          } else if (48 <= c && c <= 57) {
+            return c - 48 + 52;
+          } else if (c == 43) {
+            return 62;
+          } else if (c == 47) {
+            return 63;
+          } else {
+            throw "c:" + c;
+          }
+        };
+        return _this;
+      };
+      gifImage = function(width, height) {
+        const _width = width;
+        const _height = height;
+        const _data = new Array(width * height);
+        const _this = {};
+        _this.setPixel = function(x, y, pixel) {
+          _data[y * _width + x] = pixel;
+        };
+        _this.write = function(out) {
+          out.writeString("GIF87a");
+          out.writeShort(_width);
+          out.writeShort(_height);
+          out.writeByte(128);
+          out.writeByte(0);
+          out.writeByte(0);
+          out.writeByte(0);
+          out.writeByte(0);
+          out.writeByte(0);
+          out.writeByte(255);
+          out.writeByte(255);
+          out.writeByte(255);
+          out.writeString(",");
+          out.writeShort(0);
+          out.writeShort(0);
+          out.writeShort(_width);
+          out.writeShort(_height);
+          out.writeByte(0);
+          const lzwMinCodeSize = 2;
+          const raster = getLZWRaster(lzwMinCodeSize);
+          out.writeByte(lzwMinCodeSize);
+          let offset = 0;
+          while (raster.length - offset > 255) {
+            out.writeByte(255);
+            out.writeBytes(raster, offset, 255);
+            offset += 255;
+          }
+          out.writeByte(raster.length - offset);
+          out.writeBytes(raster, offset, raster.length - offset);
+          out.writeByte(0);
+          out.writeString(";");
+        };
+        const bitOutputStream = function(out) {
+          const _out = out;
+          let _bitLength = 0;
+          let _bitBuffer = 0;
+          const _this2 = {};
+          _this2.write = function(data, length) {
+            if (data >>> length != 0) {
+              throw "length over";
+            }
+            while (_bitLength + length >= 8) {
+              _out.writeByte(255 & (data << _bitLength | _bitBuffer));
+              length -= 8 - _bitLength;
+              data >>>= 8 - _bitLength;
+              _bitBuffer = 0;
+              _bitLength = 0;
+            }
+            _bitBuffer = data << _bitLength | _bitBuffer;
+            _bitLength = _bitLength + length;
+          };
+          _this2.flush = function() {
+            if (_bitLength > 0) {
+              _out.writeByte(_bitBuffer);
+            }
+          };
+          return _this2;
+        };
+        const getLZWRaster = function(lzwMinCodeSize) {
+          const clearCode = 1 << lzwMinCodeSize;
+          const endCode = (1 << lzwMinCodeSize) + 1;
+          let bitLength = lzwMinCodeSize + 1;
+          const table = lzwTable();
+          for (let i = 0; i < clearCode; i += 1) {
+            table.add(String.fromCharCode(i));
+          }
+          table.add(String.fromCharCode(clearCode));
+          table.add(String.fromCharCode(endCode));
+          const byteOut = byteArrayOutputStream();
+          const bitOut = bitOutputStream(byteOut);
+          bitOut.write(clearCode, bitLength);
+          let dataIndex = 0;
+          let s = String.fromCharCode(_data[dataIndex]);
+          dataIndex += 1;
+          while (dataIndex < _data.length) {
+            const c = String.fromCharCode(_data[dataIndex]);
+            dataIndex += 1;
+            if (table.contains(s + c)) {
+              s = s + c;
+            } else {
+              bitOut.write(table.indexOf(s), bitLength);
+              if (table.size() < 4095) {
+                if (table.size() == 1 << bitLength) {
+                  bitLength += 1;
+                }
+                table.add(s + c);
+              }
+              s = c;
+            }
+          }
+          bitOut.write(table.indexOf(s), bitLength);
+          bitOut.write(endCode, bitLength);
+          bitOut.flush();
+          return byteOut.toByteArray();
+        };
+        const lzwTable = function() {
+          const _map = {};
+          let _size = 0;
+          const _this2 = {};
+          _this2.add = function(key) {
+            if (_this2.contains(key)) {
+              throw "dup key:" + key;
+            }
+            _map[key] = _size;
+            _size += 1;
+          };
+          _this2.size = function() {
+            return _size;
+          };
+          _this2.indexOf = function(key) {
+            return _map[key];
+          };
+          _this2.contains = function(key) {
+            return typeof _map[key] != "undefined";
+          };
+          return _this2;
+        };
+        return _this;
+      };
+      createDataURL = function(width, height, getPixel) {
+        const gif = gifImage(width, height);
+        for (let y = 0; y < height; y += 1) {
+          for (let x = 0; x < width; x += 1) {
+            gif.setPixel(x, y, getPixel(x, y));
+          }
+        }
+        const b = byteArrayOutputStream();
+        gif.write(b);
+        const base64 = base64EncodeOutputStream();
+        const bytes = b.toByteArray();
+        for (let i = 0; i < bytes.length; i += 1) {
+          base64.writeByte(bytes[i]);
+        }
+        base64.flush();
+        return "data:image/gif;base64," + base64;
+      };
+      qrcode_default = qrcode;
+      stringToBytes = qrcode.stringToBytes;
+    }
+  });
+
+  // public/js/qr.js
+  function qrSVG(text, { size = "100%", margin = 2, ec = "M" } = {}) {
+    const q = qrcode_default(0, ec);
+    q.addData(text);
+    q.make();
+    return q.createSvgTag({ cellSize: 4, margin, scalable: true }).replace("<svg ", `<svg style="width:${size};height:${size};display:block" role="img" aria-label="QR code" `);
+  }
+  var appURL, recuCode, recuURL;
+  var init_qr = __esm({
+    "public/js/qr.js"() {
+      init_qrcode();
+      appURL = () => location.origin + location.pathname.replace(/index\.html$/, "");
+      recuCode = (p) => String(p.id || "").replace(/-/g, "").slice(0, 8).toUpperCase();
+      recuURL = (p) => `${appURL()}#/verifier/${encodeURIComponent(p.recu_no)}?c=${recuCode(p)}`;
+    }
+  });
+
   // public/js/daterange.js
   function dateRangePicker(host, [from, to], onChange) {
     let start = from, end = to, view = parseDate(to);
@@ -1913,11 +4147,11 @@ ${extra(acc)}
   function kpi2(label, value, icon, tone, foot) {
     return `<div class="card kpi"><div class="kpi-top"><span class="kpi-label">${esc(label)}</span><span class="kpi-icon tone-${tone}"><i class="fa-solid ${icon}"></i></span></div><div class="kpi-value" style="font-size:1.45rem">${value}</div><div class="kpi-foot">${esc(foot)}</div></div>`;
   }
-  async function openPaymentForm({ student = null, payment = null, onDone } = {}) {
+  async function openPaymentForm({ student = null, payment = null, preset = null, onDone } = {}) {
     const app2 = window.ctechApp;
     const D = await load(app2);
     const isNew = !payment;
-    const p = payment || { type: student ? "mensualite" : "mensualite", mode: "especes", date_paiement: iso(), student_id: student?.id || "" };
+    const p = payment || { type: preset || "mensualite", mode: "especes", date_paiement: iso(), student_id: student?.id || "" };
     const u = me();
     const studs = D.students.filter((s) => s.statut !== "abandon" || s.id === p.student_id).sort((a, b) => fullName(a).localeCompare(fullName(b)));
     const sites = isSuper() ? D.sites : D.sites.filter((s) => s.id === u.site_id);
@@ -1940,24 +4174,24 @@ ${extra(acc)}
       <div class="field"><label>Date *</label><input class="input" type="date" name="date_paiement" required value="${esc(p.date_paiement)}" max="${iso()}"></div>
       <div class="field" id="nb-field"><label>Nombre de mois</label><input class="input" type="number" min="1" max="10" id="nb" value="1"><span class="hint">G\xE9n\xE8re un re\xE7u par mois</span></div>
     </div>`,
-      onMount(form) {
-        const type = form.querySelector("#type"), sel = form.querySelector("#student"), mt = form.querySelector("#montant"), mois = form.querySelector("#mois");
-        if (!isNew) form.querySelector("#nb-field").classList.add("hidden");
-        const search = form.querySelector("#stud-search");
+      onMount(form2) {
+        const type = form2.querySelector("#type"), sel = form2.querySelector("#student"), mt = form2.querySelector("#montant"), mois = form2.querySelector("#mois");
+        if (!isNew) form2.querySelector("#nb-field").classList.add("hidden");
+        const search = form2.querySelector("#stud-search");
         search.addEventListener("input", () => {
           const q = normalize(search.value);
           sel.innerHTML = options(studs.filter((s) => normalize(fullName(s) + " " + s.matricule).includes(q)), sel.value, { label: (s) => `${fullName(s)} \u2014 ${s.matricule}`, empty: "\u2014 S\xE9lectionner \u2014" });
         });
         const sync = () => {
-          const withStudent = ["inscription", "mensualite", "examen", "diplome", "tenue"].includes(type.value);
-          form.querySelector("#stud-field").classList.toggle("hidden", !withStudent);
+          const withStudent = ["inscription", "mensualite", "examen", "diplome", "tenue", "polo"].includes(type.value);
+          form2.querySelector("#stud-field").classList.toggle("hidden", !withStudent);
           sel.required = withStudent;
-          ["#libelle-field", "#payeur-field", "#site-field"].forEach((f) => form.querySelector(f).classList.toggle("hidden", withStudent));
-          form.querySelector("[name=libelle]").required = !withStudent;
-          form.querySelector("#mois-field").classList.toggle("hidden", type.value !== "mensualite");
-          form.querySelector("#nb-field").classList.toggle("hidden", type.value !== "mensualite" || !isNew);
+          ["#libelle-field", "#payeur-field", "#site-field"].forEach((f) => form2.querySelector(f).classList.toggle("hidden", withStudent));
+          form2.querySelector("[name=libelle]").required = !withStudent;
+          form2.querySelector("#mois-field").classList.toggle("hidden", type.value !== "mensualite");
+          form2.querySelector("#nb-field").classList.toggle("hidden", type.value !== "mensualite" || !isNew);
           const s = D.st[sel.value];
-          const box = form.querySelector("#situation");
+          const box = form2.querySelector("#situation");
           if (s && withStudent) {
             const b = studentBalance(s, D.allPayments, D.ctx);
             const f = studentFees(s, D.ctx);
@@ -1969,6 +4203,7 @@ ${extra(acc)}
                 mt.value = f.men;
                 mois.value = b.nextMonth;
               }
+              if (type.value === "polo") mt.value = D.settings?.frais_polo || 5e3;
             }
           } else box.innerHTML = "";
         };
@@ -1976,9 +4211,9 @@ ${extra(acc)}
         sel.onchange = sync;
         sync();
       },
-      async onSubmit(form) {
-        const v = formData(form);
-        const nb = Number(form.querySelector("#nb")?.value || 1);
+      async onSubmit(form2) {
+        const v = formData(form2);
+        const nb = Number(form2.querySelector("#nb")?.value || 1);
         const s = D.st[v.student_id];
         if (s) {
           v.site_id = s.site_id;
@@ -2032,7 +4267,8 @@ ${extra(acc)}
     </table>
     <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:1rem">
       <div><div style="font-size:.75rem;color:#555">MONTANT</div><div class="amount">${num(p.montant)} FCFA</div></div>
-      <div style="text-align:center;font-size:.8rem">Le caissier<br><br><b>${esc(p.encaisse_par || "")}</b></div></div>
+      <div style="text-align:center;font-size:.8rem">Le caissier<br><br><b>${esc(p.encaisse_par || "")}</b></div>
+      ${p.id && p.recu_no ? `<div style="text-align:center;width:24mm"><div style="width:22mm;height:22mm;margin:0 auto">${qrSVG(recuURL(p), { margin: 0 })}</div><div style="font-size:.55rem;color:#777;line-height:1.2;margin-top:1mm">Authenticit\xE9 : scannez<br>code ${recuCode(p)}</div></div>` : ""}</div>
     <p style="font-size:.65rem;color:#888;margin-top:.75rem;text-align:center">Les frais vers\xE9s ne sont ni remboursables ni transf\xE9rables. Merci de votre confiance.</p></div>`;
     return `<div style="display:flex;flex-direction:column;gap:6mm">${copy("Exemplaire \xE9tudiant")}<div style="border-top:1px dashed #999"></div>${copy("Souche administration")}</div>`;
   }
@@ -2101,6 +4337,7 @@ ${extra(acc)}
       init_ui();
       init_domain();
       init_catalog();
+      init_qr();
       init_daterange();
     }
   });
@@ -2167,6 +4404,8 @@ ${extra(acc)}
     const verso = `<div class="student-card verso"><b style="font-size:8pt">CONDITIONS D'UTILISATION</b>
     <ol><li>Cette carte est strictement personnelle.</li><li>Elle doit \xEAtre pr\xE9sent\xE9e \xE0 toute r\xE9quisition du personnel de l'Institut.</li>
     <li>L'acc\xE8s \xE0 la salle est interdit 30 minutes apr\xE8s le d\xE9but du cours.</li><li>En cas de perte, en informer imm\xE9diatement l'administration.</li></ol>
+    ${s.code_acces ? `<div style="display:flex;gap:2mm;align-items:center;margin-top:1mm"><div style="width:13mm;height:13mm;flex:none">${qrSVG(`${appURL()}#/espace-etudiant?m=${encodeURIComponent(s.matricule)}`, { margin: 0 })}</div>
+      <div style="font-size:6pt;line-height:1.25">Espace \xE9tudiant (notes, paiements, emploi du temps, pr\xE9sence) : scannez puis saisissez le code <b style="font-size:7.5pt">${esc(s.code_acces)}</b></div></div>` : ""}
     <div class="sc-foot"><span>Valable : ${esc(ses?.nom?.replace(/^Session\s+/i, "") || "")}${ses?.date_fin ? " \u2192 " + fdate(ses.date_fin, { month: "short", year: "numeric" }) : ""}</span><span>Signature du DG</span></div></div>`;
     return `<div class="sc-pair">${recto}${verso}</div>`;
   }
@@ -2198,6 +4437,7 @@ ${extra(acc)}
     }
     if (kind === "fiche") {
       const b = studentBalance(s, await store.all("payments"), ctx);
+      const settingsPolo = (await store.settings()).frais_polo || 5e3;
       const row = (k2, v) => `<tr><th>${esc(k2)}</th><td>${v || "\u2014"}</td></tr>`;
       html = page("FICHE D'INSCRIPTION", `
       <div class="doc-fiche-top"><div class="doc-photo">${s.photo ? `<img src="${esc(s.photo)}" alt="">` : "Photo"}</div>
@@ -2206,6 +4446,10 @@ ${extra(acc)}
       <h4 class="doc-h">Coordonn\xE9es</h4><table class="doc-table">${row("T\xE9l\xE9phone", esc(s.telephone))}${row("Email", esc(s.email))}${row("Adresse", esc(s.adresse))}${row("Parent / tuteur", `${esc(s.tuteur_nom || "")} ${s.tuteur_telephone ? "\u2014 " + esc(s.tuteur_telephone) : ""}`)}</table>
       <h4 class="doc-h">Formation</h4><table class="doc-table">${row("Secteur", esc(sec?.nom))}${row("Fili\xE8re", `${esc(fil?.nom || "")}${fil?.sigle ? ` (${esc(fil.sigle)})` : ""}`)}${row("Dur\xE9e", `${s.duree_mois} mois \u2014 ${esc(DIPLOMES[s.duree_mois >= 10 ? 10 : 6])}`)}${row("Site", `${esc(site?.nom || "")} \u2014 ${esc(site?.ville || "")}`)}</table>
       <h4 class="doc-h">Frais de formation</h4><table class="doc-table">${row("Frais d'inscription", fcfa(b.ins))}${row("Mensualit\xE9", `${fcfa(b.men)} \xD7 ${b.duree} mois`)}${row("Co\xFBt total", `<b>${fcfa(b.total)}</b>`)}${row("D\xE9j\xE0 vers\xE9", fcfa(b.paid))}</table>
+      <h4 class="doc-h">Composition du dossier d'inscription</h4><table class="doc-table">${PIECES_DOSSIER.map((x) => {
+        const ok = x.frais ? (b.payments || []).some((p) => p.type === "polo" && p.montant > (p.montant_rembourse || 0)) : !!s.dossier?.[x.key];
+        return `<tr><th style="width:8mm;text-align:center">${ok ? "\u2611" : "\u2610"}</th><td>${esc(x.label)}${x.frais ? ` (${num(settingsPolo)} FCFA)` : ""}</td></tr>`;
+      }).join("")}</table>
       <p class="small" style="margin-top:4mm">Je soussign\xE9${s.sexe === "F" ? "e" : ""} certifie l'exactitude des renseignements ci-dessus et m'engage \xE0 respecter le r\xE8glement int\xE9rieur de l'Institut. Les frais vers\xE9s ne sont ni remboursables ni transf\xE9rables.</p>
       <div class="doc-signs" style="margin-top:6mm"><div><b>L'\xE9tudiant${s.sexe === "F" ? "e" : ""}</b><div class="doc-stamp">Lu et approuv\xE9</div></div><div><b>L'administration</b><div class="doc-stamp">Signature et cachet</div></div></div>`);
     }
@@ -2280,6 +4524,7 @@ ${extra(acc)}
       init_store();
       init_utils();
       init_ui();
+      init_qr();
       init_print();
       init_domain();
       init_catalog();
@@ -2303,6 +4548,7 @@ ${extra(acc)}
   // public/js/pages/inscriptions.js
   var inscriptions_exports = {};
   __export(inscriptions_exports, {
+    dossierState: () => dossierState,
     openStudentForm: () => openStudentForm,
     render: () => render3
   });
@@ -2623,13 +4869,18 @@ ${extra(acc)}
           <div class="field"><label>Observations</label><input class="input" name="observations" value="${esc(s.observations || "")}"></div>
           <div class="full" id="fees"></div>
       </div></div>
-      ${isNew && can("encaissements", "c") ? `<div class="form-section"><h4>Encaissement des frais d'inscription</h4>
+      <div class="form-section"><h4><i class="fa-solid fa-folder-open c-primary"></i> Composition du dossier d'inscription <span class="tag" id="dossier-count"></span></h4>
+        <div class="dossier-grid">${PIECES_DOSSIER.filter((x) => !x.frais).map((x) => `<label class="dossier-item"><input type="checkbox" data-piece="${x.key}" ${s.dossier?.[x.key] ? "checked" : ""}><i class="fa-solid ${x.icon}"></i><span>${esc(x.label)}</span></label>`).join("")}
+          <div class="dossier-item ${poloPaid(s, data) ? "ok" : ""}" id="polo-state"><i class="fa-solid fa-shirt"></i><span>Frais de polo (<b class="polo-amt">5 000</b> FCFA) \u2014 ${poloPaid(s, data) ? '<b class="c-success">pay\xE9s</b>' : isNew && can("encaissements", "c") ? "\xE0 encaisser ci-dessous" : '<b class="c-danger">non pay\xE9s</b> (Encaissements \u2192 type \xAB Frais de polo \xBB)'}</span></div></div>
+        <div class="flex mt-1" style="gap:.5rem"><button type="button" class="btn btn-sm btn-ghost" id="all-pieces"><i class="fa-solid fa-check-double"></i> Tout est fourni</button></div></div>
+      ${isNew && can("encaissements", "c") ? `<div class="form-section"><h4>Encaissement des frais</h4>
         <div class="flex flex-wrap"><label class="switch"><input type="checkbox" id="pay-now" checked><span></span></label><label for="pay-now" class="small bold">Encaisser maintenant</label>
         <select class="select" id="pay-mode" style="width:auto">${Object.entries(MODES_PAIEMENT).map(([k2, v]) => `<option value="${k2}">${v.label}</option>`).join("")}</select>
-        <label class="flex small"><input type="checkbox" id="pay-month1"> + 1\u02B3\u1D49 mensualit\xE9</label></div></div>` : ""}
+        <label class="flex small"><input type="checkbox" id="pay-month1"> + 1\u02B3\u1D49 mensualit\xE9</label>
+        <label class="flex small"><input type="checkbox" id="pay-polo" checked> + Frais de polo (<span class="polo-amt">5 000</span> FCFA)</label></div></div>` : ""}
     </div>`,
-      onMount(form) {
-        const secSel = form.querySelector("#secteur"), filSel = form.querySelector("#filiere"), dur = form.querySelector("#duree");
+      onMount(form2) {
+        const secSel = form2.querySelector("#secteur"), filSel = form2.querySelector("#filiere"), dur = form2.querySelector("#duree");
         const fill = () => {
           const list = data.filieres.filter((f) => f.secteur_id === secSel.value && (f.actif !== false || f.id === s.filiere_id)).sort((a, b) => a.nom.localeCompare(b.nom));
           filSel.innerHTML = `<option value="">Choisir\u2026</option>${options(list, s.filiere_id)}`;
@@ -2640,7 +4891,7 @@ ${extra(acc)}
           if (fil && (!s.duree_mois || filSel.value !== s.filiere_id)) dur.value = String(fil.duree_mois);
           else if (s.duree_mois) dur.value = String(s.duree_mois);
           const f = fil ? studentFees({ filiere_id: fil.id, duree_mois: Number(dur.value) }, data.dctx) : null;
-          form.querySelector("#fees").innerHTML = f ? `<div class="price-row">
+          form2.querySelector("#fees").innerHTML = f ? `<div class="price-row">
           <div class="price-pill"><span>Inscription</span><b>${fcfa(f.ins)}</b></div><div class="price-pill"><span>Mensualit\xE9</span><b>${fcfa(f.men)}</b></div>
           <div class="price-pill" style="border-color:var(--primary)"><span>Co\xFBt total (${f.duree} mois)</span><b class="c-primary">${fcfa(f.total)}</b></div></div>` : "";
         };
@@ -2651,20 +4902,35 @@ ${extra(acc)}
           updateFees();
         };
         fill();
-        form.querySelector("#photo").onchange = async (e) => {
+        form2.querySelector("#photo").onchange = async (e) => {
           const file = e.target.files[0];
           if (!file) return;
           photo = await readFileAsDataURL(file, 400);
-          form.querySelector("#ph").innerHTML = avatar("", photo, "lg");
-          form.querySelector("#rm-photo").classList.remove("hidden");
+          form2.querySelector("#ph").innerHTML = avatar("", photo, "lg");
+          form2.querySelector("#rm-photo").classList.remove("hidden");
         };
-        form.querySelector("#rm-photo").onclick = () => {
+        form2.querySelector("#rm-photo").onclick = () => {
           photo = null;
-          form.querySelector("#ph").innerHTML = avatar(form.nom.value + " " + form.prenom.value, null, "lg");
+          form2.querySelector("#ph").innerHTML = avatar(form2.nom.value + " " + form2.prenom.value, null, "lg");
         };
+        const count = () => {
+          const n = form2.querySelectorAll("[data-piece]:checked").length + (poloPaid(s, data) || form2.querySelector("#pay-polo")?.checked ? 1 : 0);
+          form2.querySelector("#dossier-count").textContent = `${n} / ${PIECES_DOSSIER.length}`;
+        };
+        form2.querySelectorAll("[data-piece], #pay-polo").forEach((c) => c.addEventListener("change", count));
+        form2.querySelector("#all-pieces").onclick = () => {
+          form2.querySelectorAll("[data-piece]").forEach((c) => {
+            c.checked = true;
+          });
+          count();
+        };
+        count();
+        store.settings().then((st) => form2.querySelectorAll(".polo-amt").forEach((x) => {
+          x.textContent = num(st.frais_polo || 5e3);
+        }));
       },
-      async onSubmit(form) {
-        const v = formData(form);
+      async onSubmit(form2) {
+        const v = formData(form2);
         if (sites.length === 1) v.site_id = sites[0].id;
         v.nom = v.nom.toUpperCase();
         v.duree_mois = Number(v.duree_mois);
@@ -2674,17 +4940,22 @@ ${extra(acc)}
           if (data.allStudents.some((x) => normalize(fullName(x)) === normalize(`${v.nom} ${v.prenom}`) && x.telephone === v.telephone))
             throw new Error("Un \xE9tudiant avec ce nom et ce t\xE9l\xE9phone existe d\xE9j\xE0.");
         }
+        v.dossier = { ...s.dossier || {} };
+        form2.querySelectorAll("[data-piece]").forEach((c) => {
+          v.dossier[c.dataset.piece] = c.checked;
+        });
         if (photo && photo.startsWith("data:")) v.photo = await store.uploadPhoto(`etudiants/${v.matricule || s.matricule}.jpg`, photo);
         else v.photo = photo;
         let saved;
         if (isNew) {
           saved = await store.insert("students", v, `Inscription ${v.nom} ${v.prenom}`);
-          const payNow = form.querySelector("#pay-now")?.checked;
+          const payNow = form2.querySelector("#pay-now")?.checked;
           if (payNow) {
             const f = studentFees(saved, data.dctx);
-            const mode = form.querySelector("#pay-mode").value;
+            const mode = form2.querySelector("#pay-mode").value;
             const pays = [{ type: "inscription", montant: f.ins, mois_index: null }];
-            if (form.querySelector("#pay-month1").checked) pays.push({ type: "mensualite", montant: f.men, mois_index: 1 });
+            if (form2.querySelector("#pay-month1").checked) pays.push({ type: "mensualite", montant: f.men, mois_index: 1 });
+            if (form2.querySelector("#pay-polo").checked) pays.push({ type: "polo", montant: (await store.settings()).frais_polo || 5e3, mois_index: null });
             const all = await store.all("payments");
             let n = 0;
             const created = [];
@@ -2706,8 +4977,16 @@ ${extra(acc)}
     });
   }
   async function printPrompt(st, payments, data, sites) {
-    const ok = await confirmDialog({ title: "Imprimer le re\xE7u ?", message: `Matricule attribu\xE9 : <b>${esc(st.matricule)}</b>`, confirmLabel: "Imprimer", cancelLabel: "Plus tard", tone: "success", icon: "fa-print" });
-    if (ok) for (const p of payments.slice(0, 1)) printHTML(await receiptHTML(p, st, data.dctx, payments));
+    const ok = await confirmDialog({ title: "Imprimer les re\xE7us ?", message: `Matricule attribu\xE9 : <b>${esc(st.matricule)}</b><br>Code d'acc\xE8s \xE0 l'espace \xE9tudiant : <b>${esc(st.code_acces || "\u2014")}</b>`, confirmLabel: "Imprimer", cancelLabel: "Plus tard", tone: "success", icon: "fa-print" });
+    if (ok) printHTML((await Promise.all(payments.map((p) => receiptHTML(p, st, data.dctx, payments)))).join('<div style="page-break-after:always"></div>'));
+  }
+  function poloPaid(s, data) {
+    return !!s?.id && (data.payments || []).some((p) => p.student_id === s.id && p.type === "polo" && p.montant - (p.montant_rembourse || 0) > 0);
+  }
+  function dossierState(s, payments = []) {
+    const polo = payments.some((p) => p.student_id === s.id && p.type === "polo" && p.montant - (p.montant_rembourse || 0) > 0);
+    const items = PIECES_DOSSIER.map((x) => ({ ...x, ok: x.frais ? polo : !!s.dossier?.[x.key] }));
+    return { items, n: items.filter((x) => x.ok).length, total: items.length, complet: items.every((x) => x.ok) };
   }
   async function renderProfile({ el, app: app2, query }, id) {
     let data = await load2(app2);
@@ -2770,7 +5049,7 @@ ${extra(acc)}
           <div><span>Reste \xE0 payer</span><b>${fcfa(b.remaining)}</b></div><div><span>Impay\xE9 \xE0 ce jour</span><b class="${b.arrears ? "c-danger" : ""}">${fcfa(b.arrears)}</b></div></div></div>
       </div>
       <div class="card solid">
-        <div class="tabs">${[["paiements", "fa-wallet", "Paiements"], ["echeancier", "fa-calendar-days", "\xC9ch\xE9ancier"], ["notes", "fa-file-pen", "Notes & \xE9valuations"]].map(([k2, i, l]) => `<button data-t="${k2}" class="${tab === k2 ? "active" : ""}"><i class="fa-solid ${i}"></i> ${l}</button>`).join("")}</div>
+        <div class="tabs">${[["paiements", "fa-wallet", "Paiements"], ["echeancier", "fa-calendar-days", "\xC9ch\xE9ancier"], ["notes", "fa-file-pen", "Notes & \xE9valuations"], ["dossier", "fa-folder-open", `Dossier ${dossierState(s, data.payments).n}/${PIECES_DOSSIER.length}`]].map(([k2, i, l]) => `<button data-t="${k2}" class="${tab === k2 ? "active" : ""}"><i class="fa-solid ${i}"></i> ${l}</button>`).join("")}</div>
         <div id="tab"></div>
       </div>
     </div>`;
@@ -2782,7 +5061,7 @@ ${extra(acc)}
         const list = [...b.payments].sort((a, c) => c.date_paiement.localeCompare(a.date_paiement));
         box.innerHTML = list.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Re\xE7u</th><th>Date</th><th>Objet</th><th>Mode</th><th class="text-right">Montant</th><th></th></tr></thead><tbody>
         ${list.map((p) => `<tr><td class="cell-main"><b>${esc(p.recu_no)}</b></td><td data-label="Date">${fdate(p.date_paiement)}</td>
-          <td data-label="Objet">${p.type === "mensualite" ? `Mensualit\xE9 n\xB0${p.mois_index || "?"}` : esc({ inscription: "Frais d'inscription", examen: "Frais d'examen", diplome: "Frais de dipl\xF4me", tenue: "Tenue / badge" }[p.type] || p.libelle || p.type)}</td>
+          <td data-label="Objet">${p.type === "mensualite" ? `Mensualit\xE9 n\xB0${p.mois_index || "?"}` : esc({ inscription: "Frais d'inscription", examen: "Frais d'examen", diplome: "Frais de dipl\xF4me", tenue: "Tenue / badge", polo: "Frais de polo" }[p.type] || p.libelle || p.type)}</td>
           <td data-label="Mode">${esc(MODES_PAIEMENT[p.mode]?.label || p.mode)}</td><td data-label="Montant" class="text-right bold">${fcfa(p.montant)}</td>
           <td><div class="actions"><button class="icon-btn sm" data-print="${p.id}" title="Imprimer le re\xE7u" aria-label="Imprimer"><i class="fa-solid fa-print"></i></button></div></td></tr>`).join("")}
         </tbody></table></div>` : empty("Aucun paiement enregistr\xE9", "fa-wallet");
@@ -2792,6 +5071,27 @@ ${extra(acc)}
         <div class="task-card" style="background:var(--success-100)"><b>Inscription</b><p>${fcfa(b.ins)}</p>${badge(b.paid >= b.ins ? "Pay\xE9" : "Impay\xE9", b.paid >= b.ins ? "success" : "danger")}</div>
         ${schedule.map((m) => `<div class="task-card" style="background:var(--${schedState[m.state][1]}-100, var(--primary-50))"><b>Mois ${m.n}</b><p style="text-transform:capitalize">${m.label} \xB7 ${num(m.covered)}/${num(b.men)}</p>${badge(schedState[m.state][0], schedState[m.state][1])}</div>`).join("")}
       </div>`;
+      }
+      if (tab === "dossier") {
+        const d = dossierState(s, data.payments);
+        const edit = can("inscriptions", "u");
+        box.innerHTML = `<div class="flex between flex-wrap mb-2"><div class="price-pill"><span>Pi\xE8ces et fournitures</span><b class="${d.complet ? "c-success" : "c-warning"}">${d.n} / ${d.total} ${d.complet ? "\xB7 dossier complet" : "\xB7 incomplet"}</b></div>
+        <div class="price-pill"><span>Code d'acc\xE8s espace \xE9tudiant</span><b>${esc(s.code_acces || "\u2014")}</b></div></div>
+        <div class="progress mb-2"><span style="width:${d.n / d.total * 100}%;background:${d.complet ? "var(--success)" : "var(--warning)"}"></span></div>
+        <div class="dossier-grid">${d.items.map((x) => x.frais ? `<div class="dossier-item ${x.ok ? "ok" : ""}"><i class="fa-solid ${x.icon}"></i><span>${esc(x.label)} \u2014 ${x.ok ? '<b class="c-success">pay\xE9s</b>' : `<b class="c-danger">non pay\xE9s</b>${can("encaissements", "c") ? ' <button class="btn btn-sm btn-soft" id="pay-polo">Encaisser</button>' : ""}`}</span></div>` : `<label class="dossier-item ${x.ok ? "ok" : ""}"><input type="checkbox" data-dpiece="${x.key}" ${x.ok ? "checked" : ""} ${edit ? "" : "disabled"}><i class="fa-solid ${x.icon}"></i><span>${esc(x.label)}</span></label>`).join("")}</div>`;
+        box.querySelectorAll("[data-dpiece]").forEach((c) => c.onchange = async () => {
+          try {
+            s.dossier = { ...s.dossier || {}, [c.dataset.dpiece]: c.checked };
+            await store.update("students", s.id, { dossier: s.dossier });
+            toast(c.checked ? "Pi\xE8ce re\xE7ue" : "Pi\xE8ce retir\xE9e");
+            drawTab();
+            el.querySelector("[data-t=dossier]").innerHTML = `<i class="fa-solid fa-folder-open"></i> Dossier ${dossierState(s, data.payments).n}/${PIECES_DOSSIER.length}`;
+          } catch (e) {
+            toast(e.message, "error");
+            c.checked = !c.checked;
+          }
+        });
+        box.querySelector("#pay-polo")?.addEventListener("click", () => openPaymentForm({ student: s, preset: "polo", onDone: () => app2.refresh() }));
       }
       if (tab === "notes") {
         box.innerHTML = myGrades.length ? `<div class="flex flex-wrap mb-2">${avg ? `<div class="price-pill"><span>Moyenne g\xE9n\xE9rale</span><b class="${avg.moyenne >= 10 ? "c-success" : "c-danger"}">${avg.moyenne.toFixed(2)} / 20</b></div><div class="price-pill"><span>Mention</span><b>${avg.mention}</b></div>` : ""}<div class="price-pill"><span>\xC9valuations</span><b>${myGrades.length}</b></div></div>
@@ -2924,9 +5224,9 @@ ${extra(acc)}
         <div class="field"><label>Ordre d'affichage</label><input class="input" type="number" name="ordre" value="${s.ordre ?? 9}"></div>
         <div class="field full"><label>Ic\xF4ne</label><div class="flex flex-wrap" style="gap:.4rem">${ICONS.map((i) => `<label class="chip-check"><input type="radio" name="icone" value="${i}" ${s.icone === i ? "checked" : ""}><i class="fa-solid ${i}"></i></label>`).join("")}</div></div>
       </div>`,
-        async onSubmit(form) {
-          const v = formData(form);
-          v.icone = form.querySelector("[name=icone]:checked")?.value || s.icone;
+        async onSubmit(form2) {
+          const v = formData(form2);
+          v.icone = form2.querySelector("[name=icone]:checked")?.value || s.icone;
           delete v.undefined;
           if (isNew) await store.insert("secteurs", v, `Secteur ${v.nom}`);
           else await store.update("secteurs", s.id, v, `Secteur ${v.nom}`);
@@ -2949,8 +5249,8 @@ ${extra(acc)}
         <div class="field"><label>Mensualit\xE9 sp\xE9cifique</label><input class="input" type="number" min="0" name="mensualite" value="${f.mensualite ?? ""}" placeholder="Tarif du secteur"></div>
         <div class="field full flex"><label class="switch"><input type="checkbox" name="actif" ${f.actif !== false ? "checked" : ""}><span></span></label><span class="small bold">Fili\xE8re ouverte aux inscriptions</span></div>
       </div>`,
-        async onSubmit(form) {
-          const v = formData(form);
+        async onSubmit(form2) {
+          const v = formData(form2);
           v.duree_mois = Number(v.duree_mois);
           v.sigle = v.sigle ? v.sigle.toUpperCase() : null;
           if (isNew) await store.insert("filieres", v, `Fili\xE8re ${v.nom}`);
@@ -3112,7 +5412,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       formateurShort = (f) => f ? `${f.civilite || ""} ${f.nom || ""}`.trim() : "";
       tauxFor = (f, settings = {}) => Number(f?.taux_seance) || Number(settings.taux_seance) || DEFAULT_TAUX;
       dureeSeance = (settings = {}) => Number(settings.duree_seance_min) || DEFAULT_DUREE;
-      pickedIds = (form, name = "fil") => [...form.querySelectorAll(`[name="${name}"]:checked`)].map((c) => c.value);
+      pickedIds = (form2, name = "fil") => [...form2.querySelectorAll(`[name="${name}"]:checked`)].map((c) => c.value);
     }
   });
 
@@ -3364,20 +5664,20 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           <div class="form-grid mt-1 hidden" id="rep-box"><div class="field"><label for="rep-until">Jusqu'au</label><input class="input" type="date" id="rep-until" value="${esc(defaultUntil)}"></div>
           <p class="small muted" style="align-self:center">Les jours f\xE9ri\xE9s et les cong\xE9s de la session sont saut\xE9s automatiquement.</p></div></div>` : `<label class="flex small"><input type="checkbox" id="apply-next"> Appliquer aussi aux cours identiques des semaines suivantes (m\xEAme module, m\xEAme jour, m\xEAme groupe)</label>`}
       </fieldset>`,
-        onMount(form, m) {
+        onMount(form2, m) {
           if (!editable) m.el.querySelector("[data-submit]").remove();
-          form.querySelector("#c-date").oninput = (e) => {
-            form.querySelector("#c-day").textContent = e.target.value ? dayName(e.target.value) : "";
+          form2.querySelector("#c-date").oninput = (e) => {
+            form2.querySelector("#c-day").textContent = e.target.value ? dayName(e.target.value) : "";
           };
-          form.querySelector("#rep")?.addEventListener("change", (e) => form.querySelector("#rep-box").classList.toggle("hidden", !e.target.checked));
-          bindPicker(form);
-          const cs = form.querySelector("#c-cours");
+          form2.querySelector("#rep")?.addEventListener("change", (e) => form2.querySelector("#rep-box").classList.toggle("hidden", !e.target.checked));
+          bindPicker(form2);
+          const cs = form2.querySelector("#c-cours");
           cs.onchange = () => {
             const c = C[cs.value];
             if (!c) return;
-            form.querySelector("#c-mod").value = c.intitule;
-            if (c.formateur_id && !form.formateur_id.value && [...form.formateur_id.options].some((o) => o.value === c.formateur_id)) form.formateur_id.value = c.formateur_id;
-            if ((c.filiere_ids || []).length) form.querySelectorAll("[name=fil]").forEach((x) => {
+            form2.querySelector("#c-mod").value = c.intitule;
+            if (c.formateur_id && !form2.formateur_id.value && [...form2.formateur_id.options].some((o) => o.value === c.formateur_id)) form2.formateur_id.value = c.formateur_id;
+            if ((c.filiere_ids || []).length) form2.querySelectorAll("[name=fil]").forEach((x) => {
               x.checked = c.filiere_ids.includes(x.value);
               x.parentElement.classList.toggle("on", x.checked);
             });
@@ -3402,8 +5702,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
             }
           });
         },
-        async onSubmit(form) {
-          const fd = new FormData(form);
+        async onSubmit(form2) {
+          const fd = new FormData(form2);
           const filIds = fd.getAll("fil");
           if (!filIds.length) throw new Error("Cochez au moins une fili\xE8re.");
           const v = {
@@ -3425,8 +5725,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           if (v.jour === 0) throw new Error("Pas de cours le dimanche.");
           const periods = sessionPeriods(sessions.find((s) => s.id === v.session_id));
           let dates = [v.date];
-          if (isNew && form.querySelector("#rep")?.checked) {
-            const until = form.querySelector("#rep-until").value;
+          if (isNew && form2.querySelector("#rep")?.checked) {
+            const until = form2.querySelector("#rep-until").value;
             if (!until || until < v.date) throw new Error("Date de fin de r\xE9p\xE9tition invalide.");
             dates = [];
             for (let d = parseDate(v.date); iso(d) <= until; d = addDays(d, 7)) if (!dayStatus(iso(d), feries, periods, v.site_id)?.blocking) dates.push(iso(d));
@@ -3449,7 +5749,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
             }
             toast(dates.length > 1 ? `${dates.length} cours ajout\xE9s` : "Cours ajout\xE9");
           } else {
-            const same = form.querySelector("#apply-next")?.checked ? similar(r) : [];
+            const same = form2.querySelector("#apply-next")?.checked ? similar(r) : [];
             await store.update("schedules", r.id, v, `Cours ${v.module} \u2014 ${v.date}`);
             const shift = Math.round((parseDate(v.date) - parseDate(r.date)) / 864e5);
             const { date: _d, ...rest } = v;
@@ -3705,8 +6005,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         fil = e.target.value;
         draw();
       };
-      el.querySelectorAll("#add,[data-add]").forEach((b) => b.onclick = () => form(null, formateurs));
-      el.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form(cours.find((c) => c.id === b.dataset.edit), formateurs));
+      el.querySelectorAll("#add,[data-add]").forEach((b) => b.onclick = () => form2(null, formateurs));
+      el.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form2(cours.find((c) => c.id === b.dataset.edit), formateurs));
       el.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
         const c = cours.find((x) => x.id === b.dataset.del);
         const used = schedules.filter((s) => s.cours_id === c.id).length + emargements.filter((s) => s.cours_id === c.id).length;
@@ -3727,7 +6027,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         { label: "Formateur", value: (c) => formateurName(FM[c.formateur_id]) }
       ]);
     }
-    function form(c, formateurs) {
+    function form2(c, formateurs) {
       const isNew = !c;
       c = c || { filiere_ids: fil ? [fil] : [], actif: true };
       formModal({
@@ -3841,8 +6141,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         showInactive = e.target.checked;
         draw();
       };
-      el.querySelectorAll("#add,[data-add]").forEach((b) => b.onclick = () => form());
-      el.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form(formateurs.find((f) => f.id === b.dataset.edit)));
+      el.querySelectorAll("#add,[data-add]").forEach((b) => b.onclick = () => form2());
+      el.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form2(formateurs.find((f) => f.id === b.dataset.edit)));
       el.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
         const f = formateurs.find((x) => x.id === b.dataset.del);
         if (pt(f.id).length) return toast("Ce formateur a des pointages : d\xE9sactivez-le plut\xF4t que de le supprimer.", "error", 5e3);
@@ -3868,7 +6168,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         { label: "Reste \xE0 payer", value: (f) => sum(pt(f.id).filter((x) => x.statut !== "paye"), (x) => x.montant) }
       ]);
     }
-    function form(f) {
+    function form2(f) {
       const isNew = !f;
       const mySite = me().site_id;
       const siteList = isSuper() ? sites : sites.filter((s) => s.id === mySite);
@@ -3930,6 +6230,154 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     }
   });
 
+  // public/js/presenceqr.js
+  var presenceqr_exports = {};
+  __export(presenceqr_exports, {
+    presencePanel: () => presencePanel
+  });
+  async function presencePanel({ site_id, app: app2 }) {
+    const [schedules, filieres, secteurs, students, sessionsP, presences] = await Promise.all([
+      store.all("schedules"),
+      store.all("filieres"),
+      store.all("secteurs"),
+      store.all("students"),
+      store.all("presence_sessions", { force: true }),
+      store.all("presences", { force: true })
+    ]);
+    const F2 = byId(filieres);
+    const today = iso();
+    const cours = schedules.filter((s) => s.site_id === site_id && s.date === today).sort((a, b) => a.heure_debut.localeCompare(b.heure_debut));
+    const mine = sessionsP.filter((p) => p.site_id === site_id).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const enrolled = (ids) => students.filter((s) => s.site_id === site_id && ids.includes(s.filiere_id) && ["actif", "preinscrit"].includes(s.statut));
+    const since = iso(new Date(Date.now() - 60 * 864e5));
+    const recent = mine.filter((p) => p.date >= since);
+    const assid = filieres.map((f) => {
+      const ss = recent.filter((p) => p.filiere_ids.includes(f.id));
+      const st = enrolled([f.id]);
+      if (!ss.length || !st.length) return null;
+      const pres = presences.filter((x) => ss.some((p) => p.id === x.presence_session_id) && st.some((s) => s.id === x.student_id)).length;
+      return { f, seances: ss.length, taux: pres / (ss.length * st.length) * 100, eff: st.length };
+    }).filter(Boolean).sort((a, b) => a.taux - b.taux);
+    const m = modal({
+      title: '<i class="fa-solid fa-qrcode c-primary"></i> Pr\xE9sence des \xE9tudiants par QR code',
+      size: "lg",
+      body: `<div class="stack">
+      <div class="form-section"><h4>Ouvrir une prise de pr\xE9sence</h4>
+        ${cours.length ? `<div class="list">${cours.map((c) => `<button class="list-item" data-open-sch="${c.id}" style="width:100%;text-align:left"><span class="tag">${hm(c.heure_debut)}\u2013${hm(c.heure_fin)}</span><span class="grow"><b>${esc(c.module)}</b><span>${esc((c.filiere_ids || [c.filiere_id]).map((id) => F2[id]?.sigle || F2[id]?.nom).join(" & "))}${c.formateur ? " \xB7 " + esc(c.formateur) : ""}</span></span><i class="fa-solid fa-qrcode"></i></button>`).join("")}</div>` : `<p class="small muted">Aucun cours au programme aujourd'hui sur ce site \u2014 utilisez la saisie libre ci-dessous.</p>`}
+        <details class="mt-1"><summary class="small bold" style="cursor:pointer">Saisie libre (autre s\xE9ance)</summary>
+          <div class="field mt-1"><label for="pq-mod">Cours / module</label><input class="input" id="pq-mod" placeholder="Ex. Bureautique \u2014 Word"></div>
+          <div class="field"><label>Fili\xE8re(s)</label>${filierePicker(filieres, secteurs, [], "pqf")}</div>
+          <button class="btn btn-primary mt-1" id="pq-free"><i class="fa-solid fa-qrcode"></i> G\xE9n\xE9rer le QR code</button></details>
+      </div>
+      <div class="form-section"><h4>S\xE9ances r\xE9centes</h4>
+        ${mine.length ? `<div class="list">${mine.slice(0, 12).map((p) => {
+        const n = presences.filter((x) => x.presence_session_id === p.id).length, tot = enrolled(p.filiere_ids).length;
+        const open2 = new Date(p.expire_at) > /* @__PURE__ */ new Date();
+        return `<button class="list-item" data-show="${p.id}" style="width:100%;text-align:left"><span class="kpi-icon tone-${open2 ? "success" : "primary"}"><i class="fa-solid ${open2 ? "fa-qrcode" : "fa-clipboard-check"}"></i></span><span class="grow"><b>${esc(p.module || "S\xE9ance")} \u2014 ${fdate(p.date)}</b><span>${n} / ${tot} pr\xE9sent(s) \xB7 ${open2 ? '<b class="c-success">ouverte</b>' : "ferm\xE9e"}</span></span></button>`;
+      }).join("")}</div>` : '<p class="small muted">Aucune s\xE9ance QR pour le moment.</p>'}
+      </div>
+      <div class="form-section"><h4>Taux d'assiduit\xE9 par fili\xE8re (60 derniers jours)</h4>
+        ${assid.length ? assid.map((a) => `<div class="bar-item"><div class="row"><b>${esc(a.f.nom)}</b><span class="muted small">${a.seances} s\xE9ance(s) \xB7 ${a.eff} \xE9tudiant(s) \xB7 <b class="c-${a.taux >= 80 ? "success" : a.taux >= 60 ? "warning" : "danger"}">${Math.round(a.taux)} %</b></span></div>
+          <div class="progress"><span style="width:${Math.min(100, a.taux)}%;background:var(--${a.taux >= 80 ? "success" : a.taux >= 60 ? "warning" : "danger"})"></span></div></div>`).join("") : '<p class="small muted">Les taux appara\xEEtront apr\xE8s les premi\xE8res s\xE9ances QR.</p>'}
+      </div></div>`
+    });
+    bindPicker(m.el, "pqf");
+    const open = async (row) => {
+      try {
+        const p = await store.insert("presence_sessions", { ...row, site_id, date: today, ouverte_par: me().nom_complet, expire_at: new Date(Date.now() + 3 * 36e5).toISOString() });
+        m.close();
+        showQR(p, { students, F: F2 });
+      } catch (e) {
+        toast(e.message, "error");
+      }
+    };
+    m.el.addEventListener("click", (e) => {
+      const sc = e.target.closest("[data-open-sch]");
+      if (sc) {
+        const c = cours.find((x) => x.id === sc.dataset.openSch);
+        open({ schedule_id: c.id, module: c.module, filiere_ids: c.filiere_ids?.length ? c.filiere_ids : [c.filiere_id] });
+      }
+      if (e.target.closest("#pq-free")) {
+        const ids = pickedIds(m.el, "pqf");
+        if (!ids.length) return toast("Choisissez au moins une fili\xE8re", "error");
+        open({ module: m.el.querySelector("#pq-mod").value.trim() || "S\xE9ance", filiere_ids: ids });
+      }
+      const sh = e.target.closest("[data-show]");
+      if (sh) {
+        m.close();
+        showQR(mine.find((p) => p.id === sh.dataset.show), { students, F: F2 });
+      }
+    });
+  }
+  function showQR(p, { students, F: F2 }) {
+    const url = `${appURL()}#/presence/${p.id}`;
+    const expected = students.filter((s) => s.site_id === p.site_id && p.filiere_ids.includes(s.filiere_id) && ["actif", "preinscrit"].includes(s.statut)).sort((a, b) => fullName(a).localeCompare(fullName(b)));
+    const m = modal({
+      title: `<i class="fa-solid fa-qrcode"></i> ${esc(p.module || "S\xE9ance")} \u2014 ${fdate(p.date)}`,
+      size: "lg",
+      body: `<div class="qr-presence">
+      <div class="qr-box"><div class="qr-img">${qrSVG(url, { margin: 1 })}</div><p class="small muted text-center">Scannez avec l'appareil photo, puis saisissez votre matricule et votre code d'acc\xE8s.</p>
+        <p class="tiny text-center" style="word-break:break-all"><a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a></p>
+        <p class="text-center small" id="qr-exp"></p></div>
+      <div class="qr-list"><div class="flex between"><b>Pr\xE9sents</b><span class="badge tone-success" id="qr-count">0 / ${expected.length}</span></div><div id="qr-names" class="mt-1"></div></div></div>`,
+      footer: `<button class="btn btn-ghost" id="qr-full"><i class="fa-solid fa-expand"></i> Plein \xE9cran</button><button class="btn btn-ghost" id="qr-manual"><i class="fa-solid fa-user-check"></i> Pointer manuellement</button><button class="btn btn-danger" id="qr-close"><i class="fa-solid fa-lock"></i> Fermer la pr\xE9sence</button>`,
+      onClose: () => clearInterval(timer)
+    });
+    const refresh = async () => {
+      const pr = (await store.all("presences", { force: true })).filter((x) => x.presence_session_id === p.id);
+      const ids = new Set(pr.map((x) => x.student_id));
+      m.el.querySelector("#qr-count").textContent = `${ids.size} / ${expected.length}`;
+      m.el.querySelector("#qr-names").innerHTML = expected.length ? expected.map((s) => `<div class="qr-name ${ids.has(s.id) ? "ok" : ""}"><i class="fa-solid ${ids.has(s.id) ? "fa-circle-check" : "fa-circle"}"></i> ${esc(fullName(s))}${ids.has(s.id) ? `<small>${new Date(pr.find((x) => x.student_id === s.id).created_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}${pr.find((x) => x.student_id === s.id).mode === "manuel" ? " \xB7 manuel" : ""}</small>` : ""}</div>`).join("") : empty("Aucun \xE9tudiant inscrit dans ces fili\xE8res", "fa-users");
+      const left = new Date(p.expire_at) - Date.now();
+      m.el.querySelector("#qr-exp").innerHTML = left > 0 ? `<span class="badge tone-success">Ouverte \xB7 ferme dans ${Math.ceil(left / 6e4)} min</span>` : '<span class="badge tone-danger">Ferm\xE9e</span>';
+    };
+    refresh();
+    const timer = setInterval(refresh, 5e3);
+    m.el.querySelector("#qr-full").onclick = () => m.el.querySelector(".modal").requestFullscreen?.();
+    m.el.querySelector("#qr-close").onclick = async () => {
+      try {
+        await store.update("presence_sessions", p.id, { expire_at: (/* @__PURE__ */ new Date()).toISOString() });
+        p.expire_at = (/* @__PURE__ */ new Date()).toISOString();
+        toast("Prise de pr\xE9sence ferm\xE9e");
+        refresh();
+      } catch (e) {
+        toast(e.message, "error");
+      }
+    };
+    m.el.querySelector("#qr-manual").onclick = async () => {
+      const pr = new Set((await store.all("presences", { force: true })).filter((x) => x.presence_session_id === p.id).map((x) => x.student_id));
+      const mm = modal({
+        title: "Pointer manuellement",
+        body: `<div class="list">${expected.filter((s) => !pr.has(s.id)).map((s) => `<label class="list-item"><input type="checkbox" value="${s.id}"><span class="grow"><b>${esc(fullName(s))}</b><span>${esc(s.matricule)}</span></span></label>`).join("") || '<p class="small muted">Tous les \xE9tudiants sont pr\xE9sents.</p>'}</div>`,
+        footer: '<button class="btn btn-ghost" data-close>Annuler</button><button class="btn btn-primary" id="mm-ok">Enregistrer</button>'
+      });
+      mm.el.querySelector("#mm-ok").onclick = async () => {
+        const ids = [...mm.el.querySelectorAll("input:checked")].map((i) => i.value);
+        try {
+          for (const id of ids) await store.insert("presences", { presence_session_id: p.id, student_id: id, site_id: p.site_id, date: p.date, mode: "manuel" });
+          toast(`${ids.length} pr\xE9sence(s) ajout\xE9e(s)`);
+          mm.close();
+          refresh();
+        } catch (e) {
+          toast(e.message, "error");
+        }
+      };
+    };
+  }
+  var hm;
+  var init_presenceqr = __esm({
+    "public/js/presenceqr.js"() {
+      init_store();
+      init_auth();
+      init_utils();
+      init_ui();
+      init_qr();
+      init_teaching();
+      init_domain();
+      hm = (t) => String(t || "").slice(0, 5);
+    }
+  });
+
   // public/js/pages/emargement.js
   var emargement_exports = {};
   __export(emargement_exports, {
@@ -3965,6 +6413,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       <div class="page-head"><div><p class="eyebrow">Scolarit\xE9 \xB7 cahier d'\xE9margement</p><h1>Suivi des cours</h1></div>
         <div class="page-actions">
           <button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Imprimer</button>
+          ${canC ? '<button class="btn btn-soft" id="qrp"><i class="fa-solid fa-qrcode"></i> Pr\xE9sence QR</button>' : ""}
           ${canC ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-plus"></i> Nouvelle s\xE9ance</button>' : ""}</div></div>
 
       <div class="card solid" style="margin-bottom:1.25rem">
@@ -4047,12 +6496,13 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         state.formateur = e.target.value;
         draw();
       };
-      el.querySelector("#add")?.addEventListener("click", () => form({ date: state.date, site_id: state.site }));
+      el.querySelector("#add")?.addEventListener("click", () => form2({ date: state.date, site_id: state.site }));
+      el.querySelector("#qrp")?.addEventListener("click", async () => (await Promise.resolve().then(() => (init_presenceqr(), presenceqr_exports))).presencePanel({ site_id: state.site, app: app2 }));
       el.querySelectorAll("[data-from]").forEach((b) => b.onclick = () => {
         const s = D.schedules.find((x) => x.id === b.dataset.from);
-        form({ schedule_id: s.id, date: s.date, heure_debut: s.heure_debut, heure_fin: s.heure_fin, filiere_ids: s.filiere_ids || [s.filiere_id], cours_id: s.cours_id, module: s.module, formateur_id: s.formateur_id, formateur: s.formateur, site_id: s.site_id, session_id: s.session_id });
+        form2({ schedule_id: s.id, date: s.date, heure_debut: s.heure_debut, heure_fin: s.heure_fin, filiere_ids: s.filiere_ids || [s.filiere_id], cours_id: s.cours_id, module: s.module, formateur_id: s.formateur_id, formateur: s.formateur, site_id: s.site_id, session_id: s.session_id });
       });
-      el.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form(D.emargements.find((x) => x.id === b.dataset.edit)));
+      el.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form2(D.emargements.find((x) => x.id === b.dataset.edit)));
       el.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => printFiche(D.emargements.find((x) => x.id === b.dataset.view)));
       el.querySelectorAll("[data-point]").forEach((b) => b.onclick = async () => {
         const e = D.emargements.find((x) => x.id === b.dataset.point);
@@ -4113,7 +6563,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         saisi_par: me().nom_complet
       }, `Pointage ${formateurShort(f)} \u2014 ${e.module} (${e.date})`);
     }
-    function form(e) {
+    function form2(e) {
       const isNew = !e.id;
       e = { heure_debut: "08:00", heure_fin: "10:00", filiere_ids: [], ...e };
       const hasPoint = !isNew && D.pointages.some((p) => p.emargement_id === e.id);
@@ -4388,9 +6838,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         state.all = e.target.checked;
         draw();
       };
-      el.querySelector("#add")?.addEventListener("click", () => form());
+      el.querySelector("#add")?.addEventListener("click", () => form2());
       el.querySelector("#from-tt")?.addEventListener("click", fromTimetable);
-      el.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form(D.pointages.find((p) => p.id === b.dataset.edit)));
+      el.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form2(D.pointages.find((p) => p.id === b.dataset.edit)));
       el.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
         const p = D.pointages.find((x) => x.id === b.dataset.del);
         if (!await confirmDialog({ title: "Supprimer ce pointage ?", message: `${esc(formateurShort(D.FM[p.formateur_id]))} \u2014 ${fdate(p.date)} \u2014 ${fcfa(p.montant)}`, confirmLabel: "Supprimer" })) return;
@@ -4419,7 +6869,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         { label: "Site", value: (p) => app2.siteName(p.site_id) }
       ]);
     }
-    function form(p) {
+    function form2(p) {
       const isNew = !p;
       p = p || { date: iso(), heure_debut: "08:00", heure_fin: "10:00", formateur_id: state.formateur, site_id: visibleSites[0]?.id };
       const forms = D.formateurs.filter((f) => f.actif !== false || f.id === p.formateur_id).sort((a, b) => a.nom.localeCompare(b.nom));
@@ -4763,19 +7213,19 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         <div class="field"><label>Bar\xE8me (not\xE9 sur)</label><input class="input" type="number" min="1" name="bareme" value="${x.bareme}"></div>
         <div class="field full"><label>Consignes / description</label><textarea class="textarea" name="description">${esc(x.description || "")}</textarea></div>
       </div>`,
-        onMount(form) {
-          form.querySelector("#etype").onchange = (e) => {
+        onMount(form2) {
+          form2.querySelector("#etype").onchange = (e) => {
             var _a;
             if (isNew) {
               const c = { devoir: 1, expose: 1, examen_mi: 2, examen_fin: 3 }[e.target.value];
-              form.querySelector("#coef").value = c;
+              form2.querySelector("#coef").value = c;
               const titles = { devoir: "Devoir n\xB0", expose: "Expos\xE9", examen_mi: "Examen de mi-parcours", examen_fin: "Examen de fin de session" };
-              (_a = form.titre).value || (_a.value = titles[e.target.value]);
+              (_a = form2.titre).value || (_a.value = titles[e.target.value]);
             }
           };
         },
-        async onSubmit(form) {
-          const v = formData(form);
+        async onSubmit(form2) {
+          const v = formData(form2);
           if (vs.length === 1) v.site_id = vs[0].id;
           if (isNew) {
             v.statut = "planifie";
@@ -4891,27 +7341,190 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     }
   });
 
+  // public/js/pages/budgets.js
+  var budgets_exports = {};
+  __export(budgets_exports, {
+    budgetWarning: () => budgetWarning,
+    render: () => render11
+  });
+  async function render11({ el, app: app2 }) {
+    const u = me();
+    const sites = isSuper() ? app2.sites.filter((s) => s.actif !== false) : app2.sites.filter((s) => s.id === u.site_id);
+    const state = { site: app2.site || u.site_id || sites[0]?.id, month: iso().slice(0, 7) };
+    const edit = isSuper() || isAdmin();
+    let budgets, expenses;
+    const load3 = async () => {
+      [budgets, expenses] = await Promise.all([store.all("budgets", { force: true }), store.all("expenses")]);
+    };
+    await load3();
+    const cats = Object.entries(CATEGORIES_DEPENSE).filter(([k2]) => k2 !== "remboursement");
+    const draw = () => {
+      const [y, m] = state.month.split("-").map(Number);
+      const B = budgets.filter((b) => b.site_id === state.site && b.mois === state.month);
+      const E = expenses.filter((e) => e.site_id === state.site && e.date_depense.startsWith(state.month));
+      const rows = cats.map(([k2, c]) => {
+        const b = B.find((x) => x.categorie === k2);
+        const r = sum(E.filter((e) => e.categorie === k2), (e) => e.montant);
+        return { k: k2, c, b: b?.montant ?? null, id: b?.id, r };
+      });
+      const tb = sum(rows, (x) => x.b || 0), tr = sum(rows.filter((x) => x.b != null), (x) => x.r), over = rows.filter((x) => x.b != null && x.r > x.b);
+      const conso = isSuper() ? sites.map((s) => {
+        const bs = budgets.filter((b) => b.site_id === s.id && b.mois === state.month);
+        const es = expenses.filter((e) => e.site_id === s.id && e.date_depense.startsWith(state.month));
+        return { s, b: sum(bs, (b) => b.montant), r: sum(es.filter((e) => bs.some((b) => b.categorie === e.categorie)), (e) => e.montant), total: sum(es, (e) => e.montant) };
+      }) : [];
+      el.innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Pr\xE9visions de d\xE9penses et suivi du r\xE9alis\xE9 \xB7 alerte \xE0 80 % et en cas de d\xE9passement</p><h1>Budgets</h1></div>
+        <div class="page-actions">
+          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          ${edit ? '<button class="btn btn-ghost" id="copy"><i class="fa-regular fa-copy"></i> Reprendre le mois pr\xE9c\xE9dent</button>' : ""}</div></div>
+      <div class="filters mb-2">
+        ${sites.length > 1 ? `<select class="select" id="f-site" aria-label="Site">${options(sites, state.site)}</select>` : ""}
+        <input class="input" type="month" id="f-month" value="${state.month}" aria-label="Mois" style="width:auto">
+      </div>
+      <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
+        ${kpi4("Budget du mois", fcfa(tb), "fa-chart-pie", "primary", `${MONTHS[m - 1]} ${y}`)}
+        ${kpi4("R\xE9alis\xE9 (postes budg\xE9t\xE9s)", fcfa(tr), "fa-receipt", "info", tb ? `${Math.round(tr / tb * 100)} % consomm\xE9` : "\u2014")}
+        ${kpi4("Reste disponible", fcfa(tb - tr), "fa-piggy-bank", tb - tr < 0 ? "danger" : "success", tb - tr < 0 ? "budget d\xE9pass\xE9" : "sur les postes budg\xE9t\xE9s")}
+        ${kpi4("Postes d\xE9pass\xE9s", num(over.length), "fa-triangle-exclamation", over.length ? "danger" : "success", over.map((x) => x.c.label).join(", ") || "aucun")}
+      </div>
+      <div class="card solid">
+        <div class="table-wrap"><table class="table responsive"><thead><tr><th>Cat\xE9gorie</th><th class="text-right" style="width:11rem">Budget (FCFA)</th><th class="text-right">R\xE9alis\xE9</th><th style="width:30%">Consommation</th><th class="text-right">Reste</th></tr></thead><tbody>
+          ${rows.map((x) => {
+        const pct = x.b ? x.r / x.b * 100 : null;
+        const tone = pct == null ? "primary" : pct > 100 ? "danger" : pct >= 80 ? "warning" : "success";
+        return `<tr><td class="cell-main"><span class="flex" style="gap:.5rem"><i class="fa-solid ${x.c.icon}" style="color:${x.c.color}"></i><b>${esc(x.c.label)}</b></span></td>
+            <td data-label="Budget" class="text-right">${edit ? `<input class="input text-right" type="number" min="0" step="1000" data-budget="${x.k}" value="${x.b ?? ""}" placeholder="\u2014" style="max-width:10rem;margin-left:auto">` : x.b != null ? num(x.b) : "\u2014"}</td>
+            <td data-label="R\xE9alis\xE9" class="text-right bold">${num(x.r)}</td>
+            <td data-label="Consommation">${pct == null ? '<span class="small muted">non budg\xE9t\xE9</span>' : `<div class="progress"><span style="width:${Math.min(100, pct)}%;background:var(--${tone})"></span></div><span class="tiny c-${tone}">${Math.round(pct)} %</span>`}</td>
+            <td data-label="Reste" class="text-right ${x.b != null && x.b - x.r < 0 ? "c-danger bold" : ""}">${x.b != null ? num(x.b - x.r) : "\u2014"}</td></tr>`;
+      }).join("")}
+          </tbody><tfoot><tr><th>Total</th><th class="text-right">${num(tb)}</th><th class="text-right">${num(sum(rows, (x) => x.r))}</th><th></th><th class="text-right">${num(tb - tr)}</th></tr></tfoot></table></div>
+        ${edit ? '<p class="tiny muted mt-1"><i class="fa-solid fa-circle-info"></i> Les montants sont enregistr\xE9s automatiquement d\xE8s que vous quittez la case.</p>' : ""}
+      </div>
+      ${isSuper() && conso.length > 1 ? `<div class="card solid mt-2"><div class="card-head"><h3>Vue consolid\xE9e \u2014 ${MONTHS[m - 1]} ${y}</h3></div>
+        <div class="table-wrap"><table class="table responsive"><thead><tr><th>Site</th><th class="text-right">Budget</th><th class="text-right">R\xE9alis\xE9 budg\xE9t\xE9</th><th class="text-right">Total d\xE9penses</th><th>Consommation</th></tr></thead><tbody>
+        ${conso.map((c) => `<tr><td class="cell-main"><b>${esc(c.s.nom)}</b></td><td data-label="Budget" class="text-right">${num(c.b)}</td><td data-label="R\xE9alis\xE9" class="text-right">${num(c.r)}</td><td data-label="Total" class="text-right">${num(c.total)}</td>
+          <td data-label="Conso.">${c.b ? `<div class="progress"><span style="width:${Math.min(100, c.r / c.b * 100)}%;background:var(--${c.r > c.b ? "danger" : "success"})"></span></div><span class="tiny">${Math.round(c.r / c.b * 100)} %</span>` : '<span class="small muted">\u2014</span>'}</td></tr>`).join("")}
+        </tbody></table></div></div>` : ""}`;
+    };
+    draw();
+    el.addEventListener("change", async (e) => {
+      if (e.target.id === "f-site") {
+        state.site = e.target.value;
+        draw();
+        return;
+      }
+      if (e.target.id === "f-month") {
+        state.month = e.target.value || iso().slice(0, 7);
+        draw();
+        return;
+      }
+      const k2 = e.target.dataset.budget;
+      if (k2) {
+        const v = e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value)));
+        const cur = budgets.find((b) => b.site_id === state.site && b.mois === state.month && b.categorie === k2);
+        try {
+          if (v == null && cur) await store.remove("budgets", cur.id);
+          else if (cur) await store.update("budgets", cur.id, { montant: v });
+          else if (v != null) await store.insert("budgets", { site_id: state.site, mois: state.month, categorie: k2, montant: v });
+          toast("Budget enregistr\xE9");
+          await load3();
+          draw();
+        } catch (err) {
+          toast(err.message, "error");
+        }
+      }
+    });
+    el.addEventListener("click", async (e) => {
+      if (e.target.closest("#copy")) {
+        const [y, m] = state.month.split("-").map(Number);
+        const p = new Date(y, m - 2, 1);
+        const prev = `${p.getFullYear()}-${String(p.getMonth() + 1).padStart(2, "0")}`;
+        const src = budgets.filter((b) => b.site_id === state.site && b.mois === prev);
+        if (!src.length) return toast("Aucun budget le mois pr\xE9c\xE9dent", "info");
+        if (!await confirmDialog({ title: "Reprendre les budgets du mois pr\xE9c\xE9dent ?", message: `${src.length} poste(s) seront copi\xE9s (les postes d\xE9j\xE0 saisis sont conserv\xE9s).`, confirmLabel: "Reprendre", tone: "primary", icon: "fa-copy" })) return;
+        for (const b of src) if (!budgets.some((x) => x.site_id === state.site && x.mois === state.month && x.categorie === b.categorie)) await store.insert("budgets", { site_id: state.site, mois: state.month, categorie: b.categorie, montant: b.montant });
+        toast("Budgets repris");
+        await load3();
+        draw();
+      }
+      if (e.target.closest("#csv")) downloadCSV(`budgets-${state.month}.csv`, budgets.filter((b) => b.mois === state.month), [
+        { label: "Site", value: (b) => app2.siteName(b.site_id) },
+        { label: "Mois", value: "mois" },
+        { label: "Cat\xE9gorie", value: (b) => CATEGORIES_DEPENSE[b.categorie]?.label || b.categorie },
+        { label: "Budget", value: "montant" },
+        { label: "R\xE9alis\xE9", value: (b) => sum(expenses.filter((e2) => e2.site_id === b.site_id && e2.categorie === b.categorie && e2.date_depense.startsWith(b.mois)), (e2) => e2.montant) }
+      ]);
+    });
+  }
+  async function budgetWarning(site_id, categorie, date, montant) {
+    try {
+      const mois = String(date || iso()).slice(0, 7);
+      const b = (await store.all("budgets")).find((x) => x.site_id === site_id && x.mois === mois && x.categorie === categorie);
+      if (!b) return "";
+      const r = sum((await store.all("expenses")).filter((e) => e.site_id === site_id && e.categorie === categorie && e.date_depense.startsWith(mois)), (e) => e.montant);
+      const after = r + (Number(montant) || 0);
+      if (after > b.montant) return `<span class="c-danger"><i class="fa-solid fa-triangle-exclamation"></i> Budget d\xE9pass\xE9 : ${num(after)} / ${num(b.montant)} FCFA</span>`;
+      if (after >= b.montant * 0.8) return `<span class="c-warning"><i class="fa-solid fa-circle-exclamation"></i> Budget consomm\xE9 \xE0 ${Math.round(after / b.montant * 100)} % (${num(after)} / ${num(b.montant)} FCFA)</span>`;
+      return `<span class="c-success">Budget : ${num(after)} / ${num(b.montant)} FCFA</span>`;
+    } catch {
+      return "";
+    }
+  }
+  function kpi4(label, value, icon, tone, foot) {
+    return `<div class="card kpi"><div class="kpi-top"><span class="kpi-label">${esc(label)}</span><span class="kpi-icon tone-${tone}"><i class="fa-solid ${icon}"></i></span></div><div class="kpi-value" style="font-size:1.45rem">${value}</div><div class="kpi-foot">${esc(foot)}</div></div>`;
+  }
+  var init_budgets = __esm({
+    "public/js/pages/budgets.js"() {
+      init_store();
+      init_auth();
+      init_utils();
+      init_ui();
+      init_catalog();
+    }
+  });
+
   // public/js/pages/decaissements.js
   var decaissements_exports = {};
   __export(decaissements_exports, {
-    render: () => render11
+    render: () => render12
   });
-  async function render11({ el, app: app2, query }) {
+  async function render12({ el, app: app2, query }) {
     const d = /* @__PURE__ */ new Date();
     const state = { q: "", cat: "", page: 1, range: [iso(new Date(d.getFullYear(), d.getMonth(), 1)), iso(d)] };
     let sites = await store.all("sites");
-    let all = [], rowsAll = [];
+    let all = [], rowsAll = [], demandes = [], settings = {};
     const load3 = async () => {
-      all = await store.all("expenses");
+      [all, demandes, settings] = await Promise.all([store.all("expenses"), store.all("demandes_decaissement", { force: true }).catch(() => []), store.settings()]);
       rowsAll = app2.bySite(all);
+      demandes = app2.bySite(demandes);
     };
     await load3();
     el.innerHTML = `
     <div class="page-head">
       <div><p class="eyebrow">Finances \xB7 d\xE9penses et sorties de caisse</p><h1>D\xE9caissements</h1></div>
       <div class="page-actions">${can("decaissements", "c") ? '<button class="btn btn-accent" id="add"><i class="fa-solid fa-plus"></i> Nouveau d\xE9caissement</button>' : ""}</div>
-    </div><div id="body"></div>`;
+    </div><div id="valid"></div><div id="body"></div>`;
     const body = el.querySelector("#body");
+    const ST2 = { en_attente: ["En attente de la DG", "warning"], approuvee: ["Approuv\xE9e", "success"], rejetee: ["Rejet\xE9e", "danger"], annulee: ["Annul\xE9e", "primary"] };
+    function drawValid() {
+      const box = el.querySelector("#valid");
+      const pend = demandes.filter((d3) => d3.statut === "en_attente").sort((a, b) => a.created_at.localeCompare(b.created_at));
+      const recent = demandes.filter((d3) => d3.statut !== "en_attente" && (isSuper() || d3.demande_par === me().id)).sort((a, b) => (b.decide_at || b.created_at).localeCompare(a.decide_at || a.created_at)).slice(0, 5);
+      if (!pend.length && !recent.length) {
+        box.innerHTML = "";
+        return;
+      }
+      box.innerHTML = `<div class="card solid mb-2" id="validation" style="${pend.length ? "border-color:var(--warning)" : ""}">
+      <div class="card-head"><div><h3><i class="fa-solid fa-stamp c-warning"></i> Validation des d\xE9caissements</h3><p class="sub">Au-del\xE0 de ${fcfa(settings.seuil_validation || 0)}, un d\xE9caissement doit \xEAtre approuv\xE9 par la Direction G\xE9n\xE9rale</p></div>${pend.length ? `<span class="badge tone-warning">${pend.length} en attente</span>` : ""}</div>
+      <div class="list">${[...pend, ...recent].map((d3) => `<div class="list-item"><span class="kpi-icon tone-${ST2[d3.statut][1]}"><i class="fa-solid ${d3.statut === "en_attente" ? "fa-hourglass-half" : d3.statut === "approuvee" ? "fa-check" : "fa-xmark"}"></i></span>
+        <span class="grow"><b>${esc(d3.numero || "")} \xB7 ${esc(d3.libelle)} \u2014 ${fcfa(d3.montant)}</b><span>${esc(app2.siteName(d3.site_id))} \xB7 ${esc(CATEGORIES_DEPENSE[d3.categorie]?.label || d3.categorie)} \xB7 demand\xE9 par ${esc(d3.demande_par_nom || "")} le ${new Date(d3.created_at).toLocaleString("fr-FR")}${d3.beneficiaire ? " \xB7 b\xE9n\xE9ficiaire : " + esc(d3.beneficiaire) : ""}</span>
+          ${d3.motif ? `<span class="small"><i class="fa-regular fa-comment"></i> ${esc(d3.motif)}</span>` : ""}${d3.decision_motif ? `<span class="small c-${ST2[d3.statut][1]}">D\xE9cision : ${esc(d3.decision_motif)} (${esc(d3.decide_par_nom || "")})</span>` : ""}</span>
+        ${badge(ST2[d3.statut][0], ST2[d3.statut][1])}
+        ${d3.statut === "en_attente" && isSuper() ? `<button class="btn btn-sm btn-primary" data-approve="${d3.id}"><i class="fa-solid fa-check"></i> Approuver</button><button class="btn btn-sm btn-ghost" data-reject="${d3.id}"><i class="fa-solid fa-xmark"></i> Rejeter</button>` : ""}
+        ${d3.statut === "en_attente" && !isSuper() && d3.demande_par === me().id ? `<button class="btn btn-sm btn-ghost" data-annul="${d3.id}">Annuler</button>` : ""}</div>`).join("")}</div></div>`;
+    }
     function draw() {
       const [from, to] = state.range;
       const q = normalize(state.q);
@@ -4996,10 +7609,16 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       ]);
     }
     draw();
+    drawValid();
     const reload = async () => {
       await load3();
       draw();
+      drawValid();
     };
+    if (query.onglet === "validation") setTimeout(() => el.querySelector("#validation")?.scrollIntoView({ behavior: "smooth" }), 200);
+    const unsub = store.on((t) => {
+      if (t === "demandes_decaissement") reload();
+    });
     el.addEventListener("click", async (e) => {
       const c = e.target.closest("[data-cat]");
       if (c) {
@@ -5015,6 +7634,39 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       if (ed) openForm(all.find((x) => x.id === ed.dataset.edit));
       const pr = e.target.closest("[data-print]");
       if (pr) printVoucher(all.find((x) => x.id === pr.dataset.print));
+      const ap = e.target.closest("[data-approve]");
+      if (ap) {
+        const d3 = demandes.find((x) => x.id === ap.dataset.approve);
+        if (!await confirmDialog({ title: `Approuver ${fcfa(d3.montant)} ?`, message: `\xAB ${esc(d3.libelle)} \xBB \u2014 ${esc(app2.siteName(d3.site_id))}<br>Le d\xE9caissement sera enregistr\xE9 imm\xE9diatement dans la caisse du site.`, confirmLabel: "Approuver", tone: "success", icon: "fa-check" })) return;
+        try {
+          const x = await store.insert("expenses", { piece_no: nextNumber(all, "piece_no", "D"), site_id: d3.site_id, categorie: d3.categorie, libelle: d3.libelle, montant: d3.montant, beneficiaire: d3.beneficiaire, mode: d3.mode, justificatif: d3.justificatif, date_depense: iso(), saisi_par: `${d3.demande_par_nom || ""} \xB7 approuv\xE9 par ${me().nom_complet}` }, `D\xE9caissement approuv\xE9 ${d3.numero}`);
+          await store.update("demandes_decaissement", d3.id, { statut: "approuvee", expense_id: x.id, decision_motif: "Approuv\xE9" });
+          toast("Demande approuv\xE9e \u2014 d\xE9caissement enregistr\xE9");
+          reload();
+          if (await confirmDialog({ title: "Imprimer le bon de d\xE9caissement ?", confirmLabel: "Imprimer", cancelLabel: "Plus tard", tone: "primary", icon: "fa-print" })) printVoucher(x);
+        } catch (err) {
+          toast(err.message, "error", 6e3);
+        }
+      }
+      const rj = e.target.closest("[data-reject]");
+      if (rj) {
+        const d3 = demandes.find((x) => x.id === rj.dataset.reject);
+        formModal({
+          title: `Rejeter la demande ${esc(d3.numero || "")}`,
+          submitLabel: "Rejeter",
+          body: '<div class="field"><label for="rjm">Motif *</label><textarea class="input" id="rjm" name="m" rows="3" required></textarea></div>',
+          async onSubmit(f) {
+            await store.update("demandes_decaissement", d3.id, { statut: "rejetee", decision_motif: f.m.value.trim() });
+            toast("Demande rejet\xE9e \u2014 le demandeur est notifi\xE9");
+            reload();
+          }
+        });
+      }
+      const an = e.target.closest("[data-annul]");
+      if (an && await confirmDialog({ title: "Annuler cette demande ?", confirmLabel: "Annuler la demande" })) {
+        await store.update("demandes_decaissement", an.dataset.annul, { statut: "annulee" });
+        reload();
+      }
       const del = e.target.closest("[data-del]");
       if (del) {
         const x = all.find((y) => y.id === del.dataset.del);
@@ -5030,6 +7682,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       history.replaceState(null, "", "#/finances/decaissements");
       openForm();
     }
+    return unsub;
     function openForm(x) {
       const isNew = !x;
       const u = me();
@@ -5046,10 +7699,36 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         <div class="field"><label>Mode de paiement</label><select class="select" name="mode">${Object.entries(MODES_PAIEMENT).map(([k2, m]) => `<option value="${k2}" ${x.mode === k2 ? "selected" : ""}>${m.label}</option>`).join("")}</select></div>
         <div class="field"><label>B\xE9n\xE9ficiaire</label><input class="input" name="beneficiaire" value="${esc(x.beneficiaire || "")}"></div>
         <div class="field full"><label>R\xE9f\xE9rence / justificatif</label><input class="input" name="justificatif" value="${esc(x.justificatif || "")}" placeholder="N\xB0 facture, r\xE9f\xE9rence transaction\u2026"></div>
+        <div class="field full hidden" id="motif-f"><label>Motif de la demande (pour la Direction G\xE9n\xE9rale) *</label><textarea class="input" name="motif" rows="2"></textarea></div>
+        <div class="full small" id="hint"></div>
       </div>`,
-        async onSubmit(form) {
-          const v = formData(form);
+        onMount(form2) {
+          const upd = async () => {
+            const v = formData(form2);
+            const site = siteList.length === 1 ? siteList[0].id : v.site_id;
+            const needs = isNew && !isSuper() && settings.seuil_validation > 0 && Number(v.montant) > settings.seuil_validation && v.categorie !== "salaires";
+            form2.querySelector("#motif-f").classList.toggle("hidden", !needs);
+            form2.querySelector("[name=motif]").required = needs;
+            const bw = await budgetWarning(site, v.categorie, v.date_depense, isNew ? v.montant : 0);
+            form2.querySelector("#hint").innerHTML = [needs ? `<span class="c-warning"><i class="fa-solid fa-stamp"></i> Montant sup\xE9rieur au seuil de ${fcfa(settings.seuil_validation)} : une <b>demande de validation</b> sera envoy\xE9e \xE0 la Direction G\xE9n\xE9rale.</span>` : "", bw].filter(Boolean).join("<br>");
+            const btn = form2.closest(".modal")?.querySelector("[data-submit]");
+            if (btn) btn.innerHTML = `<i class="fa-solid ${needs ? "fa-paper-plane" : "fa-check"}"></i> ${needs ? "Soumettre \xE0 la DG" : "Enregistrer"}`;
+          };
+          form2.addEventListener("input", debounce(upd, 250));
+          form2.addEventListener("change", upd);
+          upd();
+        },
+        async onSubmit(form2) {
+          const v = formData(form2);
           if (siteList.length === 1) v.site_id = siteList[0].id;
+          if (isNew && !isSuper() && settings.seuil_validation > 0 && v.montant > settings.seuil_validation && v.categorie !== "salaires") {
+            const { motif, date_depense, ...rest } = v;
+            const numero = nextNumber(demandes, "numero", "DD");
+            await store.insert("demandes_decaissement", { ...rest, motif, numero, demande_par_nom: `${me().fonction ? me().fonction + " " : ""}${me().nom_complet}` });
+            toast("Demande envoy\xE9e \xE0 la Direction G\xE9n\xE9rale pour validation", "info", 5e3);
+            return reload();
+          }
+          delete v.motif;
           if (isNew) {
             v.piece_no = nextNumber(all, "piece_no", "D");
             v.saisi_par = me().nom_complet;
@@ -5088,15 +7767,16 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       init_catalog();
       init_charts();
       init_daterange();
+      init_budgets();
     }
   });
 
   // public/js/pages/solde.js
   var solde_exports = {};
   __export(solde_exports, {
-    render: () => render12
+    render: () => render13
   });
-  async function render12({ el, app: app2 }) {
+  async function render13({ el, app: app2 }) {
     const [sites, paymentsAll, expensesAll] = await store.many("sites", "payments", "expenses");
     const payments = app2.bySite(paymentsAll), expenses = app2.bySite(expensesAll);
     const years = [.../* @__PURE__ */ new Set([...payments.map((p) => p.date_paiement.slice(0, 4)), ...expenses.map((e) => e.date_depense.slice(0, 4)), String((/* @__PURE__ */ new Date()).getFullYear())])].sort().reverse();
@@ -5179,7 +7859,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   var rapports_exports = {};
   __export(rapports_exports, {
     periodFor: () => periodFor,
-    render: () => render13
+    render: () => render14
   });
   function periodFor(type, ref, from, to) {
     const d = parseDate(ref || iso());
@@ -5200,7 +7880,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     if (type === "annuel") return `de l'ann\xE9e ${d.getFullYear()}`;
     return `du ${dmy(from)} au ${dmy(to)}`;
   }
-  async function render13({ el, app: app2 }) {
+  async function render14({ el, app: app2 }) {
     const [sites, settings] = await Promise.all([store.all("sites"), store.settings()]);
     const S = byId(sites);
     const mySite = me().site_id;
@@ -5322,7 +8002,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       }).join("")}
           </tbody></table></div>` : empty("Aucun rapport pour cette s\xE9lection", "fa-file-invoice-dollar", canC ? '<button class="btn btn-primary" data-new="quotidien">Cr\xE9er le rapport du jour</button>' : "")}
       </div>`;
-      el.querySelectorAll("[data-new]").forEach((b) => b.onclick = () => form({ type: b.dataset.new }));
+      el.querySelectorAll("[data-new]").forEach((b) => b.onclick = () => form2({ type: b.dataset.new }));
       el.querySelectorAll("[data-t]").forEach((b) => b.onclick = () => {
         state.type = b.dataset.t;
         draw();
@@ -5337,7 +8017,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       };
       const find = (id) => D.rapports.find((r) => r.id === id);
       el.querySelectorAll("[data-print]").forEach((b) => b.onclick = () => printReport(find(b.dataset.print)));
-      el.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form(find(b.dataset.edit)));
+      el.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form2(find(b.dataset.edit)));
       el.querySelectorAll("[data-valid]").forEach((b) => b.onclick = () => validate(find(b.dataset.valid)));
       el.querySelectorAll("[data-reopen]").forEach((b) => b.onclick = async () => {
         const r = find(b.dataset.reopen);
@@ -5376,7 +8056,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         toast(e.message, "error");
       }
     }
-    function form(r) {
+    function form2(r) {
       const isNew = !r.id;
       let type = r.type || "quotidien";
       let calc = null;
@@ -5577,9 +8257,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/fondsdg.js
   var fondsdg_exports = {};
   __export(fondsdg_exports, {
-    render: () => render14
+    render: () => render15
   });
-  async function render14({ el, app: app2, query }) {
+  async function render15({ el, app: app2, query }) {
     const [sites, settings] = await Promise.all([store.all("sites"), store.settings()]);
     const visibleSites = app2.site ? sites.filter((s) => s.id === app2.site) : isSuper() ? sites : sites.filter((s) => s.id === me().site_id);
     const state = { site: visibleSites.length === 1 ? visibleSites[0].id : "", month: query.mois || iso().slice(0, 7) };
@@ -5622,10 +8302,10 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           ${canT ? '<button class="btn btn-primary" id="transfer"><i class="fa-solid fa-building-columns"></i> Transf\xE9rer au DG</button>' : ""}
         </div></div>
       <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
-        ${kpi4("Solde du fonds", fcfa(solde), "fa-vault", "violet", solde > 0 ? "\xE0 transf\xE9rer au DG" : "rien \xE0 transf\xE9rer")}
-        ${kpi4("Part du jour", fcfa(partJour), "fa-calendar-day", "accent", `${num(taux)} % des encaissements d'aujourd'hui`)}
-        ${kpi4("Alimentation cumul\xE9e", fcfa(totalAlim), "fa-circle-arrow-down", "success", "depuis l'ouverture")}
-        ${kpi4("Transf\xE9r\xE9 au DG", fcfa(totalTr), "fa-building-columns", "primary", `${T.length} transfert(s)`)}
+        ${kpi5("Solde du fonds", fcfa(solde), "fa-vault", "violet", solde > 0 ? "\xE0 transf\xE9rer au DG" : "rien \xE0 transf\xE9rer")}
+        ${kpi5("Part du jour", fcfa(partJour), "fa-calendar-day", "accent", `${num(taux)} % des encaissements d'aujourd'hui`)}
+        ${kpi5("Alimentation cumul\xE9e", fcfa(totalAlim), "fa-circle-arrow-down", "success", "depuis l'ouverture")}
+        ${kpi5("Transf\xE9r\xE9 au DG", fcfa(totalTr), "fa-building-columns", "primary", `${T.length} transfert(s)`)}
       </div>
       ${perSite.length ? `<div class="card solid" style="margin-bottom:1.25rem"><div class="card-head"><h3>Solde par site</h3></div><div class="grid grid-auto">${perSite.map((x) => `<div class="list-item"><span class="kpi-icon tone-violet"><i class="fa-solid fa-vault"></i></span><span class="grow"><b>${esc(x.s.nom)}</b><span>${esc(x.s.ville)}</span></span><b>${fcfa(x.solde)}</b></div>`).join("")}</div></div>` : ""}
       <div class="grid grid-3">
@@ -5751,7 +8431,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     }
     draw();
   }
-  function kpi4(label, value, icon, tone, foot) {
+  function kpi5(label, value, icon, tone, foot) {
     return `<div class="card kpi"><div class="kpi-top"><span class="kpi-label">${esc(label)}</span><span class="kpi-icon tone-${tone}"><i class="fa-solid ${icon}"></i></span></div><div class="kpi-value" style="font-size:1.4rem">${value}</div><div class="kpi-foot">${esc(foot)}</div></div>`;
   }
   var init_fondsdg = __esm({
@@ -5769,7 +8449,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/audit.js
   var audit_exports = {};
   __export(audit_exports, {
-    render: () => render15
+    render: () => render16
   });
   function actor(a) {
     if (!a.actor_id && (!a.actor_name || a.actor_name === "Syst\xE8me")) return "le syst\xE8me";
@@ -5784,7 +8464,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     const br = /edg\//i.test(ua) ? "Edge" : /opr\//i.test(ua) ? "Opera" : /chrome\//i.test(ua) ? "Chrome" : /firefox/i.test(ua) ? "Firefox" : /safari/i.test(ua) ? "Safari" : "";
     return `${os}${br ? " \xB7 " + br : ""}`;
   }
-  async function render15({ el, app: app2 }) {
+  async function render16({ el, app: app2 }) {
     if (!isSuper()) {
       el.innerHTML = `<div class="card">${empty("R\xE9serv\xE9 au Super Administrateur", "fa-lock")}</div>`;
       return;
@@ -5952,6 +8632,47 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         case "jours_feries":
           q = `${ins ? "a ajout\xE9" : del ? "a supprim\xE9" : "a modifi\xE9"} la journ\xE9e \xAB ${d.libelle} \xBB du ${fdate(d.date)} (${d.type === "ferie" ? "jour f\xE9ri\xE9" : d.type})`;
           break;
+        case "clotures":
+          if (ins) {
+            q = `a cl\xF4tur\xE9 la caisse du ${fdate(d.date)} : ${money(d.especes_comptees)} compt\xE9s pour ${money(d.especes_attendues)} attendus${d.ecart ? `, \xE9cart de ${money(d.ecart)}` : ", sans \xE9cart"}`;
+            why = d.observation ? `Observation : ${d.observation}` : "";
+          } else if (a.old_data?.statut !== a.new_data?.statut && d.statut === "validee") q = `a valid\xE9 la cl\xF4ture de caisse du ${fdate(d.date)}${d.ecart ? ` (\xE9cart de ${money(d.ecart)})` : ""}`;
+          else if (a.old_data?.statut !== a.new_data?.statut && d.statut === "rejetee") {
+            q = `a rejet\xE9 la cl\xF4ture de caisse du ${fdate(d.date)}`;
+            why = d.motif_rejet ? `Motif : ${d.motif_rejet}` : "";
+          } else if (del) q = `a supprim\xE9 la cl\xF4ture de caisse du ${fdate(d.date)}`;
+          else q = `a corrig\xE9 la cl\xF4ture de caisse du ${fdate(d.date)}${changeText(a)}`;
+          break;
+        case "demandes_decaissement":
+          if (ins) {
+            q = `a demand\xE9 la validation d'un d\xE9caissement de ${money(d.montant)} pour \xAB ${d.libelle} \xBB`;
+            why = [d.beneficiaire && `B\xE9n\xE9ficiaire : ${d.beneficiaire}`, d.motif && `Motif : ${d.motif}`].filter(Boolean).join(" \xB7 ");
+          } else if (d.statut === "approuvee" && a.old_data?.statut !== "approuvee") q = `a approuv\xE9 le d\xE9caissement ${d.numero || ""} de ${money(d.montant)} (\xAB ${d.libelle} \xBB)`;
+          else if (d.statut === "rejetee" && a.old_data?.statut !== "rejetee") {
+            q = `a rejet\xE9 la demande de d\xE9caissement ${d.numero || ""} de ${money(d.montant)} (\xAB ${d.libelle} \xBB)`;
+            why = d.decision_motif ? `Motif : ${d.decision_motif}` : "";
+          } else if (d.statut === "annulee") q = `a annul\xE9 sa demande de d\xE9caissement ${d.numero || ""}`;
+          else q = `a modifi\xE9 la demande de d\xE9caissement ${d.numero || ""}${changeText(a)}`;
+          break;
+        case "budgets":
+          q = `${ins ? "a fix\xE9" : del ? "a supprim\xE9" : "a modifi\xE9"} le budget \xAB ${CATEGORIES_DEPENSE[d.categorie]?.label || d.categorie} \xBB de ${d.mois} \xE0 ${money(d.montant)}${!ins && !del ? ` (au lieu de ${money(a.old_data?.montant)})` : ""}`;
+          break;
+        case "relances":
+          q = `a relanc\xE9 ${stName(d.student_id)} par ${d.canal} pour un impay\xE9 de ${money(d.montant_du)}`;
+          break;
+        case "rapprochements":
+          q = ins ? `a import\xE9 la transaction ${d.operateur === "airtel_money" ? "Airtel Money" : "MTN MoMo"} ${d.transaction_id} de ${money(d.montant)} (${d.statut === "rapproche" ? "rapproch\xE9e" : "\xE0 traiter"})` : `a mis \xE0 jour le rapprochement de la transaction ${d.transaction_id}${changeText(a)}`;
+          break;
+        case "presence_sessions":
+          q = ins ? `a ouvert la prise de pr\xE9sence par QR code pour \xAB ${d.module || "s\xE9ance"} \xBB (${fils(d.filiere_ids)})` : `a ferm\xE9 ou modifi\xE9 la prise de pr\xE9sence \xAB ${d.module || ""} \xBB`;
+          break;
+        case "alertes":
+          if (ins) {
+            q = `a diffus\xE9 ${d.type === "reunion" ? "une convocation de r\xE9union" : "une alerte"} \xAB ${d.titre} \xBB pour le ${new Date(d.date_reunion).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" })}${d.lieu ? " (" + d.lieu + ")" : ""} \xE0 ${d.site_ids ? d.site_ids.map(siteName).join(", ") : "tout le personnel"}`;
+            why = d.message || "";
+          } else if (d.annulee && !a.old_data?.annulee) q = `a annul\xE9 la r\xE9union \xAB ${d.titre} \xBB`;
+          else q = `a modifi\xE9 l'alerte \xAB ${d.titre} \xBB${changeText(a)}`;
+          break;
         default:
           q = `${OPS[op][0].toLowerCase()} dans ${t}`;
       }
@@ -6007,10 +8728,10 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
           <button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Imprimer</button></div></div>
       <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
-        ${kpi5("Actions enregistr\xE9es", num(logs.length), "fa-list-check", "primary", "sur la p\xE9riode")}
-        ${kpi5("Utilisateurs actifs", num(actors.filter(([id]) => id !== "systeme").length), "fa-users", "info", `${logs.filter((a) => a.operation === "LOGIN").length} connexion(s)`)}
-        ${kpi5("Op\xE9rations financi\xE8res", num(finOps), "fa-sack-dollar", "success", "encaissements, d\xE9caissements\u2026")}
-        ${kpi5("Suppressions", num(logs.filter((a) => a.operation === "DELETE").length), "fa-trash-can", "danger", "\xE0 surveiller")}
+        ${kpi6("Actions enregistr\xE9es", num(logs.length), "fa-list-check", "primary", "sur la p\xE9riode")}
+        ${kpi6("Utilisateurs actifs", num(actors.filter(([id]) => id !== "systeme").length), "fa-users", "info", `${logs.filter((a) => a.operation === "LOGIN").length} connexion(s)`)}
+        ${kpi6("Op\xE9rations financi\xE8res", num(finOps), "fa-sack-dollar", "success", "encaissements, d\xE9caissements\u2026")}
+        ${kpi6("Suppressions", num(logs.filter((a) => a.operation === "DELETE").length), "fa-trash-can", "danger", "\xE0 surveiller")}
       </div>
       <div class="card solid">
         <div class="filters mb-2">
@@ -6077,7 +8798,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     await load3();
     draw();
   }
-  function kpi5(label, value, icon, tone, foot) {
+  function kpi6(label, value, icon, tone, foot) {
     return `<div class="card kpi"><div class="kpi-top"><span class="kpi-label">${esc(label)}</span><span class="kpi-icon tone-${tone}"><i class="fa-solid ${icon}"></i></span></div><div class="kpi-value">${value}</div><div class="kpi-foot">${esc(foot)}</div></div>`;
   }
   var CATS, catOf, OPS, money, hhmm2, cap, isFem, FIELD_LABELS, SKIP, badgeLite;
@@ -6092,9 +8813,10 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       init_auth();
       init_catalog();
       CATS = {
-        finances: { label: "Finances", icon: "fa-sack-dollar", tone: "success", tables: ["payments", "expenses", "fonds_dg_transferts", "pointages", "rapports"] },
+        finances: { label: "Finances", icon: "fa-sack-dollar", tone: "success", tables: ["payments", "expenses", "fonds_dg_transferts", "pointages", "rapports", "clotures", "demandes_decaissement", "budgets", "relances", "rapprochements"] },
         inscriptions: { label: "Inscriptions", icon: "fa-user-graduate", tone: "primary", tables: ["students", "diplomas"] },
-        scolarite: { label: "Scolarit\xE9", icon: "fa-book-open", tone: "info", tables: ["schedules", "emargements", "evaluations", "grades", "cours", "formateurs", "filieres", "secteurs", "sessions", "jours_feries"] },
+        scolarite: { label: "Scolarit\xE9", icon: "fa-book-open", tone: "info", tables: ["schedules", "emargements", "evaluations", "grades", "cours", "formateurs", "filieres", "secteurs", "sessions", "jours_feries", "presence_sessions"] },
+        communication: { label: "Alertes & r\xE9unions", icon: "fa-bullhorn", tone: "accent", tables: ["alertes"] },
         securite: { label: "Comptes & s\xE9curit\xE9", icon: "fa-user-shield", tone: "danger", tables: ["profiles", "auth"] },
         parametres: { label: "Param\xE8tres", icon: "fa-gear", tone: "violet", tables: ["settings", "sites"] }
       };
@@ -6170,9 +8892,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   var utilisateurs_exports = {};
   __export(utilisateurs_exports, {
     changeOwnPassword: () => changeOwnPassword,
-    render: () => render16
+    render: () => render17
   });
-  async function render16({ el, app: app2 }) {
+  async function render17({ el, app: app2 }) {
     const state = { q: "", role: "" };
     const sites = await store.all("sites");
     const siteName = (id) => sites.find((s) => s.id === id)?.nom || "\u2014";
@@ -6283,36 +9005,36 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         </tbody></table></div>
         <div class="flex mt-1"><button type="button" class="btn btn-sm btn-ghost" id="p-read">Lecture seule partout</button><button type="button" class="btn btn-sm btn-ghost" id="p-none">Tout d\xE9cocher</button></div>
       </div></div>`,
-        onMount(form) {
+        onMount(form2) {
           const sync = () => {
-            const role = form.querySelector("[name=role]:checked")?.value;
-            form.querySelector("#perm-section").classList.toggle("hidden", role !== "standard");
-            form.querySelector("#site-field").classList.toggle("hidden", role === "super_admin");
+            const role = form2.querySelector("[name=role]:checked")?.value;
+            form2.querySelector("#perm-section").classList.toggle("hidden", role !== "standard");
+            form2.querySelector("#site-field").classList.toggle("hidden", role === "super_admin");
           };
-          form.querySelectorAll("[name=role]").forEach((r) => r.onchange = sync);
+          form2.querySelectorAll("[name=role]").forEach((r) => r.onchange = sync);
           sync();
-          form.addEventListener("change", (e) => {
+          form2.addEventListener("change", (e) => {
             const c = e.target;
             if (c.dataset.perm && c.checked && c.dataset.act !== "r") {
-              const r = form.querySelector(`[data-perm="${c.dataset.perm}"][data-act="r"]`);
+              const r = form2.querySelector(`[data-perm="${c.dataset.perm}"][data-act="r"]`);
               if (r && !r.disabled) r.checked = true;
             }
           });
-          form.querySelector("#p-read").onclick = () => form.querySelectorAll("[data-perm]").forEach((c) => {
+          form2.querySelector("#p-read").onclick = () => form2.querySelectorAll("[data-perm]").forEach((c) => {
             if (!c.disabled) c.checked = c.dataset.act === "r";
           });
-          form.querySelector("#p-none").onclick = () => form.querySelectorAll("[data-perm]").forEach((c) => {
+          form2.querySelector("#p-none").onclick = () => form2.querySelectorAll("[data-perm]").forEach((c) => {
             if (!c.disabled) c.checked = false;
           });
         },
-        async onSubmit(form) {
-          const v = formData(form);
-          v.role = form.querySelector("[name=role]:checked")?.value || u.role;
+        async onSubmit(form2) {
+          const v = formData(form2);
+          v.role = form2.querySelector("[name=role]:checked")?.value || u.role;
           if (!roles.includes(v.role) && v.role !== u.role) throw new Error("R\xF4le non autoris\xE9");
-          v.site_id = v.role === "super_admin" ? null : siteList.length === 1 ? siteList[0].id : form.site_id.value;
+          v.site_id = v.role === "super_admin" ? null : siteList.length === 1 ? siteList[0].id : form2.site_id.value;
           if (v.role !== "super_admin" && !v.site_id) throw new Error("Choisissez un site d'affectation.");
           const perms = {};
-          form.querySelectorAll("[data-perm]:checked").forEach((c) => {
+          form2.querySelectorAll("[data-perm]:checked").forEach((c) => {
             perms[c.dataset.perm] = (perms[c.dataset.perm] || "") + c.dataset.act;
           });
           if (!isNew) {
@@ -6344,8 +9066,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         size: "sm",
         submitLabel: "R\xE9initialiser",
         body: `<div class="field"><label>Nouveau mot de passe *</label><input class="input" type="text" name="password" required minlength="8" autocomplete="new-password"></div>`,
-        async onSubmit(form) {
-          await store.setPassword(u.id, form.password.value);
+        async onSubmit(form2) {
+          await store.setPassword(u.id, form2.password.value);
           toast("Mot de passe r\xE9initialis\xE9");
         }
       });
@@ -6359,9 +9081,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       submitLabel: "Mettre \xE0 jour",
       body: `<div class="stack"><div class="field"><label>Nouveau mot de passe *</label><input class="input" type="password" name="p1" required minlength="8" autocomplete="new-password"></div>
       <div class="field"><label>Confirmer *</label><input class="input" type="password" name="p2" required minlength="8" autocomplete="new-password"></div></div>`,
-      async onSubmit(form) {
-        if (form.p1.value !== form.p2.value) throw new Error("Les mots de passe ne correspondent pas.");
-        await store.updateOwnPassword(form.p1.value);
+      async onSubmit(form2) {
+        if (form2.p1.value !== form2.p2.value) throw new Error("Les mots de passe ne correspondent pas.");
+        await store.updateOwnPassword(form2.p1.value);
         toast("Mot de passe modifi\xE9");
       }
     });
@@ -6379,9 +9101,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/diplomes.js
   var diplomes_exports = {};
   __export(diplomes_exports, {
-    render: () => render17
+    render: () => render18
   });
-  async function render17({ el, app: app2 }) {
+  async function render18({ el, app: app2 }) {
     let tab = "eligibles", q = "";
     let D;
     const load3 = async () => {
@@ -6492,8 +9214,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           <div class="field"><label>Moyenne g\xE9n\xE9rale</label><input class="input" type="number" step="0.01" min="0" max="20" name="moyenne" value="${moy}"></div>
           <div class="field"><label>Date de d\xE9livrance</label><input class="input" type="date" name="date_delivrance" value="${iso()}"></div>
         </div>`,
-        async onSubmit(form) {
-          const v = { numero: form.numero.value.trim(), type: form.type.value, moyenne: Number(form.moyenne.value), date_delivrance: form.date_delivrance.value, student_id: s.id, site_id: s.site_id, statut: "edite" };
+        async onSubmit(form2) {
+          const v = { numero: form2.numero.value.trim(), type: form2.type.value, moyenne: Number(form2.moyenne.value), date_delivrance: form2.date_delivrance.value, student_id: s.id, site_id: s.site_id, statut: "edite" };
           if (D.allDiplomas.some((d3) => d3.numero === v.numero)) throw new Error("Ce num\xE9ro de dipl\xF4me existe d\xE9j\xE0.");
           v.mention = MENTIONS(v.moyenne);
           const d = await store.insert("diplomas", v, `Dipl\xF4me ${v.numero} \u2014 ${fullName(s)}`);
@@ -6541,9 +9263,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/parametres.js
   var parametres_exports = {};
   __export(parametres_exports, {
-    render: () => render18
+    render: () => render19
   });
-  async function render18({ el, app: app2, query }) {
+  async function render19({ el, app: app2, query }) {
     const tabs = [
       ["institut", "fa-building-columns", "Institut", isSuper() || can("parametres", "r")],
       ["sites", "fa-location-dot", "Sites", isSuper() || isAdmin() || can("parametres", "r")],
@@ -6581,6 +9303,12 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         <div class="field"><label>Dur\xE9e d'une s\xE9ance (minutes)</label><input class="input" type="number" min="15" step="15" name="duree_seance_min" value="${s.duree_seance_min ?? 120}"><span class="hint">120 min = 2 h = 1 s\xE9ance</span></div>
         <div class="field"><label>Fonds sp\xE9cial DG \u2014 part des encaissements (%)</label><input class="input" type="number" min="0" max="100" step="0.5" name="taux_fonds_dg" value="${s.taux_fonds_dg ?? 10}"><span class="hint">Appliqu\xE9 aux nouveaux encaissements (les anciens gardent leur taux)</span></div>
         <div class="field"><label>D\xE9lai maximal de remboursement (heures)</label><input class="input" type="number" min="1" max="720" name="delai_remboursement_h" value="${s.delai_remboursement_h ?? 72}"></div>
+        <div class="field"><label>Frais de polo (FCFA)</label><input class="input" type="number" min="0" step="500" name="frais_polo" value="${s.frais_polo ?? 5e3}"><span class="hint">Composition du dossier d'inscription</span></div>
+        <div class="field"><label>Heure de cl\xF4ture de caisse</label><input class="input" type="time" name="heure_cloture" value="${esc(s.heure_cloture || "18:00")}"></div>
+        <div class="field"><label>Seuil de validation des d\xE9caissements (FCFA)</label><input class="input" type="number" min="0" step="5000" name="seuil_validation" value="${s.seuil_validation ?? 1e5}"><span class="hint">Au-del\xE0, la Direction G\xE9n\xE9rale doit approuver (0 = d\xE9sactiv\xE9)</span></div>
+        <div class="field"><label>Seuil d'alerte au DG (FCFA)</label><input class="input" type="number" min="0" step="5000" name="seuil_alerte" value="${s.seuil_alerte ?? 5e4}"><span class="hint">Notification imm\xE9diate \xE0 partir de ce montant</span></div>
+        <div class="field"><label>T\xE9l\xE9phone WhatsApp du DG</label><input class="input" type="tel" name="telephone_dg" value="${esc(s.telephone_dg || "")}" placeholder="+242 06 \u2026"><span class="hint">R\xE9sum\xE9 du jour, alertes</span></div>
+        <div class="field"><label>E-mail du DG</label><input class="input" type="email" name="email_dg" value="${esc(s.email_dg || "")}"></div>
         <div class="field full"><label>Compte personnel du DG (transferts du Fonds sp\xE9cial)</label><input class="input" name="compte_dg" value="${esc(s.compte_dg || "")}" placeholder="Banque et n\xB0 de compte, ou n\xB0 Mobile Money"></div>
         <div class="field full"><label>Minist\xE8re de tutelle (en-t\xEAte des documents)</label><input class="input" name="ministere" value="${esc(s.ministere || "")}"></div>
         <div class="field"><label>Page Facebook</label><input class="input" name="facebook" value="${esc(s.facebook || "")}"></div>
@@ -6610,7 +9338,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           <div class="flex" style="gap:.3rem">${canEditSite(s) ? `<button class="btn btn-sm btn-ghost" data-edit="${s.id}"><i class="fa-solid fa-pen"></i> Modifier</button>` : ""}
           ${isSuper() && !st.length ? `<button class="icon-btn sm" data-del="${s.id}" aria-label="Supprimer"><i class="fa-regular fa-trash-can c-danger"></i></button>` : ""}</div></div></div>`;
       }).join("")}</div>`;
-      const form = (s) => {
+      const form2 = (s) => {
         const isNew = !s;
         s = s || { ville: "Brazzaville", actif: true };
         formModal({
@@ -6636,8 +9364,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           }
         });
       };
-      box.querySelector("#add")?.addEventListener("click", () => form());
-      box.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form(list.find((s) => s.id === b.dataset.edit)));
+      box.querySelector("#add")?.addEventListener("click", () => form2());
+      box.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form2(list.find((s) => s.id === b.dataset.edit)));
       box.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
         const s = list.find((x) => x.id === b.dataset.del);
         if (await confirmDialog({ title: "Supprimer ce site ?", message: `<b>${esc(s.nom)}</b> \u2014 aucun \xE9tudiant n'y est inscrit.`, confirmLabel: "Supprimer" })) {
@@ -6664,7 +9392,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       }).join("")}
       </tbody></table></div>` : empty("Aucune session")}`;
       const calInputs = (c) => CAL_FIELDS.map((f) => f.kind === "range" ? `<div class="field"><label>${esc(f.label)}</label><div class="flex" style="gap:.4rem"><input class="input" type="date" name="cal_${f.key}_0" value="${esc(c[f.key]?.[0] || "")}" aria-label="${esc(f.label)} \u2014 d\xE9but"><span class="muted">\u2192</span><input class="input" type="date" name="cal_${f.key}_1" value="${esc(c[f.key]?.[1] || "")}" aria-label="${esc(f.label)} \u2014 fin"></div></div>` : `<div class="field"><label for="cal_${f.key}">${esc(f.label)}</label><input class="input" type="date" id="cal_${f.key}" name="cal_${f.key}" value="${esc(c[f.key] || "")}"></div>`).join("");
-      const form = (s) => {
+      const form2 = (s) => {
         const isNew = !s;
         const d = /* @__PURE__ */ new Date();
         s = s || { date_debut: iso(new Date(d.getFullYear(), d.getMonth() + 1, 1)), statut: "planifiee", calendrier: {} };
@@ -6715,8 +9443,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           }
         });
       };
-      box.querySelector("#add")?.addEventListener("click", () => form());
-      box.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form(list.find((s) => s.id === b.dataset.edit)));
+      box.querySelector("#add")?.addEventListener("click", () => form2());
+      box.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => form2(list.find((s) => s.id === b.dataset.edit)));
       box.querySelectorAll("[data-cal]").forEach((b) => b.onclick = async () => printHTML(calendarHTML(list.find((s) => s.id === b.dataset.cal), await store.settings(), sites2)));
       box.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
         if (await confirmDialog({ title: "Supprimer la session ?", confirmLabel: "Supprimer" })) {
@@ -6742,13 +9470,48 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       box.querySelector("#collapse").onchange = (e) => setSidebarCollapsed(e.target.checked);
     }
     async function donnees() {
-      box.innerHTML = `<div class="stack" style="max-width:48rem">
+      let list = [];
+      try {
+        list = await store.rpc("liste_sauvegardes");
+      } catch {
+      }
+      box.innerHTML = `<div class="stack" style="max-width:52rem">
       <div class="list-item"><span class="kpi-icon tone-success"><i class="fa-solid fa-database"></i></span><span class="grow"><b>Base Supabase connect\xE9e</b><span>${esc(ENV.SUPABASE_URL || "")}</span></span></div>
-      <div class="list-item"><span class="kpi-icon tone-primary"><i class="fa-solid fa-download"></i></span><span class="grow"><b>Sauvegarde compl\xE8te (JSON)</b><span>Exporte toutes les tables visibles</span></span><button class="btn btn-sm btn-primary" id="backup">T\xE9l\xE9charger</button></div>
+      <div class="list-item"><span class="kpi-icon tone-violet"><i class="fa-solid fa-clock-rotate-left"></i></span><span class="grow"><b>Sauvegarde automatique quotidienne</b><span>Chaque matin \xE0 05h47 (heure de Brazzaville), une copie compl\xE8te de la base est conserv\xE9e sur le serveur \u2014 les 30 derni\xE8res sont gard\xE9es.</span></span>
+        <button class="btn btn-sm btn-primary" id="snap"><i class="fa-solid fa-camera"></i> Sauvegarder maintenant</button></div>
+      <div class="list-item"><span class="kpi-icon tone-primary"><i class="fa-solid fa-download"></i></span><span class="grow"><b>Export complet sur cet appareil (JSON)</b><span>Exporte toutes les tables visibles</span></span><button class="btn btn-sm btn-ghost" id="backup">T\xE9l\xE9charger</button></div>
+      <h4 class="mt-2">Sauvegardes du serveur</h4>
+      ${list.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Date</th><th>Type</th><th class="text-right">Lignes</th><th class="text-right">Taille</th><th></th></tr></thead><tbody>
+        ${list.map((b) => `<tr><td class="cell-main"><b>${new Date(b.created_at).toLocaleString("fr-FR")}</b></td><td data-label="Type">${b.auto ? '<span class="badge tone-primary">Automatique</span>' : `<span class="badge tone-success">Manuelle</span> <span class="tiny muted">${esc(b.par || "")}</span>`}</td>
+          <td data-label="Lignes" class="text-right">${num(b.lignes)}</td><td data-label="Taille" class="text-right">${(b.taille / 1048576).toFixed(2)} Mo</td>
+          <td><button class="icon-btn sm" data-dl="${b.id}" title="T\xE9l\xE9charger" aria-label="T\xE9l\xE9charger"><i class="fa-solid fa-download"></i></button></td></tr>`).join("")}</tbody></table></div>` : '<p class="small muted">Aucune sauvegarde pour le moment.</p>'}
     </div>`;
+      box.querySelector("#snap").onclick = async (e) => {
+        e.currentTarget.disabled = true;
+        try {
+          await store.rpc("faire_sauvegarde", { p_auto: false });
+          toast("Sauvegarde effectu\xE9e");
+          donnees();
+        } catch (err) {
+          toast(err.message, "error");
+          e.currentTarget.disabled = false;
+        }
+      };
+      box.querySelectorAll("[data-dl]").forEach((b) => b.onclick = async () => {
+        try {
+          const row = store.mode === "dev" ? null : await store.downloadBackup(b.dataset.dl);
+          const data = row || (await store.all("sauvegardes").catch(() => [])).find((x) => x.id === b.dataset.dl)?.contenu;
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }));
+          a.download = `ctech-sauvegarde-serveur-${b.dataset.dl.slice(0, 8)}.json`;
+          a.click();
+        } catch (err) {
+          toast(err.message, "error");
+        }
+      });
       box.querySelector("#backup").onclick = async () => {
         const out = {};
-        for (const t of ["settings", "sites", "secteurs", "filieres", "sessions", "students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "jours_feries", "formateurs", "cours", "emargements", "pointages"]) out[t] = await store.all(t, { force: true });
+        for (const t of ["settings", "sites", "secteurs", "filieres", "sessions", "students", "payments", "expenses", "evaluations", "grades", "schedules", "diplomas", "jours_feries", "formateurs", "cours", "emargements", "pointages", "rapports", "fonds_dg_transferts", "clotures", "demandes_decaissement", "budgets", "relances", "alertes", "presence_sessions", "presences", "rapprochements"]) out[t] = await store.all(t, { force: true });
         out.profiles = (await store.all("profiles")).map(({ password, ...p }) => p);
         const a = document.createElement("a");
         a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" }));
@@ -6812,9 +9575,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/tv.js
   var tv_exports = {};
   __export(tv_exports, {
-    render: () => render19
+    render: () => render20
   });
-  async function render19({ el, app: app2 }) {
+  async function render20({ el, app: app2 }) {
     const [settings, sites, filieres, secteurs, studentsAll, evaluationsAll, diplomasAll] = await Promise.all([
       store.settings(),
       ...["sites", "filieres", "secteurs", "students", "evaluations", "diplomas"].map((t) => store.all(t))
@@ -6900,9 +9663,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/profil.js
   var profil_exports = {};
   __export(profil_exports, {
-    render: () => render20
+    render: () => render21
   });
-  async function render20({ el, app: app2, query }) {
+  async function render21({ el, app: app2, query }) {
     let tab = ["infos", "apparence", "securite"].includes(query.tab) ? query.tab : "infos";
     const u = () => store.user;
     let draft = { photo: u().photo || null, avatar: u().avatar || (u().photo ? "photo" : null) };
@@ -6987,6 +9750,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         <div class="field"><label for="pw2">Confirmer *</label><input class="input" id="pw2" name="p2" type="password" required minlength="8" autocomplete="new-password"></div>
         <div class="full"><div class="progress"><span id="pw-meter" style="width:0"></span></div><span class="hint small muted" id="pw-hint">8 caract\xE8res minimum. M\xE9langez majuscules, chiffres et symboles.</span></div>
         </div><div class="flex mt-2" style="justify-content:flex-end"><button class="btn btn-primary" type="submit"><i class="fa-solid fa-key"></i> Mettre \xE0 jour</button></div></form>
+      <div class="form-section" id="mfa-box"><h4><i class="fa-solid fa-shield-halved c-primary"></i> Double authentification (2FA)</h4>
+        <p class="small muted">Prot\xE9gez votre compte : \xE0 chaque connexion, en plus du mot de passe, un code \xE0 6 chiffres g\xE9n\xE9r\xE9 par une application (Google Authenticator, Microsoft Authenticator, Authy\u2026) vous sera demand\xE9.</p>
+        <div id="mfa-state" class="mt-1"><div class="spinner"></div></div></div>
       <div class="form-section"><h4>Mes acc\xE8s</h4>
         <p class="small">${esc(ROLES[p.role].label)} \u2014 ${esc(ROLES[p.role].desc)}.</p>
         ${p.role === "standard" ? perms.length ? `<div class="flex flex-wrap mt-1" style="gap:.35rem">${perms.map((m) => `<span class="tag" title="${[...p.permissions[m.key]].map((a) => ACTIONS[a]).join(", ")}">${esc(m.label)} \xB7 ${esc(p.permissions[m.key].toUpperCase())}</span>`).join("")}</div>` : '<p class="small muted">Aucun module autoris\xE9.</p>' : ""}
@@ -7116,6 +9882,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           toast(friendly(err), "error", 6e3);
         }
       });
+      if (el.querySelector("#mfa-state")) mfaSection(el.querySelector("#mfa-state"));
       const pw = el.querySelector("#f-pw");
       if (pw) {
         pw.p1.addEventListener("input", () => {
@@ -7148,6 +9915,56 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     }
     draw();
   }
+  async function mfaSection(box) {
+    const mfa = store.mfa;
+    if (!mfa) {
+      box.innerHTML = '<p class="small muted">Disponible avec la base Supabase (non disponible en mode d\xE9veloppement local).</p>';
+      return;
+    }
+    const { data, error } = await mfa.listFactors();
+    if (error) {
+      box.innerHTML = `<p class="small c-danger">${esc(error.message)}</p>`;
+      return;
+    }
+    const active = (data?.totp || []).find((f) => f.status === "verified");
+    if (active) {
+      box.innerHTML = `<div class="list-item" style="background:var(--success-100)"><i class="fa-solid fa-circle-check c-success"></i><span class="grow"><b>Activ\xE9e</b><span>Application : ${esc(active.friendly_name || "Authentificateur")} \xB7 depuis le ${new Date(active.created_at).toLocaleDateString("fr-FR")}</span></span>
+      <button class="btn btn-sm btn-ghost" id="mfa-off"><i class="fa-solid fa-power-off"></i> D\xE9sactiver</button></div>`;
+      box.querySelector("#mfa-off").onclick = async () => {
+        if (!await confirmDialog({ title: "D\xE9sactiver la double authentification ?", message: "Votre compte ne sera plus prot\xE9g\xE9 que par le mot de passe.", confirmLabel: "D\xE9sactiver" })) return;
+        const { error: e } = await mfa.unenroll({ factorId: active.id });
+        if (e) return toast(e.message, "error");
+        toast("Double authentification d\xE9sactiv\xE9e");
+        mfaSection(box);
+      };
+      return;
+    }
+    box.innerHTML = `<div class="list-item"><i class="fa-solid fa-circle-exclamation c-warning"></i><span class="grow"><b>Non activ\xE9e</b><span>Recommand\xE9 pour les comptes Direction, chefs de centre et caisse.</span></span><button class="btn btn-sm btn-primary" id="mfa-on"><i class="fa-solid fa-shield-halved"></i> Activer</button></div>`;
+    box.querySelector("#mfa-on").onclick = async () => {
+      for (const f of (data?.totp || []).filter((x) => x.status !== "verified")) await mfa.unenroll({ factorId: f.id }).catch(() => {
+      });
+      const { data: en, error: e } = await mfa.enroll({ factorType: "totp", friendlyName: `C-Tech MyAdmin ${(/* @__PURE__ */ new Date()).toLocaleDateString("fr-FR")}` });
+      if (e) return toast(e.message, "error", 6e3);
+      box.innerHTML = `<div class="mfa-setup"><div class="mfa-qr"><img src="${esc(en.totp.qr_code)}" alt="QR code \xE0 scanner"></div>
+      <div class="stack"><p class="small"><b>1.</b> Ouvrez votre application d'authentification et scannez ce QR code.<br><span class="muted">Ou saisissez la cl\xE9 : <code style="word-break:break-all">${esc(en.totp.secret)}</code></span></p>
+      <p class="small"><b>2.</b> Saisissez le code \xE0 6 chiffres affich\xE9 :</p>
+      <form id="mfa-v" class="flex" style="gap:.5rem"><input class="input otp-input" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required style="max-width:12rem;font-size:1.3rem" autocomplete="one-time-code">
+      <button class="btn btn-primary">V\xE9rifier et activer</button></form><button class="btn btn-ghost btn-sm" id="mfa-x" type="button">Annuler</button></div></div>`;
+      box.querySelector("#mfa-x").onclick = async () => {
+        await mfa.unenroll({ factorId: en.id }).catch(() => {
+        });
+        mfaSection(box);
+      };
+      box.querySelector("#mfa-v").onsubmit = async (ev) => {
+        ev.preventDefault();
+        if (!ev.target.reportValidity()) return;
+        const { error: ve } = await mfa.challengeAndVerify({ factorId: en.id, code: ev.target.code.value.trim() });
+        if (ve) return toast("Code incorrect, r\xE9essayez", "error");
+        toast("Double authentification activ\xE9e \u2714");
+        mfaSection(box);
+      };
+    };
+  }
   function friendly(err) {
     const m = String(err?.message || err);
     if (/profiles_username_key|duplicate key/i.test(m)) return "Ce nom d'utilisateur est d\xE9j\xE0 pris.";
@@ -7172,9 +9989,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
   // public/js/pages/login.js
   var login_exports = {};
   __export(login_exports, {
-    render: () => render21
+    render: () => render22
   });
-  async function render21({ el }) {
+  async function render22({ el }) {
     document.title = "Connexion \xB7 C-Tech MyAdmin";
     el.innerHTML = `
   <div class="auth">
@@ -7215,20 +10032,20 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       i = (i + 1) % imgs.length;
       imgs[i].classList.add("on");
     }, 5e3);
-    const form = el.querySelector("#login");
+    const form2 = el.querySelector("#login");
     el.querySelector("#toggle-pw").onclick = (e) => {
-      const pw = form.password;
+      const pw = form2.password;
       pw.type = pw.type === "password" ? "text" : "password";
       e.currentTarget.innerHTML = `<i class="fa-regular ${pw.type === "password" ? "fa-eye" : "fa-eye-slash"}"></i>`;
     };
-    form.addEventListener("submit", async (e) => {
+    form2.addEventListener("submit", async (e) => {
       e.preventDefault();
-      if (!form.reportValidity()) return;
-      const btn = form.querySelector("button[type=submit]");
+      if (!form2.reportValidity()) return;
+      const btn = form2.querySelector("button[type=submit]");
       btn.disabled = true;
       btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Connexion\u2026';
       try {
-        const u = await store.signIn(form.email.value, form.password.value);
+        const u = await store.signIn(form2.email.value, form2.password.value);
         clearInterval(timer);
         toast(`Bienvenue, ${u.nom_complet}`);
         const next = sessionStorage.getItem("ctech.next");
@@ -7237,12 +10054,49 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         location.hash = next && !next.includes("connexion") ? next : "#/tableau-de-bord";
         if (location.hash === (next || "#/tableau-de-bord")) window.dispatchEvent(new HashChangeEvent("hashchange"));
       } catch (err) {
+        if (err.code === "MFA_REQUIRED") {
+          clearInterval(timer);
+          return mfaStep(el, err.factorId);
+        }
         toast(err.message, "error", 5e3);
         btn.disabled = false;
         btn.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i> Se connecter';
       }
     });
     return () => clearInterval(timer);
+  }
+  function mfaStep(el, factorId) {
+    const card = el.querySelector("#login").parentElement;
+    card.innerHTML = `<div class="text-center"><div class="dialog-icon tone-primary" style="margin:0 auto 1rem"><i class="fa-solid fa-shield-halved"></i></div>
+    <h2>Double authentification</h2><p class="muted small">Saisissez le code \xE0 6 chiffres affich\xE9 dans votre application d'authentification (Google Authenticator, Microsoft Authenticator\u2026).</p></div>
+    <form id="mfa" class="stack mt-2"><input class="input otp-input" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="000000" aria-label="Code \xE0 6 chiffres">
+    <button class="btn btn-primary btn-block" type="submit"><i class="fa-solid fa-unlock"></i> V\xE9rifier</button>
+    <button class="btn btn-ghost btn-block" type="button" id="mfa-cancel">Annuler</button></form>`;
+    const f = card.querySelector("#mfa");
+    f.code.focus();
+    card.querySelector("#mfa-cancel").onclick = async () => {
+      await store.signOut();
+      location.reload();
+    };
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (!f.reportValidity()) return;
+      const b = f.querySelector("[type=submit]");
+      b.disabled = true;
+      try {
+        const u = await store.verifyMfa(factorId, f.code.value);
+        toast(`Bienvenue, ${u.nom_complet}`);
+        const next = sessionStorage.getItem("ctech.next");
+        sessionStorage.removeItem("ctech.next");
+        el.innerHTML = "";
+        location.hash = next && !next.includes("connexion") ? next : "#/tableau-de-bord";
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      } catch (err) {
+        toast(err.message, "error", 5e3);
+        b.disabled = false;
+        f.code.select();
+      }
+    };
   }
   var PHOTOS2;
   var init_login = __esm({
@@ -7251,6 +10105,1459 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       init_ui();
       init_utils();
       PHOTOS2 = [1, 2, 3, 4, 5].map((i) => `assets/img/ceremonie-${i}.jpg`);
+    }
+  });
+
+  // public/js/pages/notifications.js
+  var notifications_exports = {};
+  __export(notifications_exports, {
+    render: () => render23
+  });
+  async function render23({ el, app: app2 }) {
+    const state = { tab: "non_lues", type: "", q: "" };
+    let list = await myNotifications(true);
+    const draw = () => {
+      const unread = list.filter((n) => !n.lu_at).length;
+      const q = normalize(state.q);
+      const rows = list.filter((n) => (state.tab === "toutes" || (state.tab === "non_lues" ? !n.lu_at : n.lu_at)) && (!state.type || n.type === state.type) && (!q || normalize(`${n.titre} ${n.message}`).includes(q)));
+      const byType = Object.entries(TYPES_NOTIF).map(([k2, t]) => [k2, t, list.filter((n) => n.type === k2 && !n.lu_at).length]);
+      el.innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Tout ce qui vous concerne, en temps r\xE9el</p><h1>Notifications</h1></div>
+        <div class="page-actions">
+          <button class="btn btn-ghost" id="read-all" ${unread ? "" : "disabled"}><i class="fa-solid fa-check-double"></i> Tout marquer comme lu</button>
+          <button class="btn btn-ghost" id="purge"><i class="fa-regular fa-trash-can"></i> Supprimer les lues</button>
+          ${isSuper() || isAdmin() ? '<button class="btn btn-primary" id="send"><i class="fa-solid fa-paper-plane"></i> Envoyer une notification</button>' : ""}
+        </div></div>
+      ${isSuper() ? `<div class="card solid mb-2 flex flex-wrap between" style="gap:.75rem"><div><b><i class="fa-solid fa-chart-line c-primary"></i> R\xE9sum\xE9 du jour pour le DG</b><p class="small muted">Encaissements, d\xE9caissements, Fonds DG, cl\xF4tures et validations en attente \u2014 \xE0 envoyer par WhatsApp, SMS ou e-mail.</p></div>
+        <button class="btn btn-soft" id="resume"><i class="fa-brands fa-whatsapp"></i> Pr\xE9parer le r\xE9sum\xE9</button></div>` : ""}
+      <div class="grid" style="grid-template-columns:minmax(0,15rem) minmax(0,1fr);gap:1rem" id="ngrid">
+        <div class="card solid stack" style="align-self:start">
+          <button class="notif-filter ${!state.type ? "active" : ""}" data-type=""><i class="fa-solid fa-inbox"></i> Toutes cat\xE9gories <span class="tag">${unread}</span></button>
+          ${byType.map(([k2, t, n]) => `<button class="notif-filter ${state.type === k2 ? "active" : ""}" data-type="${k2}"><i class="fa-solid ${t.icon}"></i> ${t.label} ${n ? `<span class="tag">${n}</span>` : ""}</button>`).join("")}
+        </div>
+        <div class="card solid">
+          <div class="filters mb-2">
+            <div class="segmented">${[["non_lues", `Non lues (${unread})`], ["lues", `Lues (${list.length - unread})`], ["toutes", `Toutes (${list.length})`]].map(([k2, l]) => `<button data-tab="${k2}" class="${state.tab === k2 ? "active" : ""}">${l}</button>`).join("")}</div>
+            <div class="search"><i class="fa-solid fa-magnifying-glass"></i><input class="input" id="q" type="search" placeholder="Rechercher\u2026" value="${esc(state.q)}" aria-label="Rechercher"></div>
+          </div>
+          <div class="notif-list big">${rows.length ? rows.map(notifRow).join("") : empty(state.tab === "non_lues" ? "Aucune notification non lue \u2014 vous \xEAtes \xE0 jour" : "Aucune notification", "fa-bell-slash")}</div>
+        </div>
+      </div>`;
+      if (innerWidth < 900) el.querySelector("#ngrid").style.gridTemplateColumns = "1fr";
+    };
+    draw();
+    const reload = async () => {
+      list = await myNotifications(true);
+      draw();
+    };
+    el.addEventListener("click", async (e) => {
+      const t = e.target.closest("[data-tab]");
+      if (t) {
+        state.tab = t.dataset.tab;
+        draw();
+        return;
+      }
+      const ty = e.target.closest("[data-type]");
+      if (ty) {
+        state.type = ty.dataset.type;
+        draw();
+        return;
+      }
+      const r = e.target.closest("[data-notif]");
+      if (r) {
+        openNotification(list.find((n) => n.id === r.dataset.notif), { onChange: reload });
+        setTimeout(draw, 50);
+        return;
+      }
+      if (e.target.closest("#read-all")) {
+        await markRead(list.filter((n) => !n.lu_at).map((n) => n.id));
+        toast("Toutes les notifications sont marqu\xE9es comme lues");
+        return reload();
+      }
+      if (e.target.closest("#purge")) {
+        const lues = list.filter((n) => n.lu_at);
+        if (!lues.length) return toast("Aucune notification lue \xE0 supprimer", "info");
+        if (!await confirmDialog({ title: `Supprimer ${lues.length} notification(s) lue(s) ?`, confirmLabel: "Supprimer" })) return;
+        for (const n of lues) {
+          try {
+            await store.remove("notifications", n.id);
+          } catch {
+          }
+        }
+        toast("Notifications supprim\xE9es");
+        await refreshBell();
+        return reload();
+      }
+      if (e.target.closest("#send")) return sendForm(app2);
+      if (e.target.closest("#resume")) return resumeDG(app2);
+    });
+    el.addEventListener("input", (e) => {
+      if (e.target.id === "q") {
+        state.q = e.target.value;
+        draw();
+        const i = el.querySelector("#q");
+        i.focus();
+        i.setSelectionRange(state.q.length, state.q.length);
+      }
+    });
+    return store.on((t) => {
+      if (t === "notifications") reload();
+    });
+  }
+  function sendForm(app2) {
+    const u = me();
+    const sites = app2.sites.filter((s) => isSuper() || s.id === u.site_id);
+    formModal({
+      title: '<i class="fa-solid fa-paper-plane c-primary"></i> Envoyer une notification',
+      submitLabel: "Envoyer",
+      body: `<div class="form-grid">
+      <div class="field full"><label for="n-cible">Destinataires *</label><select class="select" id="n-cible" name="cible">
+        ${isSuper() ? '<option value="all">Tous les utilisateurs (tous les sites)</option>' : ""}
+        <option value="site">Tout le personnel d'un site</option><option value="site_admins">Les chefs de centre d'un site</option>${isSuper() ? '<option value="supers">Les Super Administrateurs</option>' : ""}</select></div>
+      <div class="field full" id="n-site-f"><label for="n-site">Site</label><select class="select" id="n-site" name="site">${sites.map((s) => `<option value="${s.id}">${esc(s.nom)} \u2014 ${esc(s.ville)}</option>`).join("")}</select></div>
+      <div class="field"><label for="n-niv">Niveau</label><select class="select" id="n-niv" name="niveau">${Object.entries(NIVEAUX).map(([k2, v]) => `<option value="${k2}">${v.label}</option>`).join("")}</select></div>
+      <div class="field full"><label for="n-t">Titre *</label><input class="input" id="n-t" name="titre" required maxlength="120"></div>
+      <div class="field full"><label for="n-m">Message *</label><textarea class="input" id="n-m" name="message" rows="4" required></textarea></div>
+    </div>`,
+      onMount(f) {
+        const c = f.querySelector("#n-cible");
+        const s = () => f.querySelector("#n-site-f").classList.toggle("hidden", ["all", "supers"].includes(c.value));
+        c.onchange = s;
+        s();
+      },
+      async onSubmit(f) {
+        const n = await store.rpc("envoyer_notification", { p_cible: f.cible.value, p_site: ["all", "supers"].includes(f.cible.value) ? null : f.site.value, p_titre: f.titre.value.trim(), p_message: f.message.value.trim(), p_niveau: f.niveau.value });
+        toast(`Notification envoy\xE9e \xE0 ${n} utilisateur(s)`);
+        store.invalidate("notifications");
+        refreshBell();
+      }
+    });
+  }
+  async function resumeDG(app2) {
+    const today = iso();
+    const [payments, expenses, clotures, demandes, transferts, students, settings] = await Promise.all([
+      store.all("payments"),
+      store.all("expenses"),
+      store.all("clotures").catch(() => []),
+      store.all("demandes_decaissement").catch(() => []),
+      store.all("fonds_dg_transferts").catch(() => []),
+      store.all("students"),
+      store.settings()
+    ]);
+    const lines = [`*Institut C-Tech \u2014 R\xE9sum\xE9 du ${(/* @__PURE__ */ new Date()).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}*`, ""];
+    let tEnc = 0, tDec = 0, tDg = 0;
+    for (const s of app2.sites.filter((x) => x.actif !== false)) {
+      const p = payments.filter((x) => x.site_id === s.id && x.date_paiement === today), d = expenses.filter((x) => x.site_id === s.id && x.date_depense === today);
+      const enc = sum(p, netMontant), dec = sum(d, (x) => x.montant), dg = sum(p, partDG);
+      tEnc += enc;
+      tDec += dec;
+      tDg += dg;
+      const c = clotures.find((x) => x.site_id === s.id && x.date === today);
+      const ins = students.filter((x) => x.site_id === s.id && x.date_inscription === today).length;
+      if (!p.length && !d.length && !ins) continue;
+      lines.push(`\u{1F4CD} *${s.nom}* : +${num(enc)} / \u2212${num(dec)} FCFA \xB7 Fonds DG ${num(dg)}${ins ? ` \xB7 ${ins} inscription(s)` : ""} \xB7 Caisse ${c ? c.statut === "validee" ? "cl\xF4tur\xE9e \u2705" : "cl\xF4ture \xE0 valider" : "non cl\xF4tur\xE9e \u26A0\uFE0F"}${c?.ecart ? ` (\xE9cart ${num(c.ecart)})` : ""}`);
+    }
+    lines.push("", `\u{1F4B0} Encaissements : *${num(tEnc)} FCFA*`, `\u{1F4B8} D\xE9caissements : *${num(tDec)} FCFA*`, `\u{1F3E6} Part Fonds DG du jour : *${num(tDg)} FCFA*`, `\u{1F4CA} Caisse principale du jour : *${num(tEnc - tDg - tDec)} FCFA*`);
+    const soldeDG = sum(payments, partDG) - sum(transferts, (t) => t.montant);
+    lines.push(`\u{1F510} Solde Fonds sp\xE9cial DG : *${num(soldeDG)} FCFA*`);
+    const att = demandes.filter((x) => x.statut === "en_attente");
+    if (att.length) lines.push(`\u23F3 ${att.length} d\xE9caissement(s) \xE0 valider : ${num(sum(att, (x) => x.montant))} FCFA`);
+    lines.push("", "\u2014 C-Tech MyAdmin");
+    const text = lines.join("\n");
+    const tel = (settings.telephone_dg || "").replace(/\D/g, "");
+    formModal({
+      title: '<i class="fa-solid fa-chart-line c-primary"></i> R\xE9sum\xE9 du jour pour le DG',
+      submitLabel: "Copier le texte",
+      size: "lg",
+      body: `<textarea class="input" id="rs" rows="16" style="font-family:inherit;font-size:.85rem">${esc(text)}</textarea>
+      <div class="flex flex-wrap mt-2" style="gap:.5rem">
+        <a class="btn btn-soft" target="_blank" rel="noopener" id="wa" href="https://wa.me/${tel}?text=${encodeURIComponent(text)}"><i class="fa-brands fa-whatsapp"></i> WhatsApp${tel ? "" : " (choisir le contact)"}</a>
+        <a class="btn btn-ghost" id="sms" href="sms:${tel ? "+" + tel : ""}?body=${encodeURIComponent(text.replace(/\*/g, ""))}"><i class="fa-solid fa-comment-sms"></i> SMS</a>
+        <a class="btn btn-ghost" id="mail" href="mailto:${esc(settings.email_dg || "")}?subject=${encodeURIComponent("R\xE9sum\xE9 du jour \u2014 Institut C-Tech")}&body=${encodeURIComponent(text.replace(/\*/g, ""))}"><i class="fa-regular fa-envelope"></i> E-mail</a>
+      </div>${!tel ? `<p class="tiny muted mt-1">Renseignez le t\xE9l\xE9phone et l'e-mail du DG dans Param\xE8tres \u2192 Institut pour pr\xE9-remplir le destinataire.</p>` : ""}`,
+      onMount(f) {
+        const ta = f.querySelector("#rs");
+        ta.oninput = () => {
+          const t = ta.value;
+          f.querySelector("#wa").href = `https://wa.me/${tel}?text=${encodeURIComponent(t)}`;
+          f.querySelector("#sms").href = `sms:${tel ? "+" + tel : ""}?body=${encodeURIComponent(t.replace(/\*/g, ""))}`;
+          f.querySelector("#mail").href = `mailto:${settings.email_dg || ""}?subject=${encodeURIComponent("R\xE9sum\xE9 du jour \u2014 Institut C-Tech")}&body=${encodeURIComponent(t.replace(/\*/g, ""))}`;
+        };
+      },
+      async onSubmit(f) {
+        await navigator.clipboard.writeText(f.querySelector("#rs").value);
+        toast("R\xE9sum\xE9 copi\xE9");
+      }
+    });
+  }
+  var init_notifications = __esm({
+    "public/js/pages/notifications.js"() {
+      init_store();
+      init_auth();
+      init_utils();
+      init_ui();
+      init_notify();
+      init_domain();
+    }
+  });
+
+  // public/js/pages/alertes.js
+  var alertes_exports = {};
+  __export(alertes_exports, {
+    render: () => render24
+  });
+  async function render24({ el, app: app2 }) {
+    const manage = isSuper() || isAdmin();
+    let tab = "avenir";
+    let [alertes, vues, profiles] = await Promise.all([store.all("alertes", { force: true }), store.all("alertes_vues", { force: true }).catch(() => []), store.all("profiles")]);
+    const draw = () => {
+      const now = Date.now();
+      const list = alertes.filter((a) => tab === "avenir" ? !a.annulee && new Date(a.date_reunion) > now : tab === "passees" ? new Date(a.date_reunion) <= now : a.annulee).sort((a, b) => tab === "avenir" ? a.date_reunion.localeCompare(b.date_reunion) : b.date_reunion.localeCompare(a.date_reunion));
+      const nAv = alertes.filter((a) => !a.annulee && new Date(a.date_reunion) > now).length;
+      el.innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Convocations et annonces diffus\xE9es \xE0 tout le personnel</p><h1>Centre d'alertes</h1></div>
+        <div class="page-actions">${nAv ? '<button class="btn btn-ghost" id="replay"><i class="fa-solid fa-rotate"></i> Revoir les rappels</button>' : ""}
+          ${manage ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-bullhorn"></i> Nouvelle alerte / r\xE9union</button>' : ""}</div></div>
+      <div class="card solid">
+        <div class="segmented mb-2">${[["avenir", `\xC0 venir (${nAv})`], ["passees", "Pass\xE9es"], ["annulees", "Annul\xE9es"]].map(([k2, l]) => `<button data-tab="${k2}" class="${tab === k2 ? "active" : ""}">${l}</button>`).join("")}</div>
+        ${list.length ? `<div class="alert-cards">${list.map((a) => card(a)).join("")}</div>` : empty(tab === "avenir" ? "Aucune r\xE9union programm\xE9e" : "Rien \xE0 afficher", "fa-bullhorn", manage && tab === "avenir" ? '<button class="btn btn-primary" data-add2>Convoquer une r\xE9union</button>' : "")}
+      </div>`;
+    };
+    const card = (a) => {
+      const [lbl, ico, tone] = TYPES2[a.type] || TYPES2.info;
+      const d = new Date(a.date_reunion);
+      const mine = isSuper() || a.created_by === me().id;
+      const v = vues.filter((x) => x.alerte_id === a.id);
+      const target = a.site_ids ? a.site_ids.map((id) => app2.siteName(id)).join(", ") : "Tous les sites";
+      return `<div class="alert-card tone-border-${tone} ${a.annulee ? "annulee" : ""}">
+      <div class="alert-date"><b>${d.getDate()}</b><span>${d.toLocaleDateString("fr-FR", { month: "short" })}</span><small>${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</small></div>
+      <div class="grow"><div class="flex flex-wrap" style="gap:.35rem"><span class="badge tone-${tone}"><i class="fa-solid ${ico}"></i> ${lbl}</span>${a.annulee ? '<span class="badge tone-danger plain">Annul\xE9e</span>' : ""}<span class="badge tone-primary plain"><i class="fa-solid fa-location-dot"></i> ${esc(target)}</span></div>
+        <h3 style="margin:.4rem 0 .2rem">${esc(a.titre)}</h3>${a.message ? `<p class="small">${esc(a.message)}</p>` : ""}
+        <p class="small muted">${d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} \xE0 ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}${a.lieu ? ` \xB7 ${esc(a.lieu)}` : ""}${a.lien_visio ? ` \xB7 <a href="${esc(a.lien_visio)}" target="_blank" rel="noopener">visioconf\xE9rence</a>` : ""}</p>
+        <p class="tiny muted">Par ${esc(a.created_by_nom || "\u2014")}${mine ? ` \xB7 <button class="link-btn" data-vues="${a.id}"><i class="fa-regular fa-eye"></i> ${v.filter((x) => x.confirme).length} confirmation(s), ${v.length} vu(s)</button>` : ""}</p></div>
+      ${mine && manage && !a.annulee ? `<div class="actions"><button class="icon-btn sm" data-edit="${a.id}" title="Modifier / reporter" aria-label="Modifier"><i class="fa-solid fa-pen"></i></button>
+        ${new Date(a.date_reunion) > Date.now() ? `<button class="icon-btn sm" data-cancel="${a.id}" title="Annuler la r\xE9union" aria-label="Annuler"><i class="fa-solid fa-ban c-danger"></i></button>` : ""}</div>` : ""}
+    </div>`;
+    };
+    draw();
+    const reload = async () => {
+      [alertes, vues] = await Promise.all([store.all("alertes", { force: true }), store.all("alertes_vues", { force: true }).catch(() => [])]);
+      draw();
+    };
+    el.addEventListener("click", async (e) => {
+      const t = e.target.closest("[data-tab]");
+      if (t) {
+        tab = t.dataset.tab;
+        draw();
+        return;
+      }
+      if (e.target.closest("#add,[data-add2]")) return form(null, app2, reload);
+      if (e.target.closest("#replay")) {
+        await showAlertPopups({ force: true });
+        return;
+      }
+      const ed = e.target.closest("[data-edit]");
+      if (ed) return form(alertes.find((a) => a.id === ed.dataset.edit), app2, reload);
+      const c = e.target.closest("[data-cancel]");
+      if (c) {
+        const a = alertes.find((x) => x.id === c.dataset.cancel);
+        if (!await confirmDialog({ title: "Annuler cette r\xE9union ?", message: `\xAB ${esc(a.titre)} \xBB \u2014 tous les destinataires seront notifi\xE9s.`, confirmLabel: "Annuler la r\xE9union" })) return;
+        try {
+          await store.update("alertes", a.id, { annulee: true });
+          toast("R\xE9union annul\xE9e \u2014 destinataires notifi\xE9s");
+          reload();
+        } catch (err) {
+          toast(err.message, "error");
+        }
+      }
+      const v = e.target.closest("[data-vues]");
+      if (v) {
+        const a = alertes.find((x) => x.id === v.dataset.vues);
+        const vv = vues.filter((x) => x.alerte_id === a.id);
+        const concerned = profiles.filter((p) => p.actif !== false && (!a.site_ids || p.role === "super_admin" || a.site_ids.includes(p.site_id)));
+        modal({
+          title: `<i class="fa-regular fa-eye"></i> Accus\xE9s de lecture \u2014 ${esc(a.titre)}`,
+          size: "lg",
+          body: `<div class="table-wrap"><table class="table"><thead><tr><th>Utilisateur</th><th>Site</th><th>Statut</th><th>Affichages</th><th>Derni\xE8re vue</th></tr></thead><tbody>
+          ${concerned.map((p) => {
+            const x = vv.find((y) => y.user_id === p.id);
+            return `<tr><td><b>${esc(p.nom_complet)}</b><div class="tiny muted">${esc(p.fonction || "")}</div></td><td>${esc(app2.siteName(p.site_id) === "\u2014" ? "Direction" : app2.siteName(p.site_id))}</td>
+            <td>${x?.confirme ? '<span class="badge tone-success">Confirm\xE9</span>' : x ? '<span class="badge tone-warning">Vu</span>' : '<span class="badge tone-danger plain">Pas encore vu</span>'}</td><td>${x?.vues || 0}</td><td class="small">${x ? new Date(x.derniere_vue).toLocaleString("fr-FR") : "\u2014"}</td></tr>`;
+          }).join("")}
+          </tbody></table></div>`,
+          footer: '<button class="btn btn-primary" data-close>Fermer</button>'
+        });
+      }
+    });
+    return store.on((t) => {
+      if (t === "alertes" || t === "alertes_vues") reload();
+    });
+  }
+  function form(a, app2, onDone) {
+    const isNew = !a;
+    const u = me();
+    const sites = isSuper() ? app2.sites.filter((s) => s.actif !== false) : app2.sites.filter((s) => s.id === u.site_id);
+    const d0 = a ? new Date(a.date_reunion) : (() => {
+      const x = /* @__PURE__ */ new Date();
+      x.setDate(x.getDate() + 1);
+      x.setHours(10, 0, 0, 0);
+      return x;
+    })();
+    formModal({
+      title: isNew ? '<i class="fa-solid fa-bullhorn c-primary"></i> Nouvelle alerte / r\xE9union' : '<i class="fa-solid fa-pen c-primary"></i> Modifier / reporter',
+      submitLabel: isNew ? "Diffuser \xE0 tous" : "Enregistrer",
+      size: "lg",
+      body: `<div class="form-grid">
+      <div class="field"><label for="a-type">Type *</label><select class="select" id="a-type" name="type">${Object.entries(TYPES2).map(([k2, [l]]) => `<option value="${k2}" ${a?.type === k2 ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div class="field"><label for="a-date">Date et heure *</label><input class="input" type="datetime-local" id="a-date" name="date" required value="${localInput(d0)}" min="${localInput(/* @__PURE__ */ new Date())}"></div>
+      <div class="field full"><label for="a-titre">Objet *</label><input class="input" id="a-titre" name="titre" required maxlength="140" value="${esc(a?.titre || "")}" placeholder="Ex. R\xE9union du personnel \u2014 bilan du mois"></div>
+      <div class="field full"><label for="a-msg">Message / ordre du jour</label><textarea class="input" id="a-msg" name="message" rows="4">${esc(a?.message || "")}</textarea></div>
+      <div class="field"><label for="a-lieu">Lieu</label><input class="input" id="a-lieu" name="lieu" value="${esc(a?.lieu || "")}" placeholder="Salle de r\xE9union, site de Poto-Poto"></div>
+      <div class="field"><label for="a-visio">Lien de visioconf\xE9rence</label><input class="input" type="url" id="a-visio" name="lien_visio" value="${esc(a?.lien_visio || "")}" placeholder="https://meet\u2026"></div>
+      <div class="field full"><label>Destinataires *</label>
+        ${isSuper() ? `<label class="chip-check"><input type="checkbox" id="a-all" ${!a || !a.site_ids ? "checked" : ""}> Tous les sites (tout le personnel)</label>` : ""}
+        <div class="flex flex-wrap mt-1" id="a-sites" style="gap:.4rem">${sites.map((s) => `<label class="chip-check"><input type="checkbox" value="${s.id}" ${!isSuper() || a?.site_ids?.includes(s.id) ? "checked" : ""} ${!isSuper() ? "disabled" : ""}> ${esc(s.nom)}</label>`).join("")}</div></div>
+    </div>
+    <p class="small muted mt-1"><i class="fa-solid fa-circle-info"></i> Chaque destinataire re\xE7oit une notification imm\xE9diate, un pop-up s'affiche sur l'\xE9cran des utilisateurs connect\xE9s, puis \xE0 chaque ouverture de l'application jusqu'\xE0 la date de la r\xE9union. Rappel automatique la veille.</p>`,
+      onMount(f) {
+        const all = f.querySelector("#a-all");
+        const s = () => f.querySelector("#a-sites").classList.toggle("hidden", !!all?.checked);
+        if (all) {
+          all.onchange = s;
+          s();
+        }
+      },
+      async onSubmit(f) {
+        const date = new Date(f.date.value);
+        if (!(date > /* @__PURE__ */ new Date())) throw new Error("La date doit \xEAtre dans le futur.");
+        const all = isSuper() && f.querySelector("#a-all").checked;
+        const site_ids = isSuper() ? all ? null : [...f.querySelectorAll("#a-sites input:checked")].map((i) => i.value) : [u.site_id];
+        if (site_ids && !site_ids.length) throw new Error("Choisissez au moins un site.");
+        const row = { type: f.type.value, titre: f.titre.value.trim(), message: f.message.value.trim() || null, lieu: f.lieu.value.trim() || null, lien_visio: f.lien_visio.value.trim() || null, date_reunion: date.toISOString(), site_ids };
+        if (isNew) {
+          await store.insert("alertes", row);
+          toast("Alerte diffus\xE9e \xE0 tous les destinataires");
+        } else {
+          await store.update("alertes", a.id, row);
+          toast("Alerte mise \xE0 jour \u2014 destinataires notifi\xE9s");
+        }
+        await onDone();
+      }
+    });
+  }
+  var TYPES2, pad, localInput;
+  var init_alertes = __esm({
+    "public/js/pages/alertes.js"() {
+      init_store();
+      init_auth();
+      init_utils();
+      init_ui();
+      init_notify();
+      TYPES2 = { reunion: ["R\xE9union", "fa-people-group", "primary"], info: ["Annonce", "fa-bullhorn", "info"], urgent: ["Alerte urgente", "fa-triangle-exclamation", "danger"] };
+      pad = (n) => String(n).padStart(2, "0");
+      localInput = (d) => {
+        const x = new Date(d);
+        return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}T${pad(x.getHours())}:${pad(x.getMinutes())}`;
+      };
+    }
+  });
+
+  // public/js/pages/clotures.js
+  var clotures_exports = {};
+  __export(clotures_exports, {
+    calcCaisse: () => calcCaisse,
+    render: () => render25
+  });
+  function calcCaisse(site_id, date, payments, expenses) {
+    const P = payments.filter((p) => p.site_id === site_id && p.date_paiement === date);
+    const E = expenses.filter((e) => e.site_id === site_id && e.date_depense === date);
+    const encEsp = sum(P.filter((p) => p.mode === "especes"), netMontant), dgEsp = sum(P.filter((p) => p.mode === "especes"), partDG), decEsp = sum(E.filter((e) => e.mode === "especes"), (e) => e.montant);
+    return {
+      nbOps: P.length + E.length,
+      encaissements: sum(P, netMontant),
+      decaissements: sum(E, (e) => e.montant),
+      part_dg: sum(P, partDG),
+      encEsp,
+      dgEsp,
+      decEsp,
+      especes_attendues: encEsp - dgEsp - decEsp,
+      parMode: Object.entries(P.reduce((m, p) => (m[p.mode] = (m[p.mode] || 0) + netMontant(p), m), {}))
+    };
+  }
+  async function render25({ el, app: app2 }) {
+    const u = me();
+    const state = { site: app2.site || u.site_id || "", month: iso().slice(0, 7) };
+    let D;
+    const load3 = async () => {
+      const [clotures, payments, expenses, settings] = await Promise.all([store.all("clotures", { force: true }), store.all("payments"), store.all("expenses"), store.settings()]);
+      D = { clotures: app2.bySite(clotures), payments: app2.bySite(payments), expenses: app2.bySite(expenses), settings };
+    };
+    await load3();
+    const sites = isSuper() ? app2.sites.filter((s) => s.actif !== false && (!app2.site || s.id === app2.site)) : app2.sites.filter((s) => s.id === u.site_id);
+    const canValidate = isSuper() || isAdmin();
+    const draw = () => {
+      const rows = D.clotures.filter((c) => (!state.site || c.site_id === state.site) && c.date.startsWith(state.month)).sort((a, b) => b.date.localeCompare(a.date) || a.site_id.localeCompare(b.site_id));
+      const pending = D.clotures.filter((c) => c.statut === "soumise");
+      const missing = [];
+      for (let i = 1; i <= 30; i++) {
+        const d = /* @__PURE__ */ new Date();
+        d.setDate(d.getDate() - i);
+        const day = iso(d);
+        for (const s of sites) {
+          if (state.site && s.id !== state.site) continue;
+          if (!D.clotures.some((c) => c.site_id === s.id && c.date === day) && D.payments.some((p) => p.site_id === s.id && p.date_paiement === day)) missing.push({ s, day });
+        }
+      }
+      const today = iso();
+      const todayDone = sites.filter((s) => !state.site || s.id === state.site).every((s) => D.clotures.some((c) => c.site_id === s.id && c.date === today));
+      el.innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Comptage des esp\xE8ces et validation quotidienne \xB7 heure conseill\xE9e : ${esc(D.settings.heure_cloture || "18:00")}</p><h1>Cl\xF4ture de caisse</h1></div>
+        <div class="page-actions">
+          <button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          ${can("clotures", "c") ? `<button class="btn btn-primary" id="new"><i class="fa-solid fa-cash-register"></i> ${todayDone ? "Cl\xF4turer une journ\xE9e" : "Cl\xF4turer la caisse du jour"}</button>` : ""}</div></div>
+      <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
+        ${kpi7("\xC0 valider", num(pending.length), "fa-hourglass-half", "warning", canValidate ? "cl\xF4tures en attente de votre validation" : "en attente du chef de centre")}
+        ${kpi7("Journ\xE9es non cl\xF4tur\xE9es", num(missing.length), "fa-triangle-exclamation", "danger", "30 derniers jours")}
+        ${kpi7("\xC9carts du mois", fcfa(sum(rows, (c) => c.ecart)), "fa-scale-unbalanced", rows.some((c) => c.ecart) ? "danger" : "success", `${rows.filter((c) => c.ecart).length} journ\xE9e(s) avec \xE9cart`)}
+        ${kpi7("Cl\xF4tures du mois", num(rows.length), "fa-calendar-check", "primary", `${rows.filter((c) => c.statut === "validee").length} valid\xE9e(s)`)}
+      </div>
+      ${missing.length ? `<div class="card solid mb-2" style="border-color:var(--danger)"><b class="c-danger"><i class="fa-solid fa-triangle-exclamation"></i> Caisses non cl\xF4tur\xE9es</b>
+        <div class="flex flex-wrap mt-1" style="gap:.4rem">${missing.slice(0, 20).map((m) => `<button class="chip-check" data-close-day="${m.s.id}|${m.day}">${esc(m.s.nom)} \xB7 ${fdate(m.day)}</button>`).join("")}</div></div>` : ""}
+      <div class="card solid">
+        <div class="filters mb-2">
+          ${sites.length > 1 ? `<select class="select" id="f-site" aria-label="Site"><option value="">Tous les sites</option>${options(sites, state.site)}</select>` : ""}
+          <input class="input" type="month" id="f-month" value="${state.month}" aria-label="Mois" style="width:auto">
+        </div>
+        ${rows.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Date</th><th>Site</th><th class="text-right">Encaiss\xE9</th><th class="text-right">D\xE9caiss\xE9</th><th class="text-right">Esp\xE8ces attendues</th><th class="text-right">Compt\xE9es</th><th class="text-right">\xC9cart</th><th>Statut</th><th></th></tr></thead><tbody>
+          ${rows.map((c) => `<tr><td class="cell-main"><b>${fdate(c.date)}</b><div class="tiny muted">${esc(c.saisi_par || "")}</div></td><td data-label="Site">${esc(app2.siteName(c.site_id))}</td>
+            <td data-label="Encaiss\xE9" class="text-right">${num(c.encaissements)}</td><td data-label="D\xE9caiss\xE9" class="text-right">${num(c.decaissements)}</td>
+            <td data-label="Attendues" class="text-right">${num(c.especes_attendues)}</td><td data-label="Compt\xE9es" class="text-right bold">${num(c.especes_comptees)}</td>
+            <td data-label="\xC9cart" class="text-right bold ${c.ecart ? "c-danger" : "c-success"}">${c.ecart ? (c.ecart > 0 ? "+" : "") + num(c.ecart) : "0"}</td>
+            <td data-label="Statut">${badge(STATUTS[c.statut][0], STATUTS[c.statut][1])}${c.valide_par ? `<div class="tiny muted">${esc(c.valide_par)}</div>` : ""}${c.motif_rejet && c.statut === "rejetee" ? `<div class="tiny c-danger">${esc(c.motif_rejet)}</div>` : ""}</td>
+            <td><div class="actions">
+              <button class="icon-btn sm" data-pv="${c.id}" title="Proc\xE8s-verbal de cl\xF4ture" aria-label="Imprimer"><i class="fa-solid fa-print"></i></button>
+              ${canValidate && c.statut === "soumise" ? `<button class="icon-btn sm" data-ok="${c.id}" title="Valider" aria-label="Valider"><i class="fa-solid fa-check c-success"></i></button><button class="icon-btn sm" data-ko="${c.id}" title="Rejeter" aria-label="Rejeter"><i class="fa-solid fa-xmark c-danger"></i></button>` : ""}
+              ${c.statut === "rejetee" && can("clotures", "c") || isSuper() && c.statut !== "soumise" ? `<button class="icon-btn sm" data-edit="${c.id}" title="Corriger" aria-label="Corriger"><i class="fa-solid fa-pen"></i></button>` : ""}
+            </div></td></tr>`).join("")}</tbody></table></div>` : empty("Aucune cl\xF4ture ce mois-ci", "fa-cash-register")}
+      </div>`;
+    };
+    draw();
+    const reload = async () => {
+      await load3();
+      draw();
+    };
+    el.addEventListener("change", (e) => {
+      if (e.target.id === "f-site") {
+        state.site = e.target.value;
+        draw();
+      }
+      if (e.target.id === "f-month") {
+        state.month = e.target.value || iso().slice(0, 7);
+        draw();
+      }
+    });
+    el.addEventListener("click", async (e) => {
+      if (e.target.closest("#new")) return closeForm(null, { site_id: state.site || sites[0]?.id, date: iso() });
+      const cd = e.target.closest("[data-close-day]");
+      if (cd) {
+        const [s, d] = cd.dataset.closeDay.split("|");
+        return closeForm(null, { site_id: s, date: d });
+      }
+      const ed = e.target.closest("[data-edit]");
+      if (ed) {
+        const c = D.clotures.find((x) => x.id === ed.dataset.edit);
+        return closeForm(c, c);
+      }
+      const pv = e.target.closest("[data-pv]");
+      if (pv) return printPV(D.clotures.find((x) => x.id === pv.dataset.pv));
+      const ok = e.target.closest("[data-ok]");
+      if (ok) {
+        const c = D.clotures.find((x) => x.id === ok.dataset.ok);
+        if (!await confirmDialog({ title: "Valider cette cl\xF4ture ?", message: `${esc(app2.siteName(c.site_id))} \u2014 ${fdate(c.date)}${c.ecart ? `<br><b class="c-danger">\xC9cart de ${num(c.ecart)} FCFA</b>` : ""}<br>Plus aucune op\xE9ration ne pourra \xEAtre enregistr\xE9e sur cette journ\xE9e.`, confirmLabel: "Valider", tone: "success", icon: "fa-check" })) return;
+        try {
+          await store.update("clotures", c.id, { statut: "validee" });
+          toast("Cl\xF4ture valid\xE9e");
+          reload();
+        } catch (err) {
+          toast(err.message, "error", 6e3);
+        }
+      }
+      const ko = e.target.closest("[data-ko]");
+      if (ko) {
+        const c = D.clotures.find((x) => x.id === ko.dataset.ko);
+        formModal({
+          title: "Rejeter la cl\xF4ture",
+          submitLabel: "Rejeter",
+          body: `<div class="field"><label for="mr">Motif du rejet *</label><textarea class="input" id="mr" name="motif" rows="3" required></textarea></div>`,
+          async onSubmit(f) {
+            await store.update("clotures", c.id, { statut: "rejetee", motif_rejet: f.motif.value.trim() });
+            toast("Cl\xF4ture rejet\xE9e \u2014 la caissi\xE8re est notifi\xE9e");
+            reload();
+          }
+        });
+      }
+      if (e.target.closest("#csv")) downloadCSV(`clotures-${state.month}.csv`, D.clotures.filter((c) => c.date.startsWith(state.month)), [
+        { label: "Date", value: "date" },
+        { label: "Site", value: (c) => app2.siteName(c.site_id) },
+        { label: "Encaissements", value: "encaissements" },
+        { label: "D\xE9caissements", value: "decaissements" },
+        { label: "Part DG", value: "part_dg" },
+        { label: "Esp\xE8ces attendues", value: "especes_attendues" },
+        { label: "Esp\xE8ces compt\xE9es", value: "especes_comptees" },
+        { label: "\xC9cart", value: "ecart" },
+        { label: "Statut", value: (c) => STATUTS[c.statut][0] },
+        { label: "Saisie par", value: "saisi_par" },
+        { label: "Valid\xE9e par", value: "valide_par" },
+        { label: "Observation", value: "observation" }
+      ]);
+    });
+    function closeForm(c, { site_id, date }) {
+      const isNew = !c;
+      formModal({
+        title: `<i class="fa-solid fa-cash-register c-primary"></i> ${isNew ? "Cl\xF4ture de caisse" : "Corriger la cl\xF4ture"}`,
+        size: "lg",
+        submitLabel: isNew ? "Cl\xF4turer et soumettre" : "Enregistrer et re-soumettre",
+        body: `<div class="form-grid">
+          <div class="field"><label for="c-site">Site *</label><select class="select" id="c-site" ${sites.length === 1 || !isNew ? "disabled" : ""}>${options(sites, site_id)}</select></div>
+          <div class="field"><label for="c-date">Journ\xE9e *</label><input class="input" type="date" id="c-date" value="${date}" max="${iso()}" ${!isNew ? "disabled" : ""}></div>
+        </div>
+        <div id="c-calc" class="mt-2"></div>
+        <div class="form-section mt-2"><h4><i class="fa-solid fa-money-bill-wave"></i> Billetage (esp\xE8ces compt\xE9es)</h4>
+          <div class="billetage">${COUPURES.map((v) => `<label><span>${num(v)}</span><input class="input" type="number" min="0" step="1" data-coupure="${v}" value="${c?.billetage?.[v] ?? ""}" placeholder="0"><em data-sub="${v}">0</em></label>`).join("")}</div>
+          <div class="price-row mt-2"><div class="price-pill"><span>Esp\xE8ces compt\xE9es</span><b id="c-total">0 FCFA</b></div><div class="price-pill" id="c-ecart-p"><span>\xC9cart</span><b id="c-ecart">\u2014</b></div></div>
+        </div>
+        <div class="field mt-2"><label for="c-obs">Observation ${`<span class="muted">(obligatoire en cas d'\xE9cart)</span>`}</label><textarea class="input" id="c-obs" rows="2">${esc(c?.observation || "")}</textarea></div>`,
+        onMount(f) {
+          const recalc = () => {
+            const s = f.querySelector("#c-site").value, d = f.querySelector("#c-date").value;
+            const k2 = calcCaisse(s, d, D.payments, D.expenses);
+            f._calc = k2;
+            const exists = isNew && D.clotures.find((x) => x.site_id === s && x.date === d);
+            f.querySelector("#c-calc").innerHTML = `${exists ? `<div class="list-item mb-2" style="background:var(--warning-100)"><i class="fa-solid fa-circle-info c-warning"></i><span class="grow small">Cette journ\xE9e est d\xE9j\xE0 cl\xF4tur\xE9e (${STATUTS[exists.statut][0]}).</span></div>` : ""}
+            <div class="price-row"><div class="price-pill"><span>Op\xE9rations</span><b>${k2.nbOps}</b></div><div class="price-pill"><span>Encaiss\xE9 (tous modes)</span><b class="c-success">${fcfa(k2.encaissements)}</b></div>
+            <div class="price-pill"><span>D\xE9caiss\xE9</span><b class="c-danger">${fcfa(k2.decaissements)}</b></div><div class="price-pill"><span>Part Fonds DG</span><b>${fcfa(k2.part_dg)}</b></div></div>
+            <div class="price-row mt-1"><div class="price-pill"><span>Esp\xE8ces encaiss\xE9es</span><b>${fcfa(k2.encEsp)}</b></div><div class="price-pill"><span>\u2212 Fonds DG (esp\xE8ces)</span><b>${fcfa(k2.dgEsp)}</b></div><div class="price-pill"><span>\u2212 D\xE9caiss\xE9 en esp\xE8ces</span><b>${fcfa(k2.decEsp)}</b></div>
+            <div class="price-pill" style="border-color:var(--primary)"><span>Esp\xE8ces attendues en caisse</span><b class="c-primary">${fcfa(k2.especes_attendues)}</b></div></div>`;
+            count();
+          };
+          const count = () => {
+            let t = 0;
+            f.querySelectorAll("[data-coupure]").forEach((i) => {
+              const v = Number(i.dataset.coupure) * (Number(i.value) || 0);
+              t += v;
+              f.querySelector(`[data-sub="${i.dataset.coupure}"]`).textContent = num(v);
+            });
+            f._total = t;
+            f.querySelector("#c-total").textContent = fcfa(t);
+            const ec = t - (f._calc?.especes_attendues || 0);
+            f.querySelector("#c-ecart").textContent = (ec > 0 ? "+" : "") + fcfa(ec);
+            f.querySelector("#c-ecart").className = ec ? "c-danger" : "c-success";
+          };
+          f.addEventListener("input", (e) => {
+            if (e.target.dataset.coupure) count();
+          });
+          f.querySelector("#c-site").onchange = recalc;
+          f.querySelector("#c-date").onchange = recalc;
+          recalc();
+        },
+        async onSubmit(f) {
+          const s = f.querySelector("#c-site").value, d = f.querySelector("#c-date").value, k2 = f._calc;
+          const obs = f.querySelector("#c-obs").value.trim();
+          const ecart = f._total - k2.especes_attendues;
+          if (ecart && !obs) throw new Error("Expliquez l'\xE9cart de caisse dans l'observation.");
+          const billetage = Object.fromEntries([...f.querySelectorAll("[data-coupure]")].filter((i) => Number(i.value)).map((i) => [i.dataset.coupure, Number(i.value)]));
+          const row = { encaissements: k2.encaissements, decaissements: k2.decaissements, part_dg: k2.part_dg, especes_attendues: k2.especes_attendues, especes_comptees: f._total, ecart, billetage, observation: obs || null };
+          if (isNew) {
+            if (D.clotures.some((x) => x.site_id === s && x.date === d)) throw new Error("Cette journ\xE9e est d\xE9j\xE0 cl\xF4tur\xE9e.");
+            await store.insert("clotures", { site_id: s, date: d, ...row, saisi_par: `${me().fonction ? me().fonction + " " : ""}${me().nom_complet}` });
+            toast("Caisse cl\xF4tur\xE9e \u2014 le chef de centre est notifi\xE9 pour validation");
+          } else {
+            await store.update("clotures", c.id, { ...row, ...c.statut === "rejetee" ? { statut: "soumise", motif_rejet: null } : {} });
+            toast("Cl\xF4ture corrig\xE9e");
+          }
+          reload();
+        }
+      });
+    }
+    async function printPV(c) {
+      const k2 = calcCaisse(c.site_id, c.date, D.payments, D.expenses);
+      const body = `<table class="doc-table doc-id"><tr><th>Site</th><td>${esc(app2.siteName(c.site_id))}</td><th>Journ\xE9e</th><td>${fdate(c.date, { weekday: "long", day: "2-digit", month: "long", year: "numeric" })}</td></tr></table>
+      <table class="doc-grid"><tbody>
+        <tr><td>Encaissements nets (tous modes)</td><td class="c">${num(c.encaissements)} FCFA</td></tr>
+        ${k2.parMode.map(([m, v]) => `<tr><td style="padding-left:8mm">dont ${esc(m)}</td><td class="c">${num(v)} FCFA</td></tr>`).join("")}
+        <tr><td>D\xE9caissements</td><td class="c">${num(c.decaissements)} FCFA</td></tr>
+        <tr><td>Part du Fonds sp\xE9cial DG</td><td class="c">${num(c.part_dg)} FCFA</td></tr>
+        <tr><td><b>Esp\xE8ces attendues en caisse principale</b></td><td class="c"><b>${num(c.especes_attendues)} FCFA</b></td></tr>
+        <tr><td><b>Esp\xE8ces compt\xE9es</b></td><td class="c"><b>${num(c.especes_comptees)} FCFA</b></td></tr>
+        <tr><td><b>\xC9cart</b></td><td class="c"><b style="color:${c.ecart ? "#c00000" : "#16a34a"}">${num(c.ecart)} FCFA</b></td></tr></tbody></table>
+      ${c.billetage && Object.keys(c.billetage).length ? `<h4 class="doc-h">Billetage</h4><table class="doc-grid"><thead><tr><th>Coupure</th><th>Nombre</th><th>Montant</th></tr></thead><tbody>${Object.entries(c.billetage).sort((a, b) => b[0] - a[0]).map(([v, n]) => `<tr><td class="c">${num(v)}</td><td class="c">${n}</td><td class="c">${num(v * n)}</td></tr>`).join("")}</tbody></table>` : ""}
+      ${c.observation ? `<p><b>Observation :</b> ${esc(c.observation)}</p>` : ""}
+      <p class="small">Statut : <b>${STATUTS[c.statut][0]}</b>${c.valide_par ? ` par ${esc(c.valide_par)} le ${new Date(c.valide_at).toLocaleString("fr-FR")}` : ""}</p>
+      <div class="doc-signs" style="margin-top:8mm"><div><b>Le/La caissier(\xE8re)</b><div class="doc-stamp">${esc(c.saisi_par || "")}</div></div><div><b>Le chef de centre</b><div class="doc-stamp">Signature et cachet</div></div></div>`;
+      printHTML(officialPage({ settings: D.settings, sites: app2.sites, title: "PROC\xC8S-VERBAL DE CL\xD4TURE DE CAISSE", body }), { title: "PV de cl\xF4ture" });
+    }
+    return store.on((t) => {
+      if (t === "clotures") reload();
+    });
+  }
+  function kpi7(label, value, icon, tone, foot) {
+    return `<div class="card kpi"><div class="kpi-top"><span class="kpi-label">${esc(label)}</span><span class="kpi-icon tone-${tone}"><i class="fa-solid ${icon}"></i></span></div><div class="kpi-value" style="font-size:1.45rem">${value}</div><div class="kpi-foot">${esc(foot)}</div></div>`;
+  }
+  var COUPURES, STATUTS;
+  var init_clotures = __esm({
+    "public/js/pages/clotures.js"() {
+      init_store();
+      init_auth();
+      init_utils();
+      init_ui();
+      init_domain();
+      init_docs();
+      COUPURES = [1e4, 5e3, 2e3, 1e3, 500, 250, 100, 50, 25];
+      STATUTS = { soumise: ["\xC0 valider", "warning"], validee: ["Valid\xE9e", "success"], rejetee: ["Rejet\xE9e", "danger"] };
+    }
+  });
+
+  // public/js/pages/relances.js
+  var relances_exports = {};
+  __export(relances_exports, {
+    render: () => render26
+  });
+  async function render26({ el, app: app2 }) {
+    const [sites, secteurs, filieres, sessions, students, payments, relances] = await Promise.all(["sites", "secteurs", "filieres", "sessions", "students", "payments"].map((t) => store.all(t)).concat(store.all("relances", { force: true }).catch(() => [])));
+    const ctx = makeCtx({ sites, secteurs, filieres, sessions });
+    let R = relances;
+    const state = { q: "", filiere: "", niveau: "", modele: "courtois", cible: "etudiant", sel: /* @__PURE__ */ new Set() };
+    const echeances = (s, b) => {
+      const start = parseDate(ctx.sessions[s.session_id]?.date_debut || s.date_inscription);
+      const due = [];
+      let pool = b.paid - b.ins;
+      if (b.paid < b.ins) due.push("inscription");
+      for (let i = 0; i < b.monthsDue; i++) {
+        if (pool >= b.men) {
+          pool -= b.men;
+          continue;
+        }
+        const m = addMonths(start, i);
+        due.push(`${MONTHS[m.getMonth()]}`);
+        pool = Math.max(0, pool - b.men);
+      }
+      return due.length ? `\xE9ch\xE9ance${due.length > 1 ? "s" : ""} : ${due.join(", ")}` : "";
+    };
+    const base = app2.bySite(students).filter((s) => ["actif", "preinscrit"].includes(s.statut)).map((s) => ({ s, b: studentBalance(s, payments, ctx) })).filter((x) => x.b.arrears > 0).map((x) => ({ ...x, mois: Math.ceil(x.b.arrears / (x.b.men || 1)), last: R.filter((r) => r.student_id === x.s.id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0], nb: R.filter((r) => r.student_id === x.s.id).length }));
+    const draw = () => {
+      const q = normalize(state.q);
+      const rows = base.filter((x) => (!q || normalize(`${fullName(x.s)} ${x.s.matricule} ${x.s.telephone}`).includes(q)) && (!state.filiere || x.s.filiere_id === state.filiere) && (!state.niveau || (state.niveau === "1" ? x.mois <= 1 : state.niveau === "2" ? x.mois === 2 : x.mois >= 3))).sort((a, b) => b.b.arrears - a.b.arrears);
+      const today = R.filter((r) => r.created_at.slice(0, 10) === iso()).length;
+      el.innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Liste mise \xE0 jour automatiquement \xB7 ${base.length} \xE9tudiant(s) en retard</p><h1>Relances des impay\xE9s</h1></div>
+        <div class="page-actions"><button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button>
+          <button class="btn btn-primary" id="serie" ${state.sel.size ? "" : "disabled"}><i class="fa-brands fa-whatsapp"></i> Relancer la s\xE9lection (${state.sel.size})</button></div></div>
+      <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
+        ${kpi8("Montant \xE0 recouvrer", fcfa(base.reduce((t, x) => t + x.b.arrears, 0)), "fa-sack-xmark", "danger", `${base.length} \xE9tudiant(s)`)}
+        ${kpi8("Retard \u2265 3 mois", num(base.filter((x) => x.mois >= 3).length), "fa-triangle-exclamation", "warning", "dernier avis conseill\xE9")}
+        ${kpi8("Jamais relanc\xE9s", num(base.filter((x) => !x.last).length), "fa-bell-slash", "info", "\xE0 contacter en priorit\xE9")}
+        ${kpi8("Relances aujourd'hui", num(today), "fa-paper-plane", "success", `${R.length} au total`)}
+      </div>
+      <div class="card solid">
+        <div class="filters mb-2">
+          <div class="search"><i class="fa-solid fa-magnifying-glass"></i><input class="input" id="q" type="search" placeholder="Nom, matricule, t\xE9l\xE9phone\u2026" value="${esc(state.q)}" aria-label="Rechercher"></div>
+          <select class="select" id="f-fil" aria-label="Fili\xE8re"><option value="">Toutes les fili\xE8res</option>${options(filieres.filter((f) => base.some((x) => x.s.filiere_id === f.id)), state.filiere)}</select>
+          <select class="select" id="f-niv" aria-label="Retard"><option value="">Tous les retards</option><option value="1" ${state.niveau === "1" ? "selected" : ""}>\u2264 1 mois</option><option value="2" ${state.niveau === "2" ? "selected" : ""}>2 mois</option><option value="3" ${state.niveau === "3" ? "selected" : ""}>3 mois et plus</option></select>
+          <select class="select" id="f-mod" aria-label="Mod\xE8le de message">${Object.entries(MODELES).map(([k2, m]) => `<option value="${k2}" ${state.modele === k2 ? "selected" : ""}>${m.label}</option>`).join("")}</select>
+        </div>
+        ${rows.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th style="width:2rem"><input type="checkbox" id="all" aria-label="Tout s\xE9lectionner"></th><th>\xC9tudiant</th><th>Fili\xE8re</th><th class="text-right">Impay\xE9</th><th>Retard</th><th>Derni\xE8re relance</th><th></th></tr></thead><tbody>
+          ${rows.map((x) => `<tr><td><input type="checkbox" data-sel="${x.s.id}" ${state.sel.has(x.s.id) ? "checked" : ""} aria-label="S\xE9lectionner"></td>
+            <td class="cell-main"><a href="#/inscription/${x.s.id}" class="flex" style="gap:.6rem">${avatar(fullName(x.s), x.s.photo, "sm")}<span><b>${esc(fullName(x.s))}</b><span class="tiny muted" style="display:block">${esc(x.s.matricule)} \xB7 ${esc(x.s.telephone || "pas de t\xE9l\xE9phone")}</span></span></a></td>
+            <td data-label="Fili\xE8re" class="small">${esc(ctx.filieres[x.s.filiere_id]?.sigle || ctx.filieres[x.s.filiere_id]?.nom || "")}</td>
+            <td data-label="Impay\xE9" class="text-right bold c-danger">${num(x.b.arrears)}</td>
+            <td data-label="Retard"><span class="badge tone-${x.mois >= 3 ? "danger" : x.mois === 2 ? "warning" : "primary"}">${x.mois} mois</span></td>
+            <td data-label="Derni\xE8re relance" class="small">${x.last ? `${ago(x.last.created_at)} \xB7 ${esc(x.last.canal)}<div class="tiny muted">${x.nb} relance(s)</div>` : '<span class="muted">jamais</span>'}</td>
+            <td><div class="actions">
+              ${x.s.telephone ? `<button class="icon-btn sm" data-wa="${x.s.id}" title="WhatsApp" aria-label="WhatsApp"><i class="fa-brands fa-whatsapp c-success"></i></button>
+              <button class="icon-btn sm" data-sms="${x.s.id}" title="SMS" aria-label="SMS"><i class="fa-solid fa-comment-sms c-primary"></i></button>
+              <button class="icon-btn sm" data-call="${x.s.id}" title="Appeler" aria-label="Appeler"><i class="fa-solid fa-phone"></i></button>` : ""}
+              ${x.s.tuteur_telephone ? `<button class="icon-btn sm" data-tut="${x.s.id}" title="WhatsApp au tuteur" aria-label="Tuteur"><i class="fa-solid fa-user-group c-accent"></i></button>` : ""}
+              <button class="icon-btn sm" data-hist="${x.s.id}" title="Historique" aria-label="Historique"><i class="fa-solid fa-clock-rotate-left"></i></button>
+            </div></td></tr>`).join("")}</tbody></table></div>` : empty("Aucun impay\xE9 : tous les \xE9tudiants sont \xE0 jour \u{1F389}", "fa-face-smile")}
+      </div>`;
+    };
+    draw();
+    const find = (id) => base.find((x) => x.s.id === id);
+    const message = (x, modele = state.modele) => {
+      const site = ctx.sites[x.s.site_id];
+      return MODELES[modele].text(x.s, x.b, echeances(x.s, x.b), { site: site?.nom || "", tel: site?.telephone || "" });
+    };
+    const phone = (t) => String(t || "").replace(/\D/g, "");
+    const log = async (x, canal, msg) => {
+      if (!can("encaissements", "r")) return;
+      try {
+        const r = await store.insert("relances", { site_id: x.s.site_id, student_id: x.s.id, canal, montant_du: x.b.arrears, message: msg, par: me().nom_complet });
+        R = [r, ...R];
+        x.last = r;
+        x.nb++;
+      } catch (e) {
+        toast(e.message, "error");
+      }
+    };
+    el.addEventListener("input", (e) => {
+      if (e.target.id === "q") {
+        state.q = e.target.value;
+        draw();
+        const i = el.querySelector("#q");
+        i.focus();
+        i.setSelectionRange(state.q.length, state.q.length);
+      }
+    });
+    el.addEventListener("change", (e) => {
+      if (e.target.id === "f-fil") {
+        state.filiere = e.target.value;
+        draw();
+      }
+      if (e.target.id === "f-niv") {
+        state.niveau = e.target.value;
+        draw();
+      }
+      if (e.target.id === "f-mod") {
+        state.modele = e.target.value;
+      }
+      if (e.target.id === "all") {
+        el.querySelectorAll("[data-sel]").forEach((c) => {
+          c.checked = e.target.checked;
+          e.target.checked ? state.sel.add(c.dataset.sel) : state.sel.delete(c.dataset.sel);
+        });
+        draw();
+      }
+      if (e.target.dataset.sel) {
+        e.target.checked ? state.sel.add(e.target.dataset.sel) : state.sel.delete(e.target.dataset.sel);
+        const b = el.querySelector("#serie");
+        b.disabled = !state.sel.size;
+        b.innerHTML = `<i class="fa-brands fa-whatsapp"></i> Relancer la s\xE9lection (${state.sel.size})`;
+      }
+    });
+    el.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-wa],[data-sms],[data-call],[data-tut],[data-hist]");
+      if (b) {
+        const id = b.dataset.wa || b.dataset.sms || b.dataset.call || b.dataset.tut || b.dataset.hist;
+        const x = find(id);
+        if (b.dataset.wa) {
+          const m = message(x);
+          window.open(`https://wa.me/${phone(x.s.telephone)}?text=${encodeURIComponent(m)}`, "_blank");
+          await log(x, "whatsapp", m);
+        }
+        if (b.dataset.sms) {
+          const m = message(x);
+          location.href = `sms:+${phone(x.s.telephone)}?body=${encodeURIComponent(m)}`;
+          await log(x, "sms", m);
+        }
+        if (b.dataset.call) {
+          location.href = `tel:+${phone(x.s.telephone)}`;
+          await log(x, "appel", "Appel t\xE9l\xE9phonique");
+        }
+        if (b.dataset.tut) {
+          const m = message(x, "tuteur");
+          window.open(`https://wa.me/${phone(x.s.tuteur_telephone)}?text=${encodeURIComponent(m)}`, "_blank");
+          await log(x, "whatsapp (tuteur)", m);
+        }
+        if (b.dataset.hist) {
+          const h = R.filter((r) => r.student_id === id).sort((a, c) => c.created_at.localeCompare(a.created_at));
+          modal({ title: `<i class="fa-solid fa-clock-rotate-left"></i> Relances \u2014 ${esc(fullName(x.s))}`, body: h.length ? `<div class="list">${h.map((r) => `<div class="list-item"><span class="kpi-icon tone-primary"><i class="fa-solid ${/whatsapp/.test(r.canal) ? "fa-brands fa-whatsapp" : r.canal === "sms" ? "fa-comment-sms" : "fa-phone"}"></i></span><span class="grow"><b>${new Date(r.created_at).toLocaleString("fr-FR")} \xB7 ${esc(r.canal)} \xB7 ${num(r.montant_du)} FCFA</b><span>${esc(r.message || "")}</span><span class="tiny muted">par ${esc(r.par || "")}</span></span></div>`).join("")}</div>` : empty("Aucune relance", "fa-bell-slash"), footer: '<button class="btn btn-primary" data-close>Fermer</button>' });
+        }
+        if (!b.dataset.hist) draw();
+        return;
+      }
+      if (e.target.closest("#serie")) return serie([...state.sel].map(find).filter((x) => x?.s.telephone));
+      if (e.target.closest("#csv")) downloadCSV(`relances-impayes-${iso()}.csv`, base, [
+        { label: "Matricule", value: (x) => x.s.matricule },
+        { label: "Nom", value: (x) => fullName(x.s) },
+        { label: "T\xE9l\xE9phone", value: (x) => x.s.telephone },
+        { label: "Tuteur", value: (x) => x.s.tuteur_telephone },
+        { label: "Fili\xE8re", value: (x) => ctx.filieres[x.s.filiere_id]?.nom },
+        { label: "Impay\xE9", value: (x) => x.b.arrears },
+        { label: "Mois de retard", value: (x) => x.mois },
+        { label: "\xC9ch\xE9ances", value: (x) => echeances(x.s, x.b) },
+        { label: "Derni\xE8re relance", value: (x) => x.last ? fdate(x.last.created_at) : "" }
+      ]);
+    });
+    function serie(list) {
+      if (!list.length) return toast("Aucun \xE9tudiant s\xE9lectionn\xE9 avec un t\xE9l\xE9phone", "info");
+      let i = 0;
+      const m = modal({ title: '<i class="fa-brands fa-whatsapp c-success"></i> Relance en s\xE9rie', body: '<div id="sr"></div>', footer: '<button class="btn btn-ghost" data-close>Terminer</button><button class="btn btn-ghost" id="skip">Passer</button><button class="btn btn-primary" id="go"><i class="fa-brands fa-whatsapp"></i> Envoyer et suivant</button>' });
+      const show = () => {
+        if (i >= list.length) {
+          m.el.querySelector("#sr").innerHTML = `<div class="empty"><i class="fa-solid fa-circle-check c-success"></i><p>${list.length} relance(s) trait\xE9e(s).</p></div>`;
+          m.el.querySelector("#go").disabled = true;
+          m.el.querySelector("#skip").disabled = true;
+          return;
+        }
+        const x = list[i];
+        m.el.querySelector("#sr").innerHTML = `<p class="small muted">${i + 1} / ${list.length}</p><h3>${esc(fullName(x.s))} \u2014 <span class="c-danger">${num(x.b.arrears)} FCFA</span></h3><p class="small">${esc(x.s.telephone)}</p>
+        <textarea class="input mt-1" id="msg" rows="5">${esc(message(x))}</textarea>`;
+      };
+      show();
+      m.el.querySelector("#skip").onclick = () => {
+        i++;
+        show();
+      };
+      m.el.querySelector("#go").onclick = async () => {
+        const x = list[i];
+        const msg = m.el.querySelector("#msg").value;
+        window.open(`https://wa.me/${phone(x.s.telephone)}?text=${encodeURIComponent(msg)}`, "_blank");
+        await log(x, "whatsapp", msg);
+        i++;
+        show();
+        draw();
+      };
+    }
+  }
+  function kpi8(label, value, icon, tone, foot) {
+    return `<div class="card kpi"><div class="kpi-top"><span class="kpi-label">${esc(label)}</span><span class="kpi-icon tone-${tone}"><i class="fa-solid ${icon}"></i></span></div><div class="kpi-value" style="font-size:1.45rem">${value}</div><div class="kpi-foot">${esc(foot)}</div></div>`;
+  }
+  var MODELES;
+  var init_relances = __esm({
+    "public/js/pages/relances.js"() {
+      init_store();
+      init_auth();
+      init_utils();
+      init_ui();
+      init_domain();
+      MODELES = {
+        courtois: { label: "Rappel courtois", text: (s, b, ech, set) => `Bonjour ${s.prenom}, ici l'Institut C-Tech (${set.site}). Sauf erreur de notre part, un montant de ${num(b.arrears)} FCFA reste d\xFB sur votre scolarit\xE9${ech ? ` (${ech})` : ""}. Merci de r\xE9gulariser \xE0 la caisse ou par Mobile Money. Bonne journ\xE9e !` },
+        ferme: { label: "Relance ferme", text: (s, b, ech, set) => `Bonjour ${s.prenom}, l'Institut C-Tech vous rappelle que ${num(b.arrears)} FCFA restent impay\xE9s${ech ? ` (${ech})` : ""}. Merci de r\xE9gulariser sous 72 heures afin de continuer \xE0 suivre les cours normalement. Caisse : ${set.tel}.` },
+        dernier: { label: "Dernier avis", text: (s, b, ech, set) => `DERNIER AVIS \u2014 ${s.prenom} ${s.nom}, votre retard de paiement s'\xE9l\xE8ve \xE0 ${num(b.arrears)} FCFA${ech ? ` (${ech})` : ""}. Sans r\xE9gularisation, l'acc\xE8s aux cours et aux \xE9valuations sera suspendu. Contact : ${set.tel}. Institut C-Tech.` },
+        tuteur: { label: "Message au parent / tuteur", text: (s, b, ech, set) => `Bonjour, ici l'Institut C-Tech. La scolarit\xE9 de ${s.prenom} ${s.nom} pr\xE9sente un impay\xE9 de ${num(b.arrears)} FCFA${ech ? ` (${ech})` : ""}. Merci de passer \xE0 la caisse ou de nous contacter au ${set.tel}.` }
+      };
+    }
+  });
+
+  // public/js/pages/rapprochement.js
+  var rapprochement_exports = {};
+  __export(rapprochement_exports, {
+    render: () => render27
+  });
+  function parseCSV(text) {
+    const first = text.split(/\r?\n/)[0] || "";
+    const sep = [";", "	", ","].sort((a, b) => first.split(b).length - first.split(a).length)[0];
+    const rows = [];
+    let row = [], cur = "", q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) {
+        if (c === '"' && text[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else if (c === '"') q = false;
+        else cur += c;
+        continue;
+      }
+      if (c === '"') q = true;
+      else if (c === sep) {
+        row.push(cur.trim());
+        cur = "";
+      } else if (c === "\n" || c === "\r") {
+        if (c === "\r" && text[i + 1] === "\n") i++;
+        row.push(cur.trim());
+        if (row.some(Boolean)) rows.push(row);
+        row = [];
+        cur = "";
+      } else cur += c;
+    }
+    row.push(cur.trim());
+    if (row.some(Boolean)) rows.push(row);
+    return rows;
+  }
+  async function render27({ el, app: app2 }) {
+    const u = me();
+    const sites = isSuper() ? app2.sites.filter((s) => s.actif !== false) : app2.sites.filter((s) => s.id === u.site_id);
+    const state = { site: app2.site || u.site_id || sites[0]?.id, op: "mtn_momo", statut: "", month: iso().slice(0, 7) };
+    let R, P, ST_;
+    const load3 = async () => {
+      [R, P, ST_] = await Promise.all([store.all("rapprochements", { force: true }), store.all("payments"), store.all("students")]);
+      R = app2.bySite(R);
+      P = app2.bySite(P);
+    };
+    await load3();
+    const stName = (id) => {
+      const s = ST_.find((x) => x.id === id);
+      return s ? fullName(s) : "";
+    };
+    const draw = () => {
+      const rows = R.filter((r) => (!state.site || r.site_id === state.site) && r.operateur === state.op && (!state.statut || r.statut === state.statut) && (r.date_operation || "").startsWith(state.month)).sort((a, b) => (b.date_operation || "").localeCompare(a.date_operation || ""));
+      const matched = new Set(R.filter((r) => r.payment_id).map((r) => r.payment_id));
+      const orphans = P.filter((p) => p.mode === state.op && (!state.site || p.site_id === state.site) && p.date_paiement.startsWith(state.month) && !matched.has(p.id));
+      const all = R.filter((r) => r.operateur === state.op && (!state.site || r.site_id === state.site) && (r.date_operation || "").startsWith(state.month));
+      el.innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Contr\xF4le des paiements MTN MoMo et Airtel Money</p><h1>Rapprochement Mobile Money</h1></div>
+        <div class="page-actions"><button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> Exporter</button>
+          ${can("encaissements", "c") ? '<label class="btn btn-primary" style="cursor:pointer"><i class="fa-solid fa-file-import"></i> Importer un relev\xE9<input type="file" id="file" accept=".csv,.txt,text/csv" hidden></label>' : ""}</div></div>
+      <div class="filters mb-2">
+        ${sites.length > 1 ? `<select class="select" id="f-site" aria-label="Site">${options(sites, state.site)}</select>` : ""}
+        <div class="segmented">${Object.entries(OPS2).map(([k2, l]) => `<button data-op="${k2}" class="${state.op === k2 ? "active" : ""}">${l}</button>`).join("")}</div>
+        <input class="input" type="month" id="f-month" value="${state.month}" style="width:auto" aria-label="Mois">
+        <select class="select" id="f-st" aria-label="Statut"><option value="">Tous les statuts</option>${Object.entries(ST).map(([k2, [l]]) => `<option value="${k2}" ${state.statut === k2 ? "selected" : ""}>${l}</option>`).join("")}</select>
+      </div>
+      <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
+        ${kpi9("Transactions du relev\xE9", num(all.length), "fa-list", "primary", fcfa(sum(all, (r) => r.montant)))}
+        ${kpi9("Rapproch\xE9es", num(all.filter((r) => r.statut === "rapproche").length), "fa-link", "success", fcfa(sum(all.filter((r) => r.statut === "rapproche"), (r) => r.montant)))}
+        ${kpi9("\xC0 traiter", num(all.filter((r) => ["ecart", "non_trouve"].includes(r.statut)).length), "fa-triangle-exclamation", "danger", "\xE9carts et transactions non trouv\xE9es")}
+        ${kpi9("Re\xE7us sans transaction", num(orphans.length), "fa-receipt", "warning", fcfa(sum(orphans, (p) => p.montant)))}
+      </div>
+      <div class="card solid mb-2"><p class="small muted"><i class="fa-solid fa-circle-info"></i> Exportez le relev\xE9 de votre compte marchand ${OPS2[state.op]} (CSV ou Excel \xAB Enregistrer sous CSV \xBB) puis importez-le ici. Colonnes reconnues automatiquement : <b>ID / r\xE9f\xE9rence de transaction, date, montant, num\xE9ro, nom</b>. Le rapprochement se fait d'abord sur la r\xE9f\xE9rence saisie dans l'encaissement, puis sur le montant et la date.</p></div>
+      <div class="card solid">
+        ${rows.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Transaction</th><th>Date</th><th>Payeur</th><th class="text-right">Montant</th><th>Encaissement</th><th>Statut</th><th></th></tr></thead><tbody>
+          ${rows.map((r) => {
+        const p = P.find((x) => x.id === r.payment_id);
+        return `<tr><td class="cell-main"><b>${esc(r.transaction_id)}</b></td><td data-label="Date">${fdate(r.date_operation)}</td>
+            <td data-label="Payeur" class="small">${esc(r.nom || "")}<div class="tiny muted">${esc(r.telephone || "")}</div></td><td data-label="Montant" class="text-right bold">${num(r.montant)}</td>
+            <td data-label="Encaissement" class="small">${p ? `<b>${esc(p.recu_no)}</b> \xB7 ${num(p.montant)} \xB7 ${esc(stName(p.student_id) || p.payeur || "")}` : "\u2014"}${r.note ? `<div class="tiny muted">${esc(r.note)}</div>` : ""}</td>
+            <td data-label="Statut">${badge(ST[r.statut][0], ST[r.statut][1])}</td>
+            <td><div class="actions">${can("encaissements", "c") && r.statut !== "rapproche" ? `<button class="icon-btn sm" data-link="${r.id}" title="Associer \xE0 un re\xE7u" aria-label="Associer"><i class="fa-solid fa-link"></i></button>${r.statut !== "ignore" ? `<button class="icon-btn sm" data-ign="${r.id}" title="Ignorer" aria-label="Ignorer"><i class="fa-solid fa-eye-slash"></i></button>` : ""}` : ""}
+              ${can("encaissements", "c") && r.payment_id ? `<button class="icon-btn sm" data-unlink="${r.id}" title="Dissocier" aria-label="Dissocier"><i class="fa-solid fa-link-slash"></i></button>` : ""}</div></td></tr>`;
+      }).join("")}
+          </tbody></table></div>` : empty("Aucune transaction import\xE9e pour ce mois", "fa-mobile-screen-button")}
+      </div>
+      ${orphans.length ? `<div class="card solid mt-2"><div class="card-head"><h3><i class="fa-solid fa-receipt c-warning"></i> Re\xE7us ${OPS2[state.op]} sans transaction dans le relev\xE9</h3></div>
+        <div class="table-wrap"><table class="table responsive"><thead><tr><th>Re\xE7u</th><th>Date</th><th>Payeur</th><th>R\xE9f\xE9rence saisie</th><th class="text-right">Montant</th></tr></thead><tbody>
+        ${orphans.map((p) => `<tr><td class="cell-main"><b>${esc(p.recu_no)}</b></td><td data-label="Date">${fdate(p.date_paiement)}</td><td data-label="Payeur">${esc(stName(p.student_id) || p.payeur || "")}</td><td data-label="R\xE9f." class="small">${esc(p.reference || "\u2014")}</td><td data-label="Montant" class="text-right bold">${num(p.montant)}</td></tr>`).join("")}
+        </tbody></table></div></div>` : ""}`;
+    };
+    draw();
+    const match = (line, used) => {
+      const cands = P.filter((p2) => p2.mode === state.op && p2.site_id === state.site && !used.has(p2.id));
+      const id = normalize(line.transaction_id);
+      let p = cands.find((x) => x.reference && (normalize(x.reference).includes(id) || id.includes(normalize(x.reference))) && normalize(x.reference).length >= 4);
+      if (p) return { p, statut: p.montant === line.montant ? "rapproche" : "ecart", note: p.montant === line.montant ? "R\xE9f\xE9rence identique" : `Montant du re\xE7u : ${num(p.montant)} FCFA` };
+      const near = (d) => line.date_operation && Math.abs(new Date(d) - new Date(line.date_operation)) <= 864e5;
+      p = cands.find((x) => x.montant === line.montant && near(x.date_paiement));
+      if (p) return { p, statut: "rapproche", note: "Montant et date identiques" };
+      return { p: null, statut: "non_trouve", note: null };
+    };
+    el.addEventListener("change", async (e) => {
+      if (e.target.id === "f-site") {
+        state.site = e.target.value;
+        draw();
+      }
+      if (e.target.id === "f-month") {
+        state.month = e.target.value || iso().slice(0, 7);
+        draw();
+      }
+      if (e.target.id === "f-st") {
+        state.statut = e.target.value;
+        draw();
+      }
+      if (e.target.id === "file") {
+        const file = e.target.files[0];
+        if (!file) return;
+        const rows = parseCSV(await file.text());
+        if (rows.length < 2) return toast("Fichier vide ou illisible", "error");
+        const head = rows[0].map((h) => normalize(h));
+        const col = (re) => head.findIndex((h) => re.test(h));
+        const ci = { id: col(/(transaction|txn|trans|reference|ref|^id)/), date: col(/date/), montant: col(/(montant|amount|credit|valeur)/), tel: col(/(tel|msisdn|numero|phone|from|expediteur|sender)/), nom: col(/(nom|name|client)/) };
+        if (ci.id < 0 || ci.montant < 0) return toast("Colonnes \xAB ID transaction \xBB et \xAB Montant \xBB introuvables dans le fichier", "error", 7e3);
+        const lines = rows.slice(1).map((r) => ({ transaction_id: r[ci.id], date_operation: toDate(r[ci.date]), montant: toAmount(r[ci.montant]), telephone: ci.tel >= 0 ? r[ci.tel] : null, nom: ci.nom >= 0 ? r[ci.nom] : null })).filter((l) => l.transaction_id && l.montant > 0);
+        const known = new Set(R.filter((r) => r.operateur === state.op).map((r) => r.transaction_id));
+        const fresh = lines.filter((l) => !known.has(l.transaction_id));
+        if (!await confirmDialog({ title: `Importer ${fresh.length} transaction(s) ?`, message: `${lines.length} ligne(s) lue(s), ${lines.length - fresh.length} d\xE9j\xE0 import\xE9e(s).<br>Op\xE9rateur : <b>${OPS2[state.op]}</b> \xB7 Site : <b>${esc(app2.siteName(state.site))}</b>`, confirmLabel: "Importer et rapprocher", tone: "primary", icon: "fa-file-import" })) {
+          e.target.value = "";
+          return;
+        }
+        const used = new Set(R.filter((r) => r.payment_id).map((r) => r.payment_id));
+        let ok = 0;
+        const out = fresh.map((l) => {
+          const m = match(l, used);
+          if (m.p) used.add(m.p.id);
+          if (m.statut === "rapproche") ok++;
+          return { ...l, site_id: state.site, operateur: state.op, payment_id: m.p?.id || null, statut: m.statut, note: m.note, import_par: me().nom_complet };
+        });
+        try {
+          if (out.length) await store.insertMany("rapprochements", out);
+          toast(`${out.length} transaction(s) import\xE9e(s) \xB7 ${ok} rapproch\xE9e(s) automatiquement`);
+        } catch (err) {
+          toast(err.message, "error", 7e3);
+        }
+        if (out[0]?.date_operation) state.month = out[0].date_operation.slice(0, 7);
+        await load3();
+        draw();
+      }
+    });
+    el.addEventListener("click", async (e) => {
+      const op = e.target.closest("[data-op]");
+      if (op) {
+        state.op = op.dataset.op;
+        draw();
+        return;
+      }
+      const ig = e.target.closest("[data-ign]");
+      if (ig) {
+        await store.update("rapprochements", ig.dataset.ign, { statut: "ignore" });
+        await load3();
+        draw();
+        return;
+      }
+      const ul = e.target.closest("[data-unlink]");
+      if (ul) {
+        await store.update("rapprochements", ul.dataset.unlink, { statut: "non_trouve", payment_id: null, note: null });
+        await load3();
+        draw();
+        return;
+      }
+      const lk = e.target.closest("[data-link]");
+      if (lk) {
+        const r = R.find((x) => x.id === lk.dataset.link);
+        const used = new Set(R.filter((x) => x.payment_id).map((x) => x.payment_id));
+        const cands = P.filter((p) => p.site_id === r.site_id && !used.has(p.id) && ["mtn_momo", "airtel_money"].includes(p.mode)).sort((a, b) => Math.abs(a.montant - r.montant) - Math.abs(b.montant - r.montant) || b.date_paiement.localeCompare(a.date_paiement)).slice(0, 40);
+        const m = modal({
+          title: `Associer la transaction ${esc(r.transaction_id)} (${num(r.montant)} FCFA)`,
+          size: "lg",
+          body: cands.length ? `<div class="list">${cands.map((p) => `<button class="list-item" data-pick="${p.id}" style="width:100%;text-align:left"><span class="grow"><b>${esc(p.recu_no)} \xB7 ${num(p.montant)} FCFA</b><span>${fdate(p.date_paiement)} \xB7 ${esc(stName(p.student_id) || p.payeur || "")} \xB7 ${esc(p.reference || "sans r\xE9f\xE9rence")}</span></span>${p.montant === r.montant ? badge("Montant identique", "success") : ""}</button>`).join("")}</div>` : empty("Aucun encaissement Mobile Money disponible", "fa-receipt")
+        });
+        m.el.addEventListener("click", async (ev) => {
+          const pk = ev.target.closest("[data-pick]");
+          if (!pk) return;
+          const p = P.find((x) => x.id === pk.dataset.pick);
+          await store.update("rapprochements", r.id, { payment_id: p.id, statut: p.montant === r.montant ? "rapproche" : "ecart", note: `Associ\xE9 manuellement par ${me().nom_complet}` });
+          m.close();
+          toast("Transaction associ\xE9e");
+          await load3();
+          draw();
+        });
+      }
+      if (e.target.closest("#csv")) downloadCSV(`rapprochement-${state.op}-${state.month}.csv`, R.filter((r) => r.operateur === state.op && (r.date_operation || "").startsWith(state.month)), [
+        { label: "Transaction", value: "transaction_id" },
+        { label: "Date", value: "date_operation" },
+        { label: "Montant", value: "montant" },
+        { label: "T\xE9l\xE9phone", value: "telephone" },
+        { label: "Nom", value: "nom" },
+        { label: "Re\xE7u", value: (r) => P.find((p) => p.id === r.payment_id)?.recu_no || "" },
+        { label: "Statut", value: (r) => ST[r.statut][0] },
+        { label: "Note", value: "note" }
+      ]);
+    });
+  }
+  function kpi9(label, value, icon, tone, foot) {
+    return `<div class="card kpi"><div class="kpi-top"><span class="kpi-label">${esc(label)}</span><span class="kpi-icon tone-${tone}"><i class="fa-solid ${icon}"></i></span></div><div class="kpi-value" style="font-size:1.45rem">${value}</div><div class="kpi-foot">${esc(foot)}</div></div>`;
+  }
+  var OPS2, ST, toDate, toAmount;
+  var init_rapprochement = __esm({
+    "public/js/pages/rapprochement.js"() {
+      init_store();
+      init_auth();
+      init_utils();
+      init_ui();
+      init_domain();
+      OPS2 = { mtn_momo: "MTN Mobile Money", airtel_money: "Airtel Money" };
+      ST = { rapproche: ["Rapproch\xE9", "success"], ecart: ["\xC9cart de montant", "warning"], non_trouve: ["Non trouv\xE9", "danger"], ignore: ["Ignor\xE9", "primary"] };
+      toDate = (v) => {
+        v = String(v || "").trim();
+        let m;
+        if (m = v.match(/^(\d{4})-(\d{2})-(\d{2})/)) return `${m[1]}-${m[2]}-${m[3]}`;
+        if (m = v.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/)) return `${m[3].length === 2 ? "20" + m[3] : m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+        return null;
+      };
+      toAmount = (v) => Math.round(Math.abs(Number(String(v || "").replace(/\s|FCFA|XAF/gi, "").replace(/,(\d{1,2})$/, ".$1").replace(/,/g, "")) || 0));
+    }
+  });
+
+  // public/js/pages/comparatif.js
+  var comparatif_exports = {};
+  __export(comparatif_exports, {
+    render: () => render28
+  });
+  async function render28({ el, app: app2 }) {
+    if (!isSuper()) {
+      el.innerHTML = `<div class="card">${empty("R\xE9serv\xE9 \xE0 la Direction G\xE9n\xE9rale", "fa-lock")}</div>`;
+      return;
+    }
+    const [sites, secteurs, filieres, sessions, students, payments, expenses, emargements, presences, clotures] = await Promise.all(
+      ["sites", "secteurs", "filieres", "sessions", "students", "payments", "expenses", "emargements"].map((t) => store.all(t)).concat([store.all("presences").catch(() => []), store.all("clotures").catch(() => [])])
+    );
+    const ctx = makeCtx({ sites, secteurs, filieres, sessions });
+    const now = /* @__PURE__ */ new Date();
+    const state = { periode: "mois", month: iso().slice(0, 7), year: String(now.getFullYear()), metric: "resultat" };
+    const actives = sites.filter((s) => s.actif !== false);
+    const inPeriod = (d) => state.periode === "mois" ? String(d || "").startsWith(state.month) : String(d || "").startsWith(state.year);
+    const compute = () => actives.map((s) => {
+      const P = payments.filter((p) => p.site_id === s.id && inPeriod(p.date_paiement)), E = expenses.filter((e) => e.site_id === s.id && inPeriod(e.date_depense));
+      const St = students.filter((x) => x.site_id === s.id);
+      const act = St.filter((x) => ["actif", "preinscrit"].includes(x.statut));
+      const bal = act.map((x) => studentBalance(x, payments, ctx));
+      const expected = sum(bal, (b) => b.expected), paid = sum(bal, (b) => Math.min(b.paid, b.expected));
+      const enc = sum(P, netMontant), dg = sum(P, partDG), dec = sum(E, (e) => e.montant);
+      const em = emargements.filter((e) => e.site_id === s.id && inPeriod(e.date));
+      const cl = clotures.filter((c) => c.site_id === s.id && inPeriod(c.date));
+      return {
+        s,
+        enc,
+        dg,
+        dec,
+        resultat: enc - dg - dec,
+        effectif: act.length,
+        nouveaux: St.filter((x) => inPeriod(x.date_inscription)).length,
+        abandons: St.filter((x) => x.statut === "abandon").length,
+        recouvrement: expected ? paid / expected * 100 : 100,
+        impayes: sum(bal, (b) => b.arrears),
+        seances: em.length,
+        presences: presences.filter((p) => p.site_id === s.id && inPeriod(p.date)).length,
+        ecarts: sum(cl, (c) => Math.abs(c.ecart || 0)),
+        parEtudiant: act.length ? enc / act.length : 0
+      };
+    });
+    const METRICS = { resultat: ["R\xE9sultat (caisse principale)", true], enc: ["Encaissements", true], recouvrement: ["Taux de recouvrement", false], effectif: ["Effectif actif", false], nouveaux: ["Nouvelles inscriptions", false], impayes: ["Impay\xE9s (moins = mieux)", true] };
+    const draw = () => {
+      const rows = compute();
+      const ranked = [...rows].sort((a, b) => state.metric === "impayes" ? a.impayes - b.impayes : b[state.metric] - a[state.metric]);
+      const T = { enc: sum(rows, (r) => r.enc), dec: sum(rows, (r) => r.dec), dg: sum(rows, (r) => r.dg), eff: sum(rows, (r) => r.effectif), imp: sum(rows, (r) => r.impayes) };
+      const label = state.periode === "mois" ? `${MONTHS[Number(state.month.slice(5)) - 1]} ${state.month.slice(0, 4)}` : state.year;
+      const fil = filieres.map((f) => {
+        const st = students.filter((x) => x.filiere_id === f.id && ["actif", "preinscrit"].includes(x.statut));
+        const P = payments.filter((p) => inPeriod(p.date_paiement) && st.some((x) => x.id === p.student_id));
+        return { f, n: st.length, enc: sum(P, netMontant), imp: sum(st.map((x) => studentBalance(x, payments, ctx)), (b) => b.arrears) };
+      }).filter((x) => x.n || x.enc).sort((a, b) => b.enc - a.enc);
+      const medal = (i) => ["\u{1F947}", "\u{1F948}", "\u{1F949}"][i] || `${i + 1}\u1D49`;
+      el.innerHTML = `
+      <div class="page-head"><div><p class="eyebrow">Direction G\xE9n\xE9rale \xB7 performances compar\xE9es \xB7 ${esc(label)}</p><h1>Comparatif des sites</h1></div>
+        <div class="page-actions"><button class="btn btn-ghost" id="csv"><i class="fa-solid fa-file-csv"></i> CSV</button></div></div>
+      <div class="filters mb-2">
+        <div class="segmented">${[["mois", "Mois"], ["annee", "Ann\xE9e"]].map(([k2, l]) => `<button data-per="${k2}" class="${state.periode === k2 ? "active" : ""}">${l}</button>`).join("")}</div>
+        ${state.periode === "mois" ? `<input class="input" type="month" id="f-month" value="${state.month}" style="width:auto" aria-label="Mois">` : `<select class="select" id="f-year" aria-label="Ann\xE9e">${[0, 1, 2, 3].map((i) => now.getFullYear() - i).map((y) => `<option ${String(y) === state.year ? "selected" : ""}>${y}</option>`).join("")}</select>`}
+        <select class="select" id="f-metric" aria-label="Classer par">${Object.entries(METRICS).map(([k2, [l]]) => `<option value="${k2}" ${state.metric === k2 ? "selected" : ""}>Classer par : ${l}</option>`).join("")}</select>
+      </div>
+      <div class="grid grid-4 kpi-grid" style="margin-bottom:1.25rem">
+        ${kpi10("Encaissements (tous sites)", fcfa(T.enc), "fa-arrow-trend-up", "success", label)}
+        ${kpi10("R\xE9sultat caisse principale", fcfa(T.enc - T.dg - T.dec), "fa-scale-balanced", T.enc - T.dg - T.dec >= 0 ? "primary" : "danger", `apr\xE8s Fonds DG (${fcfa(T.dg)}) et d\xE9penses`)}
+        ${kpi10("Effectif actif", num(T.eff), "fa-user-graduate", "info", `${actives.length} sites`)}
+        ${kpi10("Impay\xE9s \xE0 ce jour", fcfa(T.imp), "fa-sack-xmark", "danger", "tous sites")}
+      </div>
+      <div class="card solid mb-2"><div class="card-head"><h3>Classement \u2014 ${esc(METRICS[state.metric][0])}</h3></div>
+        <div class="rank-list">${ranked.map((r, i) => `<div class="rank-item ${i < 3 ? "top" : ""}"><span class="rank-medal">${medal(i)}</span><span class="grow"><b>${esc(r.s.nom)}</b><span class="tiny muted">${esc(r.s.ville)}</span></span>
+          <b>${state.metric === "recouvrement" ? Math.round(r.recouvrement) + " %" : METRICS[state.metric][1] ? fcfa(r[state.metric]) : num(r[state.metric])}</b></div>`).join("")}</div></div>
+      <div class="card solid mb-2"><div class="card-head"><h3>Encaissements, d\xE9penses et r\xE9sultat par site</h3>${legend([{ label: "Encaissements", color: "#16a34a" }, { label: "D\xE9caissements", color: "#e5484d" }, { label: "R\xE9sultat", color: "#1e4fa1" }])}</div>
+        ${barChart(rows.map((r) => r.s.nom.replace(/^Site\s+/i, "")), [{ label: "Encaissements", color: "#16a34a", values: rows.map((r) => r.enc) }, { label: "D\xE9caissements", color: "#e5484d", values: rows.map((r) => r.dec) }, { label: "R\xE9sultat", color: "#1e4fa1", values: rows.map((r) => Math.max(0, r.resultat)) }])}</div>
+      <div class="card solid mb-2"><div class="card-head"><h3>Indicateurs d\xE9taill\xE9s</h3></div>
+        <div class="table-wrap"><table class="table responsive"><thead><tr><th>Site</th><th class="text-right">Effectif</th><th class="text-right">Nouveaux</th><th class="text-right">Encaiss\xE9</th><th class="text-right">D\xE9caiss\xE9</th><th class="text-right">R\xE9sultat</th><th>Recouvrement</th><th class="text-right">Impay\xE9s</th><th class="text-right">FCFA/\xE9tudiant</th><th class="text-right">S\xE9ances</th><th class="text-right">\xC9carts caisse</th></tr></thead><tbody>
+        ${rows.map((r) => `<tr><td class="cell-main"><b>${esc(r.s.nom)}</b><div class="tiny muted">${esc(r.s.ville)}</div></td><td data-label="Effectif" class="text-right">${num(r.effectif)}</td><td data-label="Nouveaux" class="text-right">${num(r.nouveaux)}</td>
+          <td data-label="Encaiss\xE9" class="text-right c-success">${num(r.enc)}</td><td data-label="D\xE9caiss\xE9" class="text-right c-danger">${num(r.dec)}</td><td data-label="R\xE9sultat" class="text-right bold ${r.resultat < 0 ? "c-danger" : ""}">${num(r.resultat)}</td>
+          <td data-label="Recouvrement"><div class="progress"><span style="width:${Math.min(100, r.recouvrement)}%;background:var(--${r.recouvrement >= 90 ? "success" : r.recouvrement >= 70 ? "warning" : "danger"})"></span></div><span class="tiny">${Math.round(r.recouvrement)} %</span></td>
+          <td data-label="Impay\xE9s" class="text-right">${num(r.impayes)}</td><td data-label="Par \xE9tudiant" class="text-right small">${num(Math.round(r.parEtudiant))}</td><td data-label="S\xE9ances" class="text-right">${num(r.seances)}</td><td data-label="\xC9carts" class="text-right ${r.ecarts ? "c-danger" : ""}">${num(r.ecarts)}</td></tr>`).join("")}
+        </tbody></table></div><p class="tiny muted mt-1">\xAB Par \xE9tudiant \xBB = encaissements de la p\xE9riode \xF7 effectif actif. Recouvrement = montant pay\xE9 \xF7 montant d\xFB \xE0 ce jour (\xE9tudiants actifs).</p></div>
+      <div class="card solid"><div class="card-head"><h3>Rentabilit\xE9 par fili\xE8re</h3></div>
+        ${fil.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Fili\xE8re</th><th class="text-right">\xC9tudiants</th><th class="text-right">Encaiss\xE9 (${esc(label)})</th><th class="text-right">Par \xE9tudiant</th><th class="text-right">Impay\xE9s</th><th style="width:25%">Part des recettes</th></tr></thead><tbody>
+        ${fil.map((x) => `<tr><td class="cell-main"><b>${esc(x.f.nom)}</b></td><td data-label="\xC9tudiants" class="text-right">${x.n}</td><td data-label="Encaiss\xE9" class="text-right bold">${num(x.enc)}</td><td data-label="Par \xE9tudiant" class="text-right">${num(x.n ? Math.round(x.enc / x.n) : 0)}</td><td data-label="Impay\xE9s" class="text-right c-danger">${num(x.imp)}</td>
+          <td data-label="Part"><div class="progress"><span style="width:${T.enc ? x.enc / T.enc * 100 : 0}%;background:var(--primary)"></span></div><span class="tiny">${T.enc ? Math.round(x.enc / T.enc * 100) : 0} %</span></td></tr>`).join("")}</tbody></table></div>` : empty("Aucune donn\xE9e", "fa-layer-group")}</div>`;
+      bindTips(el);
+    };
+    draw();
+    el.addEventListener("click", (e) => {
+      const p = e.target.closest("[data-per]");
+      if (p) {
+        state.periode = p.dataset.per;
+        draw();
+      }
+      if (e.target.closest("#csv")) downloadCSV(`comparatif-sites-${state.periode === "mois" ? state.month : state.year}.csv`, compute(), [
+        { label: "Site", value: (r) => r.s.nom },
+        { label: "Ville", value: (r) => r.s.ville },
+        { label: "Effectif actif", value: "effectif" },
+        { label: "Nouvelles inscriptions", value: "nouveaux" },
+        { label: "Encaissements", value: "enc" },
+        { label: "Part Fonds DG", value: "dg" },
+        { label: "D\xE9caissements", value: "dec" },
+        { label: "R\xE9sultat", value: "resultat" },
+        { label: "Recouvrement %", value: (r) => Math.round(r.recouvrement) },
+        { label: "Impay\xE9s", value: "impayes" },
+        { label: "S\xE9ances donn\xE9es", value: "seances" },
+        { label: "\xC9carts de caisse", value: "ecarts" }
+      ]);
+    });
+    el.addEventListener("change", (e) => {
+      if (e.target.id === "f-month") {
+        state.month = e.target.value || iso().slice(0, 7);
+        draw();
+      }
+      if (e.target.id === "f-year") {
+        state.year = e.target.value;
+        draw();
+      }
+      if (e.target.id === "f-metric") {
+        state.metric = e.target.value;
+        draw();
+      }
+    });
+  }
+  function kpi10(label, value, icon, tone, foot) {
+    return `<div class="card kpi"><div class="kpi-top"><span class="kpi-label">${esc(label)}</span><span class="kpi-icon tone-${tone}"><i class="fa-solid ${icon}"></i></span></div><div class="kpi-value" style="font-size:1.45rem">${value}</div><div class="kpi-foot">${esc(foot)}</div></div>`;
+  }
+  var init_comparatif = __esm({
+    "public/js/pages/comparatif.js"() {
+      init_store();
+      init_auth();
+      init_utils();
+      init_ui();
+      init_domain();
+      init_charts();
+    }
+  });
+
+  // public/js/pages/portail.js
+  var portail_exports = {};
+  __export(portail_exports, {
+    render: () => render29
+  });
+  async function render29({ el, query }) {
+    document.title = "Espace \xE9tudiant \xB7 Institut C-Tech";
+    let saved = null;
+    try {
+      saved = JSON.parse(sessionStorage.getItem(KEY) || "null");
+    } catch {
+    }
+    if (saved) {
+      try {
+        return dashboard(el, await store.rpc("portail_etudiant", { p_matricule: saved.m, p_code: saved.c }));
+      } catch {
+        sessionStorage.removeItem(KEY);
+      }
+    }
+    loginForm(el, query.m || "");
+  }
+  function shell(inner) {
+    return `<div class="public-wrap"><header class="public-head"><img src="assets/img/logo.png" alt="" width="44" height="44"><div><b>Institut C-Tech</b><span>Espace \xE9tudiant</span></div></header>${inner}
+    <p class="tiny muted text-center mt-3">\xA9 ${(/* @__PURE__ */ new Date()).getFullYear()} Institut Congo Technologie \xB7 Brazzaville \xB7 Pointe-Noire</p></div>`;
+  }
+  function loginForm(el, m) {
+    el.innerHTML = shell(`<div class="card solid public-card">
+    <div class="text-center"><div class="dialog-icon tone-primary" style="margin:0 auto 1rem"><i class="fa-solid fa-user-graduate"></i></div>
+      <h2>Bienvenue dans votre espace</h2><p class="muted small">Notes, paiements, emploi du temps et pr\xE9sences. Votre <b>code d'acc\xE8s</b> figure au verso de votre carte d'\xE9tudiant (ou demandez-le \xE0 l'administration).</p></div>
+    <form id="pf" class="stack mt-2">
+      <div class="field"><label for="pm">Matricule</label><input class="input" id="pm" name="m" required value="${esc(m)}" placeholder="CT-BZV-PTP-26-0001" autocomplete="username" style="text-transform:uppercase"></div>
+      <div class="field"><label for="pc">Code d'acc\xE8s (6 chiffres)</label><input class="input otp-input" id="pc" name="c" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="current-password" placeholder="\u2022\u2022\u2022\u2022\u2022\u2022"></div>
+      <button class="btn btn-primary btn-block" type="submit"><i class="fa-solid fa-right-to-bracket"></i> Acc\xE9der \xE0 mon espace</button>
+    </form></div>`);
+    const f = el.querySelector("#pf");
+    (m ? f.c : f.m).focus();
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (!f.reportValidity()) return;
+      const b = f.querySelector("[type=submit]");
+      b.disabled = true;
+      try {
+        const data = await store.rpc("portail_etudiant", { p_matricule: f.m.value.trim().toUpperCase(), p_code: f.c.value.trim() });
+        sessionStorage.setItem(KEY, JSON.stringify({ m: f.m.value.trim().toUpperCase(), c: f.c.value.trim() }));
+        dashboard(el, data);
+      } catch (err) {
+        toast(err.message, "error", 6e3);
+        b.disabled = false;
+      }
+    };
+  }
+  function dashboard(el, D) {
+    const s = D.student;
+    const ctx = makeCtx({ sites: D.sites || [D.site], secteurs: D.secteur ? [D.secteur] : [], filieres: D.filiere ? [D.filiere] : [], sessions: D.session ? [D.session] : [] });
+    const b = studentBalance(s, D.payments, ctx);
+    const bs = BALANCE_STATES[b.state];
+    const grades = (D.grades || []).filter((g) => g.evaluation);
+    let w = 0, t = 0;
+    grades.forEach((g) => {
+      const c = Number(g.evaluation.coefficient) || 1;
+      t += g.note / (g.evaluation.bareme || 20) * 20 * c;
+      w += c;
+    });
+    const moy = w ? t / w : null;
+    const today = iso();
+    const next = (D.schedules || []).filter((x) => x.date >= today);
+    let tab = "accueil";
+    const draw = () => {
+      el.innerHTML = shell(`
+      <div class="card solid public-card wide">
+        <div class="profile-head">${s.photo ? `<img src="${esc(s.photo)}" alt="" class="avatar lg" style="object-fit:cover">` : `<span class="avatar lg">${esc((s.prenom?.[0] || "") + (s.nom?.[0] || ""))}</span>`}
+          <div class="grow"><h2>${esc(s.prenom)} ${esc(s.nom)}</h2><p class="small muted">${esc(s.matricule)} \xB7 ${esc(D.filiere?.nom || "")} \xB7 ${esc(D.site?.nom || "")}</p>
+            <div class="flex flex-wrap mt-1" style="gap:.35rem">${badge(STATUTS_ETUDIANT[s.statut]?.label || s.statut, STATUTS_ETUDIANT[s.statut]?.tone || "primary")} ${badge(bs.label, bs.tone)}</div></div>
+          <button class="btn btn-ghost btn-sm" id="out"><i class="fa-solid fa-right-from-bracket"></i> Quitter</button></div>
+        <div class="tabs mt-2">${[["accueil", "fa-house", "Accueil"], ["paiements", "fa-wallet", "Paiements"], ["notes", "fa-file-pen", "Notes"], ["edt", "fa-calendar-week", "Emploi du temps"], ["presences", "fa-clipboard-check", "Pr\xE9sences"], ["docs", "fa-print", "Documents"]].map(([k2, i, l]) => `<button data-t="${k2}" class="${tab === k2 ? "active" : ""}"><i class="fa-solid ${i}"></i> ${l}</button>`).join("")}</div>
+        <div id="pt" class="mt-2">${body()}</div>
+      </div>`);
+    };
+    const body = () => {
+      if (tab === "accueil") return `
+      <div class="grid grid-auto" style="grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:.75rem">
+        <div class="price-pill"><span>Co\xFBt de la formation</span><b>${fcfa(b.total)}</b></div><div class="price-pill"><span>D\xE9j\xE0 pay\xE9</span><b class="c-success">${fcfa(b.paid)}</b></div>
+        <div class="price-pill"><span>Reste \xE0 payer</span><b>${fcfa(b.remaining)}</b></div><div class="price-pill"><span>Impay\xE9 \xE0 ce jour</span><b class="${b.arrears ? "c-danger" : "c-success"}">${fcfa(b.arrears)}</b></div>
+        <div class="price-pill"><span>Moyenne g\xE9n\xE9rale</span><b>${moy == null ? "\u2014" : moy.toFixed(2) + " / 20"}</b></div><div class="price-pill"><span>S\xE9ances pr\xE9sentes</span><b>${(D.presences || []).length}</b></div></div>
+      <div class="progress lg striped mt-2"><span style="width:${Math.min(100, b.paid / (b.total || 1) * 100)}%;background-color:${bs.color}"></span></div>
+      <h3 class="mt-3 mb-1">Prochains cours</h3>${next.length ? `<div class="list">${next.slice(0, 5).map((x) => `<div class="list-item"><span class="kpi-icon tone-primary"><i class="fa-solid fa-chalkboard"></i></span><span class="grow"><b>${esc(x.module)}</b><span>${fdate(x.date, { weekday: "long", day: "numeric", month: "long" })} \xB7 ${esc(x.heure_debut)}\u2013${esc(x.heure_fin)}${x.salle ? " \xB7 " + esc(x.salle) : ""}${x.formateur ? " \xB7 " + esc(x.formateur) : ""}</span></span></div>`).join("")}</div>` : '<p class="small muted">Aucun cours programm\xE9 dans les 3 prochaines semaines.</p>'}
+      ${(D.evaluations || []).length ? `<h3 class="mt-3 mb-1">\xC9valuations \xE0 venir</h3><div class="list">${D.evaluations.map((e) => `<div class="list-item"><span class="kpi-icon tone-accent"><i class="fa-solid fa-file-pen"></i></span><span class="grow"><b>${esc(e.titre)}</b><span>${esc(TYPES_EVALUATION[e.type]?.label || e.type)} \xB7 ${esc(e.module)} \xB7 ${fdate(e.date, { weekday: "long", day: "numeric", month: "long" })}</span></span></div>`).join("")}</div>` : ""}`;
+      if (tab === "paiements") return D.payments.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>Re\xE7u</th><th>Date</th><th>Objet</th><th>Mode</th><th class="text-right">Montant</th></tr></thead><tbody>
+        ${D.payments.map((p) => `<tr><td class="cell-main"><a href="${esc(recuURL(p))}" target="_blank" rel="noopener"><b>${esc(p.recu_no)}</b> <i class="fa-solid fa-shield-halved tiny"></i></a></td><td data-label="Date">${fdate(p.date_paiement)}</td><td data-label="Objet">${esc(TYPES_ENCAISSEMENT[p.type] || p.type)}${p.mois_index ? " n\xB0" + p.mois_index : ""}</td><td data-label="Mode">${esc(MODES_PAIEMENT[p.mode]?.label || p.mode)}</td>
+          <td data-label="Montant" class="text-right bold">${num(p.montant)}${p.montant_rembourse ? `<div class="tiny c-danger">rembours\xE9 \u2212${num(p.montant_rembourse)}</div>` : ""}</td></tr>`).join("")}</tbody></table></div>` : empty("Aucun paiement", "fa-wallet");
+      if (tab === "notes") return grades.length ? `<div class="flex flex-wrap mb-2" style="gap:.5rem"><div class="price-pill"><span>Moyenne</span><b class="${moy >= 10 ? "c-success" : "c-danger"}">${moy.toFixed(2)} / 20</b></div><div class="price-pill"><span>Mention</span><b>${MENTIONS(moy)}</b></div></div>
+        <div class="table-wrap"><table class="table responsive"><thead><tr><th>\xC9valuation</th><th>Type</th><th>Date</th><th>Coef.</th><th class="text-right">Note</th></tr></thead><tbody>
+        ${grades.map((g) => `<tr><td class="cell-main"><b>${esc(g.evaluation.titre)}</b><div class="small muted">${esc(g.evaluation.module)}</div>${g.appreciation ? `<div class="tiny muted">${esc(g.appreciation)}</div>` : ""}</td><td data-label="Type">${esc(TYPES_EVALUATION[g.evaluation.type]?.label || "")}</td><td data-label="Date">${fdate(g.evaluation.date)}</td><td data-label="Coef.">${g.evaluation.coefficient}</td>
+          <td data-label="Note" class="text-right bold ${g.note >= g.evaluation.bareme / 2 ? "c-success" : "c-danger"}">${g.note} / ${g.evaluation.bareme}</td></tr>`).join("")}</tbody></table></div>` : empty("Aucune note pour le moment", "fa-file-pen");
+      if (tab === "edt") {
+        const byDay = {};
+        (D.schedules || []).forEach((x) => {
+          var _a;
+          return (byDay[_a = x.date] || (byDay[_a] = [])).push(x);
+        });
+        return Object.keys(byDay).length ? Object.entries(byDay).map(([d, l]) => `<div class="mb-2"><b style="text-transform:capitalize">${fdate(d, { weekday: "long", day: "numeric", month: "long" })}</b>${d === today ? ` <span class="badge tone-success">Aujourd'hui</span>` : ""}
+        <div class="list mt-1">${l.map((x) => `<div class="list-item"><span class="tag">${esc(x.heure_debut)}\u2013${esc(x.heure_fin)}</span><span class="grow"><b>${esc(x.module)}</b><span>${esc(x.formateur || "")}${x.salle ? " \xB7 " + esc(x.salle) : ""}</span></span></div>`).join("")}</div></div>`).join("") : empty("Aucun cours programm\xE9", "fa-calendar-week");
+      }
+      if (tab === "presences") return (D.presences || []).length ? `<p class="small muted mb-1">${D.presences.length} pr\xE9sence(s) enregistr\xE9e(s) par QR code.</p><div class="list">${D.presences.map((p) => `<div class="list-item"><span class="kpi-icon tone-success"><i class="fa-solid fa-check"></i></span><span class="grow"><b>${esc(p.module || "S\xE9ance")}</b><span>${fdate(p.date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</span></span></div>`).join("")}</div>` : empty("Aucune pr\xE9sence enregistr\xE9e", "fa-clipboard-check");
+      if (tab === "docs") return `<div class="list">
+      <button class="list-item" data-doc="situation" style="width:100%;text-align:left"><span class="kpi-icon tone-primary"><i class="fa-solid fa-wallet"></i></span><span class="grow"><b>Situation financi\xE8re</b><span>Paiements, reste \xE0 payer \u2014 document informatif</span></span><i class="fa-solid fa-print"></i></button>
+      <button class="list-item" data-doc="releve" style="width:100%;text-align:left"><span class="kpi-icon tone-accent"><i class="fa-solid fa-file-lines"></i></span><span class="grow"><b>Relev\xE9 de notes provisoire</b><span>Toutes vos notes et votre moyenne</span></span><i class="fa-solid fa-print"></i></button></div>
+      <p class="tiny muted mt-2">Les attestations, certificats et relev\xE9s officiels sign\xE9s sont d\xE9livr\xE9s par l'administration de votre site.</p>`;
+      return "";
+    };
+    draw();
+    el.onclick = (e) => {
+      const t2 = e.target.closest("[data-t]");
+      if (t2) {
+        tab = t2.dataset.t;
+        draw();
+        return;
+      }
+      if (e.target.closest("#out")) {
+        sessionStorage.removeItem(KEY);
+        loginForm(el, s.matricule);
+        return;
+      }
+      const d = e.target.closest("[data-doc]");
+      if (d) {
+        const head = `<table class="doc-table doc-id"><tr><th>Nom et pr\xE9nom(s)</th><td><b>${esc(s.nom)} ${esc(s.prenom)}</b></td><th>Matricule</th><td>${esc(s.matricule)}</td></tr><tr><th>Fili\xE8re</th><td>${esc(D.filiere?.nom || "")}</td><th>Session</th><td>${esc(D.session?.nom || "")}</td></tr></table>`;
+        const note = `<p class="small" style="margin-top:6mm;color:#666">Document \xE9dit\xE9 le ${fdate(today, { day: "2-digit", month: "long", year: "numeric" })} depuis l'espace \xE9tudiant \u2014 \xE0 titre informatif, sans valeur officielle.</p>`;
+        const body2 = d.dataset.doc === "situation" ? `${head}<table class="doc-grid"><thead><tr><th>Re\xE7u</th><th>Date</th><th>Objet</th><th>Montant</th></tr></thead><tbody>${D.payments.map((p) => `<tr><td>${esc(p.recu_no)}</td><td>${fdate(p.date_paiement)}</td><td>${esc(TYPES_ENCAISSEMENT[p.type] || p.type)}${p.mois_index ? " n\xB0" + p.mois_index : ""}</td><td class="c">${num(p.montant - (p.montant_rembourse || 0))}</td></tr>`).join("")}</tbody></table>
+          <table class="doc-table doc-total"><tr><th>Co\xFBt total</th><td>${num(b.total)} FCFA</td><th>Pay\xE9 (scolarit\xE9)</th><td>${num(b.paid)} FCFA</td><th>Reste</th><td><b>${num(b.remaining)} FCFA</b></td></tr></table>${note}` : `${head}<table class="doc-grid"><thead><tr><th>Date</th><th>\xC9valuation</th><th>Module</th><th>Coef.</th><th>Note</th></tr></thead><tbody>${grades.map((g) => `<tr><td>${fdate(g.evaluation.date)}</td><td>${esc(g.evaluation.titre)}</td><td>${esc(g.evaluation.module)}</td><td class="c">${g.evaluation.coefficient}</td><td class="c">${g.note} / ${g.evaluation.bareme}</td></tr>`).join("")}</tbody></table>
+          <table class="doc-table doc-total"><tr><th>Moyenne</th><td><b>${moy == null ? "\u2014" : moy.toFixed(2) + " / 20"}</b></td><th>Mention</th><td>${moy == null ? "\u2014" : MENTIONS(moy)}</td></tr></table>${note}`;
+        printHTML(officialPage({ settings: D.settings || {}, sites: D.sites || [], title: d.dataset.doc === "situation" ? "SITUATION FINANCI\xC8RE" : "RELEV\xC9 DE NOTES PROVISOIRE", body: body2 }));
+      }
+    };
+  }
+  var KEY;
+  var init_portail = __esm({
+    "public/js/pages/portail.js"() {
+      init_store();
+      init_utils();
+      init_ui();
+      init_domain();
+      init_catalog();
+      init_docs();
+      init_qr();
+      KEY = "ctech.portail";
+    }
+  });
+
+  // public/js/pages/verifier.js
+  var verifier_exports = {};
+  __export(verifier_exports, {
+    render: () => render30
+  });
+  async function render30({ el, params, query }) {
+    document.title = "V\xE9rification de re\xE7u \xB7 Institut C-Tech";
+    const recu = decodeURIComponent(params[0] || query.r || ""), code = query.c || "";
+    const shell2 = (inner) => `<div class="public-wrap"><header class="public-head"><img src="assets/img/logo.png" alt="" width="44" height="44"><div><b>Institut C-Tech</b><span>V\xE9rification de re\xE7u</span></div></header>${inner}</div>`;
+    const form2 = (msg = "") => {
+      el.innerHTML = shell2(`<div class="card solid public-card">${msg}
+      <form id="vf" class="stack mt-1"><div class="field"><label for="vr">Num\xE9ro du re\xE7u</label><input class="input" id="vr" name="r" required value="${esc(recu)}" placeholder="R000123" style="text-transform:uppercase"></div>
+      <div class="field"><label for="vc">Code d'authenticit\xE9 (8 caract\xE8res)</label><input class="input" id="vc" name="c" required value="${esc(code)}" maxlength="8" style="text-transform:uppercase"></div>
+      <button class="btn btn-primary btn-block"><i class="fa-solid fa-magnifying-glass"></i> V\xE9rifier</button></form></div>`);
+      el.querySelector("#vf").onsubmit = (e) => {
+        e.preventDefault();
+        location.hash = `#/verifier/${encodeURIComponent(e.target.r.value.trim().toUpperCase())}?c=${encodeURIComponent(e.target.c.value.trim().toUpperCase())}`;
+      };
+    };
+    if (!recu || !code) return form2(`<h2>V\xE9rifier un re\xE7u</h2><p class="small muted">Scannez le QR code du re\xE7u ou saisissez son num\xE9ro et son code d'authenticit\xE9.</p>`);
+    el.innerHTML = shell2('<div class="card solid public-card"><div class="spinner"></div></div>');
+    let r;
+    try {
+      r = await store.rpc("verifier_recu", { p_recu: recu, p_code: code });
+    } catch (e) {
+      return form2(`<p class="c-danger">${esc(e.message)}</p>`);
+    }
+    if (!r?.valide) return form2(`<div class="verify-ko"><i class="fa-solid fa-circle-xmark"></i><h2>Re\xE7u non reconnu</h2><p>Aucun re\xE7u <b>${esc(recu)}</b> ne correspond \xE0 ce code. Ce document n'est peut-\xEAtre pas authentique : contactez l'administration de l'Institut C-Tech.</p></div>`);
+    const net = r.montant - (r.montant_rembourse || 0);
+    el.innerHTML = shell2(`<div class="card solid public-card"><div class="verify-ok"><i class="fa-solid fa-circle-check"></i><h2>Re\xE7u authentique</h2><p class="small">\xC9mis par l'Institut C-Tech et enregistr\xE9 dans sa comptabilit\xE9.</p></div>
+    <div class="info-grid mt-2">
+      <div><span>Re\xE7u n\xB0</span><b>${esc(r.recu_no)}</b></div><div><span>Date</span><b>${fdate(r.date, { day: "2-digit", month: "long", year: "numeric" })}</b></div>
+      <div><span>Payeur</span><b>${esc(r.etudiant || "\u2014")}</b></div><div><span>Matricule</span><b>${esc(r.matricule || "\u2014")}</b></div>
+      <div><span>Objet</span><b>${esc(TYPES_ENCAISSEMENT[r.type] || r.type)}${r.mois_index ? " n\xB0" + r.mois_index : ""}</b></div><div><span>Mode</span><b>${esc(MODES_PAIEMENT[r.mode]?.label || r.mode)}</b></div>
+      <div><span>Montant</span><b style="font-size:1.2rem">${num(r.montant)} FCFA</b></div><div><span>Site</span><b>${esc(r.site || "")} \xB7 ${esc(r.ville || "")}</b></div>
+    </div>
+    ${r.montant_rembourse ? `<div class="list-item mt-2" style="background:var(--warning-100)"><i class="fa-solid fa-rotate-left c-warning"></i><span class="grow small">Ce re\xE7u a fait l'objet d'un remboursement de <b>${num(r.montant_rembourse)} FCFA</b> \u2014 montant conserv\xE9 : <b>${num(net)} FCFA</b>.</span></div>` : ""}
+    <p class="tiny muted mt-2 text-center">V\xE9rifi\xE9 le ${(/* @__PURE__ */ new Date()).toLocaleString("fr-FR")}</p></div>`);
+  }
+  var init_verifier = __esm({
+    "public/js/pages/verifier.js"() {
+      init_store();
+      init_utils();
+      init_catalog();
+    }
+  });
+
+  // public/js/pages/presence.js
+  var presence_exports = {};
+  __export(presence_exports, {
+    render: () => render31
+  });
+  async function render31({ el, params }) {
+    document.title = "Pr\xE9sence \xB7 Institut C-Tech";
+    const token = params[0] || "";
+    const shell2 = (inner) => `<div class="public-wrap"><header class="public-head"><img src="assets/img/logo.png" alt="" width="44" height="44"><div><b>Institut C-Tech</b><span>Pr\xE9sence au cours</span></div></header>${inner}</div>`;
+    let info = null;
+    try {
+      info = token ? await store.rpc("presence_info", { p_token: token }) : null;
+    } catch {
+    }
+    if (!info) {
+      el.innerHTML = shell2('<div class="card solid public-card"><div class="verify-ko"><i class="fa-solid fa-circle-xmark"></i><h2>QR code inconnu</h2><p>Scannez le QR code affich\xE9 par votre formateur.</p></div></div>');
+      return;
+    }
+    if (!info.ouverte) {
+      el.innerHTML = shell2(`<div class="card solid public-card"><div class="verify-ko"><i class="fa-solid fa-clock"></i><h2>Prise de pr\xE9sence ferm\xE9e</h2><p>${esc(info.module || "")} \u2014 ${fdate(info.date)}</p></div></div>`);
+      return;
+    }
+    let saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(KEY2) || "{}");
+    } catch {
+    }
+    el.innerHTML = shell2(`<div class="card solid public-card">
+    <div class="text-center"><div class="dialog-icon tone-success" style="margin:0 auto .75rem"><i class="fa-solid fa-clipboard-check"></i></div>
+      <h2>${esc(info.module || "S\xE9ance")}</h2><p class="small muted">${fdate(info.date, { weekday: "long", day: "numeric", month: "long" })} \xB7 ${esc(info.site || "")}<br>${esc((info.filieres || []).join(" \xB7 "))}</p></div>
+    <form id="prf" class="stack mt-2">
+      <div class="field"><label for="m">Matricule</label><input class="input" id="m" name="m" required value="${esc(saved.m || "")}" style="text-transform:uppercase" autocomplete="username"></div>
+      <div class="field"><label for="c">Code d'acc\xE8s (verso de la carte)</label><input class="input otp-input" id="c" name="c" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" value="${esc(saved.c || "")}" autocomplete="current-password"></div>
+      <label class="flex small"><input type="checkbox" id="mem" ${saved.m ? "checked" : ""}> Se souvenir de moi sur ce t\xE9l\xE9phone</label>
+      <button class="btn btn-primary btn-block" type="submit"><i class="fa-solid fa-hand"></i> Je suis pr\xE9sent(e)</button>
+    </form></div>`);
+    const f = el.querySelector("#prf");
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (!f.reportValidity()) return;
+      const b = f.querySelector("[type=submit]");
+      b.disabled = true;
+      try {
+        const r = await store.rpc("marquer_presence", { p_token: token, p_matricule: f.m.value.trim().toUpperCase(), p_code: f.c.value.trim() });
+        try {
+          if (f.querySelector("#mem").checked) localStorage.setItem(KEY2, JSON.stringify({ m: f.m.value.trim().toUpperCase(), c: f.c.value.trim() }));
+          else localStorage.removeItem(KEY2);
+        } catch {
+        }
+        el.querySelector(".public-card").innerHTML = `<div class="verify-ok"><i class="fa-solid fa-circle-check"></i><h2>Pr\xE9sence enregistr\xE9e</h2><p><b>${esc(r.nom)}</b><br>${esc(r.module || "")} \xB7 ${esc(r.heure)}</p></div>`;
+        try {
+          navigator.vibrate?.(80);
+        } catch {
+        }
+      } catch (err) {
+        toast(err.message, "error", 6e3);
+        b.disabled = false;
+      }
+    };
+  }
+  var KEY2;
+  var init_presence = __esm({
+    "public/js/pages/presence.js"() {
+      init_store();
+      init_utils();
+      init_ui();
+      KEY2 = "ctech.presence.id";
     }
   });
 
@@ -7275,6 +11582,13 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       }
       app.cleanup = null;
     }
+    if (PUBLIC.has(key)) {
+      document.querySelector(".app")?.remove();
+      const mod = await PAGES[key]();
+      root.innerHTML = '<div id="page" class="public-page"></div>';
+      app.cleanup = await mod.render({ el: root.firstElementChild, app, params, query }) || null;
+      return;
+    }
     if (!store.user) {
       if (key !== "login") {
         sessionStorage.setItem("ctech.next", location.hash);
@@ -7296,7 +11610,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       document.querySelector(".app")?.remove();
       return;
     }
-    if (!["parametres", "profil"].includes(key) && !can(key, "r")) {
+    if (!allowed(key)) {
       toast("Acc\xE8s non autoris\xE9 \xE0 ce module", "error");
       location.replace(firstAllowed());
       return;
@@ -7336,10 +11650,10 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       if (n.section) {
         const next = arr.slice(i + 1);
         const end = next.findIndex((x) => x.section);
-        return (end === -1 ? next : next.slice(0, end)).some((x) => can(x.perm, "r"));
+        return (end === -1 ? next : next.slice(0, end)).some((x) => x.always || can(x.perm, "r"));
       }
-      return can(n.perm, "r");
-    }).map((n) => n.section ? `<div class="nav-section">${n.section}</div>` : `<a href="${n.path}" data-route="${n.route}" title="${esc(n.label)}"><i class="fa-solid ${n.icon.split(" ").pop()}"></i><span>${esc(n.label)}</span></a>`).join("");
+      return n.always || can(n.perm, "r");
+    }).map((n) => n.section ? `<div class="nav-section">${n.section}</div>` : `<a href="${n.path}" data-route="${n.route}" title="${esc(n.label)}"><i class="fa-solid ${n.icon.split(" ").pop()}"></i><span>${esc(n.label)}</span>${n.badge ? `<em class="nav-badge hidden" id="${n.badge}"></em>` : ""}</a>`).join("");
     const siteSelector = isSuper() ? `<select class="select hide-sm" id="site-filter" aria-label="Filtrer par site" style="width:auto;border-radius:999px;min-height:2.5rem;padding-top:.45rem;padding-bottom:.45rem">
         <option value="">Tous les sites (${app.sites.length})</option>
         ${["Brazzaville", "Pointe-Noire", ...new Set(app.sites.map((s) => s.ville))].filter((v, i, a) => a.indexOf(v) === i).map((v) => {
@@ -7378,7 +11692,9 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
           ${siteSelector}
           <button class="icon-btn hide-sm" data-action="tv" title="Mode Smart TV" aria-label="Mode Smart TV"><i class="fa-solid fa-tv"></i></button>
           <button class="icon-btn" data-action="theme" title="Th\xE8me clair / sombre" aria-label="Changer de th\xE8me"><i class="fa-solid fa-circle-half-stroke"></i></button>
-          <button class="icon-btn" data-action="notifs" aria-label="Activit\xE9 r\xE9cente"><i class="fa-regular fa-bell"></i><span class="dot hidden" id="notif-dot"></span></button>
+          <span class="sync-pill hidden" id="sync-pill" role="status"></span>
+          <button class="icon-btn" data-action="activity" title="Activit\xE9 r\xE9cente" aria-label="Activit\xE9 r\xE9cente"><i class="fa-solid fa-clock-rotate-left"></i><span class="dot hidden" id="notif-dot"></span></button>
+          <button class="icon-btn bell" data-action="notifs" title="Notifications" aria-label="Notifications"><i class="fa-regular fa-bell"></i><span class="count-badge hidden" id="notif-count"></span></button>
           <button class="user-chip" data-action="user" aria-label="Mon compte">
             <span id="chip-avatar">${avatar(displayName(u), userPic(u))}</span>
             <span class="meta"><b id="chip-name">${esc(displayName(u))}</b><span>${esc(u.fonction || role.label)}</span></span>
@@ -7416,7 +11732,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       if (act === "tv") location.hash = "#/tv";
       if (act === "logout") logout();
       if (act === "user") userMenu(a);
-      if (act === "notifs") notifications(a);
+      if (act === "notifs") bellPanel(a);
+      if (act === "activity") notifications(a);
       if (act === "quick") quickMenu(a);
     });
     root.querySelector(".sidebar").addEventListener("click", (e) => {
@@ -7424,6 +11741,49 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     });
     setupGlobalSearch(root.querySelector("#global-search"));
     checkNotifDot();
+    refreshBell().then(syncNavBadge);
+    updateSyncPill();
+    setTimeout(() => showAlertPopups(), 900);
+  }
+  function syncNavBadge() {
+    const c = document.getElementById("notif-count"), n = document.getElementById("nav-notif");
+    if (c && n) {
+      n.textContent = c.textContent;
+      n.classList.toggle("hidden", c.classList.contains("hidden"));
+    }
+  }
+  function updateSyncPill() {
+    const pill = document.getElementById("sync-pill");
+    if (!pill) return;
+    const q = store.pending().length, f = store.failed().length;
+    pill.classList.toggle("hidden", !q && !f);
+    pill.className = `sync-pill ${q || f ? "" : "hidden"} ${f ? "err" : ""}`;
+    pill.innerHTML = f ? `<i class="fa-solid fa-triangle-exclamation"></i> ${f} saisie(s) refus\xE9e(s)` : `<i class="fa-solid fa-cloud-arrow-up"></i> ${q} en attente`;
+    pill.title = f ? "Cliquez pour voir les saisies refus\xE9es par le serveur" : "Saisies faites hors connexion, envoy\xE9es automatiquement au retour du r\xE9seau";
+    pill.onclick = () => {
+      if (!f) {
+        syncNow();
+        return;
+      }
+      const list = store.failed();
+      modal({
+        title: '<i class="fa-solid fa-triangle-exclamation c-danger"></i> Saisies hors-ligne refus\xE9es',
+        size: "lg",
+        body: `<p class="small muted mb-2">Ces saisies faites sans connexion ont \xE9t\xE9 refus\xE9es par le serveur (doublon, verrou, droit\u2026). Ressaisissez-les si n\xE9cessaire.</p>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Module</th><th>D\xE9tail</th><th>Motif du refus</th></tr></thead><tbody>${list.map((x) => `<tr><td>${esc(x.table)}</td><td class="small">${esc(x.row.recu_no || x.row.piece_no || x.row.matricule || x.row.libelle || x.row.module || x.row.id)}${x.row.montant ? " \xB7 " + x.row.montant + " FCFA" : ""}</td><td class="small c-danger">${esc(x.error)}</td></tr>`).join("")}</tbody></table></div>`,
+        footer: '<button class="btn btn-ghost" data-close>Fermer</button><button class="btn btn-danger" data-clear data-close>Effacer la liste</button>'
+      }).el.querySelector("[data-clear]").onclick = () => {
+        store.clearFailed();
+        updateSyncPill();
+      };
+    };
+  }
+  async function syncNow() {
+    if (!navigator.onLine || !store.pending().length) return;
+    const r = await store.sync();
+    if (r.ok) toast(`${r.ok} saisie(s) hors-ligne synchronis\xE9e(s)`);
+    if (r.errors.length) toast(`${r.errors.length} saisie(s) refus\xE9e(s) par le serveur`, "error", 7e3);
+    updateSyncPill();
   }
   function sidebarCollapsed() {
     try {
@@ -7555,7 +11915,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     if (!pill) {
       pill = document.createElement("div");
       pill.className = "offline-pill";
-      pill.innerHTML = '<i class="fa-solid fa-wifi"></i> Hors-ligne';
+      pill.innerHTML = '<i class="fa-solid fa-wifi"></i> Hors-ligne \xB7 vos saisies seront envoy\xE9es au retour du r\xE9seau';
       document.body.appendChild(pill);
     }
   }
@@ -7563,7 +11923,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
     document.querySelector(".app")?.remove();
     route();
   }
-  var PAGES, NAV, ROUTES, app;
+  var PAGES, PUBLIC, ALWAYS, NAV, ROUTES, app, PERM_OF, allowed;
   var init_app = __esm({
     "public/js/app.js"() {
       init_store();
@@ -7571,6 +11931,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       init_utils();
       init_ui();
       init_avatars();
+      init_notify();
       PAGES = {
         dashboard: () => Promise.resolve().then(() => (init_dashboard(), dashboard_exports)),
         inscriptions: () => Promise.resolve().then(() => (init_inscriptions(), inscriptions_exports)),
@@ -7592,11 +11953,25 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         parametres: () => Promise.resolve().then(() => (init_parametres(), parametres_exports)),
         tv: () => Promise.resolve().then(() => (init_tv(), tv_exports)),
         profil: () => Promise.resolve().then(() => (init_profil(), profil_exports)),
-        login: () => Promise.resolve().then(() => (init_login(), login_exports))
+        login: () => Promise.resolve().then(() => (init_login(), login_exports)),
+        notifications: () => Promise.resolve().then(() => (init_notifications(), notifications_exports)),
+        alertes: () => Promise.resolve().then(() => (init_alertes(), alertes_exports)),
+        clotures: () => Promise.resolve().then(() => (init_clotures(), clotures_exports)),
+        budgets: () => Promise.resolve().then(() => (init_budgets(), budgets_exports)),
+        relances: () => Promise.resolve().then(() => (init_relances(), relances_exports)),
+        rapprochement: () => Promise.resolve().then(() => (init_rapprochement(), rapprochement_exports)),
+        comparatif: () => Promise.resolve().then(() => (init_comparatif(), comparatif_exports)),
+        portail: () => Promise.resolve().then(() => (init_portail(), portail_exports)),
+        verifier: () => Promise.resolve().then(() => (init_verifier(), verifier_exports)),
+        presence: () => Promise.resolve().then(() => (init_presence(), presence_exports))
       };
+      PUBLIC = /* @__PURE__ */ new Set(["portail", "verifier", "presence"]);
+      ALWAYS = /* @__PURE__ */ new Set(["parametres", "profil", "notifications", "alertes"]);
       NAV = [
         { section: "G\xE9n\xE9ral" },
         { route: "dashboard", path: "#/tableau-de-bord", icon: "fa-table-cells-large", label: "Tableau de bord", perm: "dashboard" },
+        { route: "notifications", path: "#/notifications", icon: "fa-bell", label: "Notifications", perm: "notifications", always: true, badge: "nav-notif" },
+        { route: "alertes", path: "#/alertes", icon: "fa-bullhorn", label: "Centre d'alertes", perm: "alertes", always: true },
         { route: "inscriptions", path: "#/inscription", icon: "fa-user-plus", label: "Inscription", perm: "inscriptions" },
         { section: "Scolarit\xE9" },
         { route: "filieres", path: "#/scolarite/filieres", icon: "fa-layer-group", label: "Secteurs & fili\xE8res", perm: "filieres" },
@@ -7611,11 +11986,16 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         { route: "decaissements", path: "#/finances/decaissements", icon: "fa-circle-arrow-up", label: "D\xE9caissements", perm: "decaissements" },
         { route: "solde", path: "#/finances/solde", icon: "fa-scale-balanced", label: "Solde", perm: "solde" },
         { route: "fonds_dg", path: "#/finances/fonds-dg", icon: "fa-vault", label: "Fonds sp\xE9cial DG", perm: "fonds_dg" },
+        { route: "clotures", path: "#/finances/clotures", icon: "fa-cash-register", label: "Cl\xF4ture de caisse", perm: "clotures" },
         { route: "rapports", path: "#/finances/rapports", icon: "fa-file-invoice-dollar", label: "Rapports", perm: "rapports" },
+        { route: "budgets", path: "#/finances/budgets", icon: "fa-chart-pie", label: "Budgets", perm: "budgets" },
+        { route: "relances", path: "#/finances/relances", icon: "fa-paper-plane", label: "Relances impay\xE9s", perm: "encaissements" },
+        { route: "rapprochement", path: "#/finances/rapprochement", icon: "fa-mobile-screen-button", label: "Rapprochement Mobile Money", perm: "encaissements" },
         { section: "Administration" },
         { route: "utilisateurs", path: "#/utilisateurs", icon: "fa-users-gear", label: "Utilisateurs", perm: "utilisateurs" },
         { route: "diplomes", path: "#/diplomes", icon: "fa-graduation-cap", label: "Dipl\xF4mes", perm: "diplomes" },
         { route: "parametres", path: "#/parametres", icon: "fa-gear", label: "Param\xE8tres", perm: "parametres" },
+        { route: "comparatif", path: "#/comparatif-sites", icon: "fa-ranking-star", label: "Comparatif des sites", perm: "comparatif" },
         { route: "audit", path: "#/audit", icon: "fa-user-shield", label: "Audit", perm: "audit" }
       ];
       ROUTES = [
@@ -7634,6 +12014,16 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         ["#/finances/rapports", "rapports"],
         ["#/finances/fonds-dg", "fonds_dg"],
         ["#/audit", "audit"],
+        ["#/finances/clotures", "clotures"],
+        ["#/finances/budgets", "budgets"],
+        ["#/finances/relances", "relances"],
+        ["#/finances/rapprochement", "rapprochement"],
+        ["#/comparatif-sites", "comparatif"],
+        ["#/notifications", "notifications"],
+        ["#/alertes", "alertes"],
+        ["#/espace-etudiant", "portail"],
+        ["#/verifier", "verifier"],
+        ["#/presence", "presence"],
         ["#/utilisateurs", "utilisateurs"],
         ["#/diplomes", "diplomes"],
         ["#/parametres", "parametres"],
@@ -7661,6 +12051,8 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         }
       };
       window.ctechApp = app;
+      PERM_OF = { relances: "encaissements", rapprochement: "encaissements" };
+      allowed = (key) => ALWAYS.has(key) || can(PERM_OF[key] || key, "r");
       window.addEventListener("beforeinstallprompt", (e) => {
         e.preventDefault();
         window.__deferredInstall = e;
@@ -7686,11 +12078,18 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
       if ("serviceWorker" in navigator && location.protocol !== "file:") {
         window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch((e) => console.warn("SW", e)));
       }
-      addEventListener("online", onlineStatus);
+      addEventListener("online", () => {
+        onlineStatus();
+        syncNow();
+        store.invalidate();
+      });
       addEventListener("offline", onlineStatus);
       store.on((table) => {
         if (table === "activity") checkNotifDot();
+        if (table === "_queue") updateSyncPill();
+        if (table === "notifications") refreshBell().then(syncNavBadge);
       });
+      wireRealtime();
       window.addEventListener("hashchange", route);
       (async () => {
         try {
@@ -7708,6 +12107,7 @@ ${f.libelle}` : f.libelle, tone: f.type || "ferie", blocking: f.type !== "evenem
         }
         onlineStatus();
         route();
+        setTimeout(syncNow, 3e3);
       })();
     }
   });

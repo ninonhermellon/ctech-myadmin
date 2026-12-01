@@ -4,6 +4,7 @@ import { can, isSuper, ROLES, me } from './auth.js';
 import { esc, ago, debounce, normalize } from './utils.js';
 import { toast, dropdown, avatar, modal, confirmDialog } from './ui.js';
 import { userPic, displayName } from './avatars.js';
+import { refreshBell, bellPanel, showAlertPopups, wireRealtime } from './notify.js';
 
 const PAGES = {
   dashboard: () => import('./pages/dashboard.js'),
@@ -27,12 +28,28 @@ const PAGES = {
   tv: () => import('./pages/tv.js'),
   profil: () => import('./pages/profil.js'),
   login: () => import('./pages/login.js'),
+  notifications: () => import('./pages/notifications.js'),
+  alertes: () => import('./pages/alertes.js'),
+  clotures: () => import('./pages/clotures.js'),
+  budgets: () => import('./pages/budgets.js'),
+  relances: () => import('./pages/relances.js'),
+  rapprochement: () => import('./pages/rapprochement.js'),
+  comparatif: () => import('./pages/comparatif.js'),
+  portail: () => import('./pages/portail.js'),
+  verifier: () => import('./pages/verifier.js'),
+  presence: () => import('./pages/presence.js'),
 };
+// Pages publiques (sans connexion) : espace étudiant, vérification d'un reçu, présence par QR code
+const PUBLIC = new Set(['portail', 'verifier', 'presence']);
+// Pages accessibles à tout utilisateur connecté
+const ALWAYS = new Set(['parametres', 'profil', 'notifications', 'alertes']);
 
 // Arborescence du menu (ordre demandé)
 const NAV = [
   { section: 'Général' },
   { route: 'dashboard', path: '#/tableau-de-bord', icon: 'fa-table-cells-large', label: 'Tableau de bord', perm: 'dashboard' },
+  { route: 'notifications', path: '#/notifications', icon: 'fa-bell', label: 'Notifications', perm: 'notifications', always: true, badge: 'nav-notif' },
+  { route: 'alertes', path: '#/alertes', icon: 'fa-bullhorn', label: 'Centre d\'alertes', perm: 'alertes', always: true },
   { route: 'inscriptions', path: '#/inscription', icon: 'fa-user-plus', label: 'Inscription', perm: 'inscriptions' },
   { section: 'Scolarité' },
   { route: 'filieres', path: '#/scolarite/filieres', icon: 'fa-layer-group', label: 'Secteurs & filières', perm: 'filieres' },
@@ -47,11 +64,16 @@ const NAV = [
   { route: 'decaissements', path: '#/finances/decaissements', icon: 'fa-circle-arrow-up', label: 'Décaissements', perm: 'decaissements' },
   { route: 'solde', path: '#/finances/solde', icon: 'fa-scale-balanced', label: 'Solde', perm: 'solde' },
   { route: 'fonds_dg', path: '#/finances/fonds-dg', icon: 'fa-vault', label: 'Fonds spécial DG', perm: 'fonds_dg' },
+  { route: 'clotures', path: '#/finances/clotures', icon: 'fa-cash-register', label: 'Clôture de caisse', perm: 'clotures' },
   { route: 'rapports', path: '#/finances/rapports', icon: 'fa-file-invoice-dollar', label: 'Rapports', perm: 'rapports' },
+  { route: 'budgets', path: '#/finances/budgets', icon: 'fa-chart-pie', label: 'Budgets', perm: 'budgets' },
+  { route: 'relances', path: '#/finances/relances', icon: 'fa-paper-plane', label: 'Relances impayés', perm: 'encaissements' },
+  { route: 'rapprochement', path: '#/finances/rapprochement', icon: 'fa-mobile-screen-button', label: 'Rapprochement Mobile Money', perm: 'encaissements' },
   { section: 'Administration' },
   { route: 'utilisateurs', path: '#/utilisateurs', icon: 'fa-users-gear', label: 'Utilisateurs', perm: 'utilisateurs' },
   { route: 'diplomes', path: '#/diplomes', icon: 'fa-graduation-cap', label: 'Diplômes', perm: 'diplomes' },
   { route: 'parametres', path: '#/parametres', icon: 'fa-gear', label: 'Paramètres', perm: 'parametres' },
+  { route: 'comparatif', path: '#/comparatif-sites', icon: 'fa-ranking-star', label: 'Comparatif des sites', perm: 'comparatif' },
   { route: 'audit', path: '#/audit', icon: 'fa-user-shield', label: 'Audit', perm: 'audit' },
 ];
 
@@ -59,6 +81,8 @@ const ROUTES = [
   ['#/tableau-de-bord', 'dashboard'], ['#/inscription', 'inscriptions'], ['#/scolarite/filieres', 'filieres'],
   ['#/scolarite/emploi-du-temps', 'emploi_temps'], ['#/scolarite/cours', 'cours'], ['#/scolarite/formateurs', 'formateurs'], ['#/scolarite/suivi-des-cours', 'emargement'], ['#/scolarite/pointage', 'pointage'], ['#/scolarite/evaluations', 'evaluations'],
   ['#/finances/encaissements', 'encaissements'], ['#/finances/decaissements', 'decaissements'], ['#/finances/solde', 'solde'], ['#/finances/rapports', 'rapports'], ['#/finances/fonds-dg', 'fonds_dg'], ['#/audit', 'audit'],
+  ['#/finances/clotures', 'clotures'], ['#/finances/budgets', 'budgets'], ['#/finances/relances', 'relances'], ['#/finances/rapprochement', 'rapprochement'], ['#/comparatif-sites', 'comparatif'],
+  ['#/notifications', 'notifications'], ['#/alertes', 'alertes'], ['#/espace-etudiant', 'portail'], ['#/verifier', 'verifier'], ['#/presence', 'presence'],
   ['#/utilisateurs', 'utilisateurs'], ['#/diplomes', 'diplomes'], ['#/parametres', 'parametres'], ['#/tv', 'tv'], ['#/profil', 'profil'], ['#/connexion', 'login'],
 ];
 
@@ -82,6 +106,10 @@ function parseHash() {
   return { key: match?.[1], params: rest, query: Object.fromEntries(new URLSearchParams(qs || '')) };
 }
 
+// Module de droits associé à une page
+const PERM_OF = { relances: 'encaissements', rapprochement: 'encaissements' };
+const allowed = key => ALWAYS.has(key) || can(PERM_OF[key] || key, 'r');
+
 function firstAllowed() {
   return NAV.find(n => n.route && can(n.perm, 'r'))?.path || '#/parametres';
 }
@@ -91,6 +119,13 @@ async function route() {
   const { key, params, query } = parseHash();
   if (app.cleanup) { try { app.cleanup(); } catch { } app.cleanup = null; }
 
+  if (PUBLIC.has(key)) {
+    document.querySelector('.app')?.remove();
+    const mod = await PAGES[key]();
+    root.innerHTML = '<div id="page" class="public-page"></div>';
+    app.cleanup = await mod.render({ el: root.firstElementChild, app, params, query }) || null;
+    return;
+  }
   if (!store.user) {
     if (key !== 'login') { sessionStorage.setItem('ctech.next', location.hash); location.replace('#/connexion'); return; }
     const mod = await PAGES.login();
@@ -105,7 +140,7 @@ async function route() {
     document.querySelector('.app')?.remove();
     return;
   }
-  if (!['parametres', 'profil'].includes(key) && !can(key, 'r')) { toast('Accès non autorisé à ce module', 'error'); location.replace(firstAllowed()); return; }
+  if (!allowed(key)) { toast('Accès non autorisé à ce module', 'error'); location.replace(firstAllowed()); return; }
 
   if (!document.querySelector('.app')) await renderShell(root);
   highlightNav(key);
@@ -144,11 +179,11 @@ async function renderShell(root) {
   const navHtml = NAV.filter((n, i, arr) => {
     if (n.section) { // n'afficher la section que si au moins un item est visible
       const next = arr.slice(i + 1); const end = next.findIndex(x => x.section);
-      return (end === -1 ? next : next.slice(0, end)).some(x => can(x.perm, 'r'));
+      return (end === -1 ? next : next.slice(0, end)).some(x => x.always || can(x.perm, 'r'));
     }
-    return can(n.perm, 'r');
+    return n.always || can(n.perm, 'r');
   }).map(n => n.section ? `<div class="nav-section">${n.section}</div>` :
-    `<a href="${n.path}" data-route="${n.route}" title="${esc(n.label)}"><i class="fa-solid ${n.icon.split(' ').pop()}"></i><span>${esc(n.label)}</span></a>`).join('');
+    `<a href="${n.path}" data-route="${n.route}" title="${esc(n.label)}"><i class="fa-solid ${n.icon.split(' ').pop()}"></i><span>${esc(n.label)}</span>${n.badge ? `<em class="nav-badge hidden" id="${n.badge}"></em>` : ''}</a>`).join('');
 
   const siteSelector = isSuper()
     ? `<select class="select hide-sm" id="site-filter" aria-label="Filtrer par site" style="width:auto;border-radius:999px;min-height:2.5rem;padding-top:.45rem;padding-bottom:.45rem">
@@ -190,7 +225,9 @@ async function renderShell(root) {
           ${siteSelector}
           <button class="icon-btn hide-sm" data-action="tv" title="Mode Smart TV" aria-label="Mode Smart TV"><i class="fa-solid fa-tv"></i></button>
           <button class="icon-btn" data-action="theme" title="Thème clair / sombre" aria-label="Changer de thème"><i class="fa-solid fa-circle-half-stroke"></i></button>
-          <button class="icon-btn" data-action="notifs" aria-label="Activité récente"><i class="fa-regular fa-bell"></i><span class="dot hidden" id="notif-dot"></span></button>
+          <span class="sync-pill hidden" id="sync-pill" role="status"></span>
+          <button class="icon-btn" data-action="activity" title="Activité récente" aria-label="Activité récente"><i class="fa-solid fa-clock-rotate-left"></i><span class="dot hidden" id="notif-dot"></span></button>
+          <button class="icon-btn bell" data-action="notifs" title="Notifications" aria-label="Notifications"><i class="fa-regular fa-bell"></i><span class="count-badge hidden" id="notif-count"></span></button>
           <button class="user-chip" data-action="user" aria-label="Mon compte">
             <span id="chip-avatar">${avatar(displayName(u), userPic(u))}</span>
             <span class="meta"><b id="chip-name">${esc(displayName(u))}</b><span>${esc(u.fonction || role.label)}</span></span>
@@ -226,13 +263,49 @@ async function renderShell(root) {
     if (act === 'tv') location.hash = '#/tv';
     if (act === 'logout') logout();
     if (act === 'user') userMenu(a);
-    if (act === 'notifs') notifications(a);
+    if (act === 'notifs') bellPanel(a);
+    if (act === 'activity') notifications(a);
     if (act === 'quick') quickMenu(a);
   });
   // Fermer le tiroir quand on clique sur un lien
   root.querySelector('.sidebar').addEventListener('click', e => { if (e.target.closest('a[href^="#/"]')) appEl.classList.remove('drawer-open'); });
   setupGlobalSearch(root.querySelector('#global-search'));
   checkNotifDot();
+  refreshBell().then(syncNavBadge);
+  updateSyncPill();
+  // Rappels de réunion : à chaque ouverture / rafraîchissement / connexion
+  setTimeout(() => showAlertPopups(), 900);
+}
+
+function syncNavBadge() {
+  const c = document.getElementById('notif-count'), n = document.getElementById('nav-notif');
+  if (c && n) { n.textContent = c.textContent; n.classList.toggle('hidden', c.classList.contains('hidden')); }
+}
+
+/* ---------------- Mode hors-ligne : saisies en attente ---------------- */
+function updateSyncPill() {
+  const pill = document.getElementById('sync-pill'); if (!pill) return;
+  const q = store.pending().length, f = store.failed().length;
+  pill.classList.toggle('hidden', !q && !f);
+  pill.className = `sync-pill ${q || f ? '' : 'hidden'} ${f ? 'err' : ''}`;
+  pill.innerHTML = f ? `<i class="fa-solid fa-triangle-exclamation"></i> ${f} saisie(s) refusée(s)` : `<i class="fa-solid fa-cloud-arrow-up"></i> ${q} en attente`;
+  pill.title = f ? 'Cliquez pour voir les saisies refusées par le serveur' : 'Saisies faites hors connexion, envoyées automatiquement au retour du réseau';
+  pill.onclick = () => {
+    if (!f) { syncNow(); return; }
+    const list = store.failed();
+    modal({ title: '<i class="fa-solid fa-triangle-exclamation c-danger"></i> Saisies hors-ligne refusées', size: 'lg',
+      body: `<p class="small muted mb-2">Ces saisies faites sans connexion ont été refusées par le serveur (doublon, verrou, droit…). Ressaisissez-les si nécessaire.</p>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Module</th><th>Détail</th><th>Motif du refus</th></tr></thead><tbody>${list.map(x => `<tr><td>${esc(x.table)}</td><td class="small">${esc(x.row.recu_no || x.row.piece_no || x.row.matricule || x.row.libelle || x.row.module || x.row.id)}${x.row.montant ? ' · ' + x.row.montant + ' FCFA' : ''}</td><td class="small c-danger">${esc(x.error)}</td></tr>`).join('')}</tbody></table></div>`,
+      footer: '<button class="btn btn-ghost" data-close>Fermer</button><button class="btn btn-danger" data-clear data-close>Effacer la liste</button>' })
+      .el.querySelector('[data-clear]').onclick = () => { store.clearFailed(); updateSyncPill(); };
+  };
+}
+async function syncNow() {
+  if (!navigator.onLine || !store.pending().length) return;
+  const r = await store.sync();
+  if (r.ok) toast(`${r.ok} saisie(s) hors-ligne synchronisée(s)`);
+  if (r.errors.length) toast(`${r.errors.length} saisie(s) refusée(s) par le serveur`, 'error', 7000);
+  updateSyncPill();
 }
 
 // Menu latéral : déplié par défaut, réductible sur tous les appareils (préférence mémorisée)
@@ -364,12 +437,13 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 function onlineStatus() {
   let pill = document.querySelector('.offline-pill');
   if (navigator.onLine) { pill?.remove(); return; }
-  if (!pill) { pill = document.createElement('div'); pill.className = 'offline-pill'; pill.innerHTML = '<i class="fa-solid fa-wifi"></i> Hors-ligne'; document.body.appendChild(pill); }
+  if (!pill) { pill = document.createElement('div'); pill.className = 'offline-pill'; pill.innerHTML = '<i class="fa-solid fa-wifi"></i> Hors-ligne · vos saisies seront envoyées au retour du réseau'; document.body.appendChild(pill); }
 }
-addEventListener('online', onlineStatus); addEventListener('offline', onlineStatus);
+addEventListener('online', () => { onlineStatus(); syncNow(); store.invalidate(); }); addEventListener('offline', onlineStatus);
 
 /* ---------------- Démarrage ---------------- */
-store.on(table => { if (table === 'activity') checkNotifDot(); });
+store.on(table => { if (table === 'activity') checkNotifDot(); if (table === '_queue') updateSyncPill(); if (table === 'notifications') refreshBell().then(syncNavBadge); });
+wireRealtime();
 window.addEventListener('hashchange', route);
 (async () => {
   try { await store.init(); }
@@ -386,6 +460,7 @@ window.addEventListener('hashchange', route);
   }
   onlineStatus();
   route();
+  setTimeout(syncNow, 3000);
 })();
 
 export function rerenderShell() { document.querySelector('.app')?.remove(); route(); }

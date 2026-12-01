@@ -62,9 +62,33 @@ export async function render({ el }) {
       location.hash = next && !next.includes('connexion') ? next : '#/tableau-de-bord';
       if (location.hash === (next || '#/tableau-de-bord')) window.dispatchEvent(new HashChangeEvent('hashchange'));
     } catch (err) {
+      if (err.code === 'MFA_REQUIRED') { clearInterval(timer); return mfaStep(el, err.factorId); }
       toast(err.message, 'error', 5000);
       btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i> Se connecter';
     }
   });
   return () => clearInterval(timer);
+}
+
+/** Deuxième étape : code de l'application d'authentification (double authentification) */
+function mfaStep(el, factorId) {
+  const card = el.querySelector('#login').parentElement;
+  card.innerHTML = `<div class="text-center"><div class="dialog-icon tone-primary" style="margin:0 auto 1rem"><i class="fa-solid fa-shield-halved"></i></div>
+    <h2>Double authentification</h2><p class="muted small">Saisissez le code à 6 chiffres affiché dans votre application d'authentification (Google Authenticator, Microsoft Authenticator…).</p></div>
+    <form id="mfa" class="stack mt-2"><input class="input otp-input" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="000000" aria-label="Code à 6 chiffres">
+    <button class="btn btn-primary btn-block" type="submit"><i class="fa-solid fa-unlock"></i> Vérifier</button>
+    <button class="btn btn-ghost btn-block" type="button" id="mfa-cancel">Annuler</button></form>`;
+  const f = card.querySelector('#mfa'); f.code.focus();
+  card.querySelector('#mfa-cancel').onclick = async () => { await store.signOut(); location.reload(); };
+  f.onsubmit = async e => {
+    e.preventDefault(); if (!f.reportValidity()) return;
+    const b = f.querySelector('[type=submit]'); b.disabled = true;
+    try {
+      const u = await store.verifyMfa(factorId, f.code.value);
+      toast(`Bienvenue, ${u.nom_complet}`);
+      const next = sessionStorage.getItem('ctech.next'); sessionStorage.removeItem('ctech.next');
+      el.innerHTML = ''; location.hash = next && !next.includes('connexion') ? next : '#/tableau-de-bord';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    } catch (err) { toast(err.message, 'error', 5000); b.disabled = false; f.code.select(); }
+  };
 }

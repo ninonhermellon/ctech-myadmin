@@ -85,6 +85,7 @@ export const TYPES_ENCAISSEMENT = {
   examen: 'Frais d\'examen',
   diplome: 'Frais de diplôme',
   tenue: 'Tenue / Badge',
+  polo: 'Frais de polo',
   autre: 'Autre recette',
 };
 
@@ -110,3 +111,15 @@ export const TYPES_EVALUATION = {
 };
 
 export const MENTIONS = n => n >= 16 ? 'Très bien' : n >= 14 ? 'Bien' : n >= 12 ? 'Assez bien' : n >= 10 ? 'Passable' : 'Ajourné';
+
+// Composition du dossier d'inscription (pièces et fournitures à déposer)
+export const PIECES_DOSSIER = [
+  { key: 'acte_naissance', label: 'Une (1) copie en couleur de l\'acte de naissance', icon: 'fa-file-image' },
+  { key: 'diplome', label: 'Une (1) copie du dernier diplôme', icon: 'fa-scroll' },
+  { key: 'photos', label: 'Deux (2) photos format d\'identité', icon: 'fa-camera-retro' },
+  { key: 'chemise', label: 'Une (1) chemise cartonnée', icon: 'fa-folder' },
+  { key: 'markers', label: 'Un (1) paquet de markers non permanents', icon: 'fa-marker' },
+  { key: 'rame', label: 'Un (1) paquet de Rame', icon: 'fa-copy' },
+  { key: 'enveloppe', label: 'Une (1) enveloppe kaki format A4', icon: 'fa-envelope' },
+  { key: 'polo', label: 'Frais de polo', icon: 'fa-shirt', frais: true },
+];

@@ -38,6 +38,7 @@ export async function render({ el, app, query }) {
       <div class="page-head"><div><p class="eyebrow">Scolarité · cahier d'émargement</p><h1>Suivi des cours</h1></div>
         <div class="page-actions">
           <button class="btn btn-ghost" id="print"><i class="fa-solid fa-print"></i> Imprimer</button>
+          ${canC ? '<button class="btn btn-soft" id="qrp"><i class="fa-solid fa-qrcode"></i> Présence QR</button>' : ''}
           ${canC ? '<button class="btn btn-primary" id="add"><i class="fa-solid fa-plus"></i> Nouvelle séance</button>' : ''}</div></div>
 
       <div class="card solid" style="margin-bottom:1.25rem">
@@ -90,6 +91,7 @@ export async function render({ el, app, query }) {
     el.querySelector('#f-fil').onchange = e => { state.fil = e.target.value; draw(); };
     el.querySelector('#f-form').onchange = e => { state.formateur = e.target.value; draw(); };
     el.querySelector('#add')?.addEventListener('click', () => form({ date: state.date, site_id: state.site }));
+    el.querySelector('#qrp')?.addEventListener('click', async () => (await import('../presenceqr.js')).presencePanel({ site_id: state.site, app }));
     el.querySelectorAll('[data-from]').forEach(b => b.onclick = () => {
       const s = D.schedules.find(x => x.id === b.dataset.from);
       form({ schedule_id: s.id, date: s.date, heure_debut: s.heure_debut, heure_fin: s.heure_fin, filiere_ids: s.filiere_ids || [s.filiere_id], cours_id: s.cours_id, module: s.module, formateur_id: s.formateur_id, formateur: s.formateur, site_id: s.site_id, session_id: s.session_id });
